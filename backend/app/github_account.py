@@ -85,9 +85,36 @@ def register_existing_accounts() -> None:
         _users().update_one({"_id": user["_id"], "github.id": gh["id"]}, {"$set": {"github.data_id": data_id}})
 
 
+def linked_account(user: dict) -> dict | None:
+    """The GitHub account this GitPulse user is permanently linked to, if any:
+    {"id", "login"}. The user confirms it on first connect and can't change it
+    afterwards, even after disconnecting (an admin can: scripts/link_github.py).
+    Connections made before linking existed count as linked to their account."""
+    link = user.get("github_link")
+    if link and link.get("id"):
+        return link
+    gh = user.get("github") or {}
+    if gh.get("id"):
+        return {"id": gh["id"], "login": gh.get("login")}
+    return None
+
+
+def check_link(user: dict, viewer: dict) -> None:
+    """Refuse a GitHub account other than the one this user is linked to."""
+    link = linked_account(user)
+    if link and link["id"] != viewer["id"]:
+        raise ConnectError(
+            409, "github_account_locked",
+            f"Your GitPulse account is linked to GitHub @{link.get('login')}, and you signed in to GitHub "
+            f"as @{viewer['login']}. Sign in to GitHub as @{link.get('login')} and try again. "
+            "To change the linked account, contact an admin.",
+        )
+
+
 def connect(user: dict, viewer: dict, scopes: set[str], token: str) -> dict:
     """Store an (already verified) GitHub token for this user, linked to the
     GitHub account's shared data."""
+    check_link(user, viewer)
     github = {
         "id": viewer["id"],
         "login": viewer["login"],
@@ -98,15 +125,18 @@ def connect(user: dict, viewer: dict, scopes: set[str], token: str) -> dict:
         "connected_at": datetime.now(timezone.utc),
         "data_id": _data_id_for(viewer["id"], viewer["login"], user),
     }
+    link = user.get("github_link") or {"id": viewer["id"], "login": viewer["login"],
+                                       "linked_at": github["connected_at"]}
+    changes = {"github": github, "github_link": link}
     try:
-        _users().update_one({"_id": user["_id"]}, {"$set": {"github": github}})
+        _users().update_one({"_id": user["_id"]}, {"$set": changes})
     except DuplicateKeyError:
         # The database still has the old one-user-per-GitHub-account index.
         from .indexes import ensure_user_indexes
 
         ensure_user_indexes()
-        _users().update_one({"_id": user["_id"]}, {"$set": {"github": github}})
-    return {**user, "github": github}
+        _users().update_one({"_id": user["_id"]}, {"$set": changes})
+    return {**user, **changes}
 
 
 def disconnect(user: dict) -> None:
@@ -116,7 +146,12 @@ def disconnect(user: dict) -> None:
     gh = user.get("github") or {}
     if gh.get("id") and not gh.get("data_id"):
         _data_id_for(gh["id"], gh.get("login"), user)
-    _users().update_one({"_id": user["_id"]}, {"$unset": {"github": ""}})
+    # The link outlives the connection: reconnecting must be the same account.
+    link = linked_account(user)
+    update = {"$unset": {"github": ""}}
+    if link and not user.get("github_link"):
+        update["$set"] = {"github_link": link}
+    _users().update_one({"_id": user["_id"]}, update)
 
 
 def tenant_for(user: dict) -> Tenant | None:
@@ -184,7 +219,8 @@ def iter_tenants() -> Iterator[Tenant]:
 def public_github(user: dict) -> dict:
     gh = user.get("github") or {}
     if not gh:
-        return {"connected": False}
+        link = linked_account(user)
+        return {"connected": False, **({"linked_login": link.get("login")} if link else {})}
     missing = sorted(set(GITHUB_SCOPES) - set(gh.get("scopes", [])))
     return {
         "connected": True,

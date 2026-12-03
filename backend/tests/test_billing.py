@@ -276,9 +276,14 @@ def _connect_as(client, monkeypatch, uid, email, gh_id, login):
     from app.routes import auth as auth_routes
     monkeypatch.setattr(auth_routes, "fetch_viewer",
                         lambda token: ({"id": gh_id, "login": login, "avatar_url": "a"}, {"repo", "read:user"}))
-    r = client.post("/api/github/connect", json={"access_token": "gho_token_123456"}, headers=h(uid, email))
+    r = client.post("/api/github/connect", json={"access_token": "gho_token_123456", "confirmed": True}, headers=h(uid, email))
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def _admin_unlink(email):
+    """What scripts/link_github.py unlink does: the only way to switch GitHub accounts."""
+    users().update_one({"email": email}, {"$unset": {"github_link": "", "github": ""}})
 
 
 def test_pro_stays_with_its_github_account(client, monkeypatch, setup):
@@ -291,11 +296,13 @@ def test_pro_stays_with_its_github_account(client, monkeypatch, setup):
     me_b = _connect_as(client, monkeypatch, "u2", "b@x.com", 1, "alice")
     assert me_b["billing"]["plan"] == "free"
 
-    # The Pro user switching to another GitHub account loses it there...
+    # The Pro user switching (via an admin) to another GitHub account loses it there...
+    _admin_unlink("a@x.com")
     me = _connect_as(client, monkeypatch, "u1", "a@x.com", 2, "alice-alt")
     assert me["billing"]["plan"] == "free" and me["billing"]["pro_on_other_github"]
     assert me["billing"]["pro_github_login"] == "alice"
     # ...and gets it back on the original one.
+    _admin_unlink("a@x.com")
     assert _connect_as(client, monkeypatch, "u1", "a@x.com", 1, "alice")["billing"]["plan"] == "pro"
 
 
@@ -304,6 +311,7 @@ def test_pro_given_before_github_is_tied_to_the_first_connected(client, monkeypa
     client.get("/api/auth/me", headers=h("u1", "a@x.com"))  # signs up, no GitHub yet
     access.set_plan("a@x.com", "pro", "admin@x.com")
     assert _connect_as(client, monkeypatch, "u1", "a@x.com", 5, "first")["billing"]["plan"] == "pro"
+    _admin_unlink("a@x.com")
     assert _connect_as(client, monkeypatch, "u1", "a@x.com", 6, "second")["billing"]["plan"] == "free"
 
 
@@ -313,6 +321,7 @@ def test_paid_pro_is_tied_to_the_connected_github(client, monkeypatch, setup):
     uid = users().find_one({"email": "a@x.com"})["_id"]
     service.apply_subscription(uid, {"provider": "stripe", "subscription_id": "s1", "status": "active"})
     assert users().find_one({"_id": uid})["pro_github_id"] == 1
+    _admin_unlink("a@x.com")
     assert _connect_as(client, monkeypatch, "u1", "a@x.com", 2, "other")["billing"]["plan"] == "free"
 
 

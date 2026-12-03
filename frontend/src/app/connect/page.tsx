@@ -1,12 +1,12 @@
 "use client";
 
-import { Check, Eye, Github, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Check, Eye, Github, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { AuthLoading, AuthShell, FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
-import { authMessage, githubApi, type SyncJob } from "@/lib/auth";
+import { authMessage, githubApi, type GitHubPreview, type SyncJob } from "@/lib/auth";
 import { getGitHubAccessToken } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +24,8 @@ export default function ConnectPage() {
   const [job, setJob] = useState<SyncJob | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Signed in to GitHub, waiting for the user to confirm the link (token kept in memory only).
+  const [pending, setPending] = useState<{ token: string; account: GitHubPreview } | null>(null);
 
   // Only signed-in, verified users belong here.
   useEffect(() => {
@@ -39,6 +41,8 @@ export default function ConnectPage() {
   const gh = appUser?.github;
   const connected = !!gh?.connected && !gh.needs_reconnect;
   const running = job?.status === "running";
+  // The GitHub account this login is permanently linked to, if any.
+  const linkedLogin = gh?.linked_login || (gh?.connected ? gh.login : undefined);
 
   // Already connected with data and nothing in progress: nothing to do here.
   useEffect(() => {
@@ -76,9 +80,32 @@ export default function ConnectPage() {
     setBusy(true);
     try {
       const token = await getGitHubAccessToken();
-      const me = await githubApi.connect(token);
-      setJob(me.sync);
-      await reloadAppUser();
+      const account = await githubApi.preview(token);
+      if (account.already_linked) {
+        await finishConnect(token, false); // reconnecting the account they already linked
+      } else {
+        setPending({ token, account }); // first link: show who is being linked, and ask
+      }
+    } catch (err) {
+      setError(authMessage(err, "Couldn't connect GitHub. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finishConnect = async (token: string, confirmed: boolean) => {
+    const me = await githubApi.connect(token, confirmed);
+    setPending(null);
+    setJob(me.sync);
+    await reloadAppUser();
+  };
+
+  const confirmLink = async () => {
+    if (!pending) return;
+    setError("");
+    setBusy(true);
+    try {
+      await finishConnect(pending.token, true);
     } catch (err) {
       setError(authMessage(err, "Couldn't connect GitHub. Please try again."));
     } finally {
@@ -97,6 +124,82 @@ export default function ConnectPage() {
       setBusy(false);
     }
   };
+
+  // ── Step 1b: confirm which GitHub account gets linked to this email ──
+  if (!connected && pending) {
+    const acc = pending.account;
+    return (
+      <AuthShell
+        title="Link this GitHub account?"
+        subtitle="Check that this is the right GitHub account before continuing."
+        footer={
+          <>
+            Signed in as {appUser.email} ·{" "}
+            <button onClick={() => signOut()} className="font-medium text-indigo-lift transition hover:text-white">
+              Sign out
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-5">
+          <div className="flex items-center gap-3 rounded-control border border-hairline bg-glass px-4 py-3">
+            {acc.avatar_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={acc.avatar_url} alt="" className="size-10 rounded-full" />
+            ) : (
+              <Github className="size-10 text-ink-2" />
+            )}
+            <div className="min-w-0 text-[13.5px] leading-snug">
+              <div className="truncate font-medium text-ink">@{acc.login}</div>
+              {acc.name && <div className="truncate text-ink-3">{acc.name}</div>}
+            </div>
+          </div>
+
+          <div className="flex gap-3 rounded-control border border-warning/30 bg-warning/10 px-3.5 py-3 text-[13px] leading-relaxed text-ink-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+            <span>
+              Your GitPulse account <b className="font-medium text-ink">{acc.email}</b> will be permanently linked to
+              GitHub <b className="font-medium text-ink">@{acc.login}</b>. All your dashboard data comes from this
+              account. <b className="font-medium text-ink">You can&apos;t change it later</b>, even by disconnecting.
+              Only an admin can.
+            </span>
+          </div>
+
+          <FormAlert>{error}</FormAlert>
+
+          <div className="space-y-2.5">
+            <Button variant="primary" className="w-full gap-2" onClick={confirmLink} loading={busy}>
+              {!busy && <Check className="size-4" />}
+              Yes, link @{acc.login}
+            </Button>
+            <Button
+              variant="secondary"
+              className="w-full"
+              disabled={busy}
+              onClick={() => {
+                setPending(null);
+                setError("");
+              }}
+            >
+              Use a different GitHub account
+            </Button>
+            <p className="text-center text-[12px] leading-relaxed text-ink-3">
+              Not you? Sign out of GitHub at{" "}
+              <a
+                href="https://github.com/logout"
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-indigo-lift hover:text-white"
+              >
+                github.com/logout
+              </a>
+              , or pick another account when GitHub asks, then connect again.
+            </p>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
 
   // ── Step 1: connect ──
   if (!connected) {
@@ -130,7 +233,17 @@ export default function ConnectPage() {
             </li>
             <li className="flex gap-3">
               <Lock className="mt-0.5 size-4 shrink-0 text-indigo-lift" />
-              <span>Your access token is stored encrypted, and you can disconnect at any time.</span>
+              <span>
+                Your access token is stored encrypted.{" "}
+                {linkedLogin ? (
+                  <>
+                    This account is linked to GitHub{" "}
+                    <b className="font-medium text-ink">@{linkedLogin}</b>: sign in to GitHub as that account.
+                  </>
+                ) : (
+                  <>You&apos;ll confirm which GitHub account to link before anything is saved. The link is permanent.</>
+                )}
+              </span>
             </li>
           </ul>
 

@@ -123,6 +123,8 @@ export interface GitHubConnection {
   needs_reconnect?: boolean;
   /** Other GitPulse users connected to the same GitHub account: they see the same data. */
   shared_with?: string[];
+  /** Not connected, but permanently linked to this GitHub account: only it can be connected. */
+  linked_login?: string;
 }
 
 export interface SyncJob {
@@ -339,13 +341,29 @@ export const adminApi = {
     apiCall<{ status: string }>(`/api/admin/invites/${encodeURIComponent(email)}`, { method: "DELETE" }),
 };
 
+export type GitHubPreview = {
+  login: string;
+  name: string;
+  avatar_url: string;
+  email: string;
+  /** Already linked to this GitHub account (reconnecting): no confirmation needed. */
+  already_linked: boolean;
+};
+
 export const githubApi = {
   /** Hand the token from the GitHub popup to the API; starts the first sync. */
-  connect: (accessToken: string) =>
-    apiCall<AppUser>("/api/github/connect", {
+  /** Which GitHub account the popup signed in to; nothing is saved yet. */
+  preview: (accessToken: string) =>
+    apiCall<GitHubPreview>("/api/github/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ access_token: accessToken }),
+    }),
+  connect: (accessToken: string, confirmed = false) =>
+    apiCall<AppUser>("/api/github/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ access_token: accessToken, confirmed }),
     }),
   syncStatus: () => apiCall<SyncJob>("/api/github/sync"),
   startSync: () => apiCall<SyncJob>("/api/github/sync", { method: "POST" }),

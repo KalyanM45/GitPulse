@@ -52,7 +52,9 @@ export async function getGitHubAccessToken(): Promise<string> {
   // to tokens with this scope. `read:user`: profile.
   provider.addScope("repo");
   provider.addScope("read:user");
-  provider.setCustomParameters({ allow_signup: "false" });
+  // `select_account`: let the person pick (or add) the GitHub account to use,
+  // instead of silently using whoever is signed in to github.com in this browser.
+  provider.setCustomParameters({ allow_signup: "false", prompt: "select_account" });
 
   let token: string | undefined;
   try {

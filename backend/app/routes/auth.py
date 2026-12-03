@@ -18,8 +18,10 @@ from ..github_account import (
     ConnectError,
     account_id,
     adopt_legacy_data,
+    check_link,
     connect,
     disconnect,
+    linked_account,
     public_github,
     tenant_for,
 )
@@ -54,24 +56,61 @@ def me(user: dict = Depends(require_user)):
 
 class ConnectBody(BaseModel):
     access_token: str = Field(min_length=10, max_length=500)
+    # The user saw which GitHub account and email are being linked, and agreed.
+    # Needed the first time only: linking can't be undone by the user.
+    confirmed: bool = False
+
+
+class PreviewBody(BaseModel):
+    access_token: str = Field(min_length=10, max_length=500)
+
+
+def _verified_viewer(token: str) -> tuple[dict, set[str]]:
+    """The GitHub account a token from the popup belongs to, with its scopes,
+    after checking it is usable here."""
+    try:
+        viewer, scopes = fetch_viewer(token)
+    except requests.HTTPError:
+        raise HTTPException(400, {"code": "github_token_invalid", "message": "GitHub didn't accept that sign-in. Please try again."})
+    except requests.RequestException:
+        raise HTTPException(503, {"code": "github_unreachable", "message": "Couldn't reach GitHub. Please try again."})
+
+    if "repo" in set(GITHUB_SCOPES) - scopes:
+        raise HTTPException(400, {
+            "code": "github_scope_missing",
+            "message": "GitPulse needs the 'repo' permission to read repository traffic. Please approve it on GitHub.",
+        })
+    return viewer, scopes
+
+
+@router.post("/api/github/preview")
+def preview_github(body: PreviewBody, user: dict = Depends(require_user)):
+    """Which GitHub account the popup signed in to, before anything is saved, so
+    the user can confirm linking it to their email (or switch GitHub accounts)."""
+    viewer, _ = _verified_viewer(body.access_token)
+    try:
+        check_link(user, viewer)
+    except ConnectError as e:
+        raise HTTPException(e.status, {"code": e.code, "message": e.message})
+    return {
+        "login": viewer["login"],
+        "name": viewer.get("name") or "",
+        "avatar_url": viewer.get("avatar_url") or "",
+        "email": user.get("email", ""),
+        # Already linked to this account (reconnecting): no confirmation needed.
+        "already_linked": linked_account(user) is not None,
+    }
 
 
 @router.post("/api/github/connect")
 def connect_github(body: ConnectBody, user: dict = Depends(require_user)):
     """Store the GitHub token the browser received from the GitHub sign-in popup,
     then start the first sync. The token is checked against GitHub before saving."""
-    try:
-        viewer, scopes = fetch_viewer(body.access_token)
-    except requests.HTTPError:
-        raise HTTPException(400, {"code": "github_token_invalid", "message": "GitHub didn't accept that sign-in. Please try again."})
-    except requests.RequestException:
-        raise HTTPException(503, {"code": "github_unreachable", "message": "Couldn't reach GitHub. Please try again."})
-
-    missing = set(GITHUB_SCOPES) - scopes
-    if "repo" in missing:
+    viewer, scopes = _verified_viewer(body.access_token)
+    if not body.confirmed and linked_account(user) is None:
         raise HTTPException(400, {
-            "code": "github_scope_missing",
-            "message": "GitPulse needs the 'repo' permission to read repository traffic. Please approve it on GitHub.",
+            "code": "confirmation_required",
+            "message": f"Confirm linking GitHub @{viewer['login']} to {user.get('email', '')} first.",
         })
     try:
         user = connect(user, viewer, scopes, body.access_token)

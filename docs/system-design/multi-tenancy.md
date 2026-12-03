@@ -48,20 +48,30 @@ sequenceDiagram
     participant F as Firebase
     participant A as API
     participant G as GitHub
-    W->>F: linkWithPopup(GitHub, scopes: repo, read:user)
+    W->>F: linkWithPopup(GitHub, scopes: repo, read:user, prompt: select_account)
     F-->>W: OAuth access token
-    W->>A: POST /api/github/connect {access_token}
+    W->>A: POST /api/github/preview {access_token}
     A->>G: GET /user (who is this, which scopes?)
-    A->>A: Reject if "repo" scope missing or the GitHub account is used elsewhere
-    A->>A: Encrypt token (Fernet) → users.github.token_enc
-    A->>A: Start first sync
+    A-->>W: @login, name, avatar, already_linked
+    W->>W: First link: "Link <email> to @login? You can't change it later." → Yes
+    W->>A: POST /api/github/connect {access_token, confirmed}
+    A->>A: Reject if "repo" scope missing, not confirmed (first link),<br/>or a different account from the one this login is linked to
+    A->>A: Encrypt token (Fernet) → users.github.token_enc, record users.github_link
+    A->>A: Start first sync (unless the shared account synced recently)
 ```
 
 - Each user's **own** token is used for their syncs, so every user has their own
   GitHub rate limit (5,000 requests/hour).
 - Tokens are encrypted at rest with `TOKEN_ENCRYPTION_KEY`. If the key changes,
   stored tokens can't be decrypted and users are asked to reconnect.
-- A unique index on `users.github.id` keeps one GitPulse account per GitHub account.
+- Several GitPulse logins may connect the same GitHub account (each signing in to
+  GitHub themselves); they share one copy of its data (`github_accounts` registry).
+- **One login, one GitHub account, permanently.** The first connection asks the
+  user to confirm the link between their email and the GitHub account. It is kept
+  in `users.github_link` and survives disconnecting, so the login can only ever
+  reconnect that account. Connections made before this rule count as linked to
+  their account. Only an admin can change a link:
+  `python backend/scripts/link_github.py link|unlink ...` (dry run unless `--apply`).
 - Disconnecting removes the token but keeps the history, so reconnecting picks up
   where it left off.
 

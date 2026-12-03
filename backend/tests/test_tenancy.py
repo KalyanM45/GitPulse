@@ -132,7 +132,7 @@ def test_connect_stores_encrypted_token_and_starts_sync(client, monkeypatch, set
     me = client.get("/api/auth/me", headers=h("uid-a", "a@x.com")).json()
     assert me["github"] == {"connected": False}
 
-    r = client.post("/api/github/connect", json={"access_token": "gho_secret_token_123"},
+    r = client.post("/api/github/connect", json={"access_token": "gho_secret_token_123", "confirmed": True},
                     headers=h("uid-a", "a@x.com"))
     assert r.status_code == 200, r.text
     assert r.json()["github"]["login"] == "alice" and r.json()["github"]["connected"]
@@ -152,7 +152,7 @@ def test_connect_requires_repo_scope(client, monkeypatch):
 
 
 def _connect(client, uid, email, token="gho_secret_token_123"):
-    return client.post("/api/github/connect", json={"access_token": token}, headers=h(uid, email))
+    return client.post("/api/github/connect", json={"access_token": token, "confirmed": True}, headers=h(uid, email))
 
 
 def test_two_users_share_one_github_account(client, monkeypatch, setup):
@@ -213,8 +213,10 @@ def test_switching_github_accounts_does_not_mix_data(client, monkeypatch, setup)
     stub_viewer(monkeypatch, gh_id=1, login="alice")
     _connect(client, "uid-a", "a@x.com")
     first = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github"]["data_id"]
+    # An admin unlinks them (scripts/link_github.py) so they can link another account.
+    database.get_db()["users"].update_one({"firebase_uid": "uid-a"}, {"$unset": {"github_link": "", "github": ""}})
     stub_viewer(monkeypatch, gh_id=2, login="alice-work")
-    _connect(client, "uid-a", "a@x.com")
+    assert _connect(client, "uid-a", "a@x.com").status_code == 200
     second = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github"]["data_id"]
     assert first != second
 
@@ -374,3 +376,50 @@ def test_removed_members_are_not_synced(monkeypatch, setup):
     make_connected_user("uid-a", "gone@x.com", 1, "alice")
     assert cron.dispatch()["started"] == 0
     assert setup == []
+
+
+# ── Linking a GitHub account to a login ──────────────────────────────────────
+
+def test_first_connect_needs_confirmation_and_preview_saves_nothing(client, monkeypatch, setup):
+    stub_viewer(monkeypatch)
+    r = client.post("/api/github/preview", json={"access_token": "gho_secret_token_123"}, headers=h("uid-a", "a@x.com"))
+    assert r.status_code == 200, r.text
+    assert r.json()["login"] == "alice" and r.json()["email"] == "a@x.com" and not r.json()["already_linked"]
+    assert not database.get_db()["users"].find_one({"firebase_uid": "uid-a"}).get("github")
+
+    r = client.post("/api/github/connect", json={"access_token": "gho_secret_token_123"}, headers=h("uid-a", "a@x.com"))
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "confirmation_required"
+    assert not setup
+
+    assert _connect(client, "uid-a", "a@x.com").status_code == 200
+    link = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github_link"]
+    assert link["id"] == 42 and link["login"] == "alice"
+
+
+def test_linked_login_cannot_switch_github_account_even_after_disconnecting(client, monkeypatch, setup):
+    stub_viewer(monkeypatch)
+    _connect(client, "uid-a", "a@x.com")
+    client.post("/api/github/disconnect", headers=h("uid-a", "a@x.com"))
+    me = client.get("/api/auth/me", headers=h("uid-a", "a@x.com")).json()
+    assert me["github"] == {"connected": False, "linked_login": "alice"}
+
+    stub_viewer(monkeypatch, gh_id=99, login="mallory")
+    for path in ("/api/github/preview", "/api/github/connect"):
+        r = client.post(path, json={"access_token": "gho_other_token_456", "confirmed": True},
+                        headers=h("uid-a", "a@x.com"))
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "github_account_locked", path
+
+    # The linked account reconnects without asking again.
+    stub_viewer(monkeypatch)
+    r = client.post("/api/github/preview", json={"access_token": "gho_secret_token_123"}, headers=h("uid-a", "a@x.com"))
+    assert r.json()["already_linked"]
+    r = client.post("/api/github/connect", json={"access_token": "gho_secret_token_123"}, headers=h("uid-a", "a@x.com"))
+    assert r.status_code == 200 and r.json()["github"]["login"] == "alice"
+
+
+def test_connection_from_before_linking_counts_as_linked(client, monkeypatch, setup):
+    make_connected_user("uid-a", "a@x.com", 42, "alice")
+    stub_viewer(monkeypatch, gh_id=99, login="mallory")
+    r = client.post("/api/github/connect", json={"access_token": "gho_other_token_456", "confirmed": True},
+                    headers=h("uid-a", "a@x.com"))
+    assert r.status_code == 409
