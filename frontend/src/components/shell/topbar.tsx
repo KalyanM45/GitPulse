@@ -71,6 +71,21 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const job = isDemo ? null : syncStatus?.job;
   const running = sync.isPending || job?.status === "running";
 
+  // When a sync ends well, show the line full for a moment before it goes, so it
+  // visibly reaches 100%.
+  const [justFinished, setJustFinished] = useState(false);
+  const wasRunning = useRef(false);
+  const failed = job?.status === "failed";
+  useEffect(() => {
+    const ended = wasRunning.current && !running;
+    wasRunning.current = running;
+    if (running) setJustFinished(false);
+    if (!ended || failed) return;
+    setJustFinished(true);
+    const t = setTimeout(() => setJustFinished(false), 1400);
+    return () => clearTimeout(t);
+  }, [running, failed]);
+
   // Announce syncs this tab didn't start (the Sync button reports its own).
   const prevStatus = useRef<string | undefined>(undefined);
   const ownSyncUntil = useRef(0);
@@ -195,7 +210,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         </div>
         {/* Line along the bottom of the bar while a sync runs, from any source:
             fills with progress, a bright segment racing across it. */}
-        {!isDemo && running && <SyncLine job={job} />}
+        {!isDemo && (running ? <SyncLine job={job} /> : justFinished && <SyncLine job={job} complete />)}
       </header>
 
       <AnimatePresence>

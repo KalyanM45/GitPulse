@@ -3,14 +3,26 @@
 import { AnimatePresence, motion } from "framer-motion";
 import type { SyncJob } from "@/lib/auth";
 
-/** Where a running sync is: the step (of how many), how far into it, and overall. */
-function progressOf(job: SyncJob | null | undefined) {
+/** Share of a sync's time each step takes, measured on real syncs: the repositories
+ * (several GitHub calls per repository) are nearly all of it; followers and following
+ * take ~20 s, contributions a few seconds. Unknown steps count as 1. */
+const STEP_WEIGHT: Record<string, number> = {
+  profile: 1, followers: 4, following: 1, repos: 90, contributions: 4,
+};
+
+/** Where a running sync is: the step (of how many), how far into it, and the share
+ * of the whole sync done (0–1), weighted by how long each step takes. */
+export function progressOf(job: SyncJob | null | undefined) {
   const running = job?.status === "running";
   const steps = job?.steps ?? [];
   const stepIndex = running ? steps.findIndex((s) => s.id === job?.step) : -1;
   const detail = running && job?.detail && job.detail.total > 0 ? job.detail : null;
-  const within = detail ? detail.done / detail.total : 0;
-  const overall = steps.length && stepIndex >= 0 ? (stepIndex + within) / steps.length : 0;
+  // detail.done counts repositories finished (the one in `item` is still being fetched).
+  const within = detail ? Math.min(detail.done / detail.total, 1) : 0;
+  const w = (id: string) => STEP_WEIGHT[id] ?? 1;
+  const total = steps.reduce((sum, s) => sum + w(s.id), 0);
+  const before = steps.slice(0, Math.max(stepIndex, 0)).reduce((sum, s) => sum + w(s.id), 0);
+  const overall = total && stepIndex >= 0 ? (before + within * w(steps[stepIndex].id)) / total : 0;
   return { steps, stepIndex, step: stepIndex >= 0 ? steps[stepIndex] : undefined, detail, overall };
 }
 
@@ -32,7 +44,8 @@ export function SyncStatusText({ job }: { job: SyncJob | null | undefined }) {
           <span className="shrink-0 text-[12px] text-ink-3 tabular-nums">
             {detail ? (
               <>
-                <span className="font-medium text-ink">{detail.done + 1}</span> / {detail.total}
+                <span className="font-medium text-ink">{detail.done}</span> / {detail.total}
+                <span className="ml-1.5">· {Math.round(overall * 100)}%</span>
               </>
             ) : step ? (
               `${Math.round(overall * 100)}%`
@@ -67,13 +80,16 @@ export function SyncStatusText({ job }: { job: SyncJob | null | undefined }) {
 }
 
 /** The line along the bottom of the top bar: fills with overall progress, with a
- * bright segment racing across it so it reads as working even between updates. */
-export function SyncLine({ job }: { job: SyncJob | null | undefined }) {
+ * bright segment racing across it so it reads as working even between updates.
+ * `complete` shows it full, for the moment after a sync finishes. */
+export function SyncLine({ job, complete = false }: { job: SyncJob | null | undefined; complete?: boolean }) {
   const { step, overall } = progressOf(job);
+  const pct = complete ? 100 : Math.max(overall * 100, 2);
   return (
-    <div className="sync-line" role="progressbar" aria-label={step ? `Syncing ${step.label}` : "Syncing"}
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(overall * 100)}>
-      <div className="sync-line-fill" style={{ width: `${Math.max(overall * 100, 2)}%` }} />
+    <div className={complete ? "sync-line sync-line-done" : "sync-line"} role="progressbar"
+      aria-label={complete ? "Sync complete" : step ? `Syncing ${step.label}` : "Syncing"}
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+      <div className="sync-line-fill" style={{ width: `${pct}%` }} />
     </div>
   );
 }

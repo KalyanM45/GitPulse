@@ -250,6 +250,13 @@ body {
   box-shadow: 0 0 8px rgba(99, 102, 241, 0.55);
   transition: width 0.8s ease-out;
 }
+/* Just finished: full, no racing segment, then it goes. */
+.sync-line-done {
+  animation: none;
+}
+.sync-line-done::after {
+  display: none;
+}
 .sync-line::after {
   content: "";
   position: absolute;

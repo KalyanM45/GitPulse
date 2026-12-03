@@ -62,9 +62,14 @@ and `SyncDurationSeconds` to CloudWatch (namespace `GitPulse`).
 
 ## Cost and scale
 
-A sync is mostly **waiting on GitHub** (several calls per repository), so its
-cost is time, not CPU. Measured on a real account: about 10 minutes for 83
-repositories and 1,500 followers.
+A sync is mostly **waiting on GitHub** (about nine calls per repository), so its
+cost is time, not CPU. The repositories' calls therefore run **8 repositories at a
+time** on threads (`repo_service._fetch_all_parallel`); results are stored in order
+as they come back, so progress still counts up 1, 2, 3... Each thread runs in a copy
+of the sync's context, which carries the account (its GitHub token) and the progress
+heartbeat. Measured on a real account with 85 repositories: about 7 minutes one at a
+time, under a minute in parallel; 200 repositories take ~3 minutes, well inside the
+worker's 15-minute limit.
 
 Planned improvements for larger user counts:
 

@@ -137,7 +137,7 @@ def fetch_repo_subscribers(full_name: str) -> int:
 
 
 def fetch_repo_referrers(full_name: str) -> list:
-    resp = requests.get(f"https://api.github.com/repos/{full_name}/traffic/referrers", headers=_headers(), timeout=15)
+    resp = requests.get(f"https://api.github.com/repos/{full_name}/traffic/popular/referrers", headers=_headers(), timeout=15)
     resp.raise_for_status()
     return resp.json() or []
 
@@ -300,6 +300,8 @@ def fetch_repo_commit_activity(full_name: str, retries: int = 3) -> list | None:
             time.sleep(2 * (attempt + 1))
             continue
         resp.raise_for_status()
+        if resp.status_code == 204 or not resp.content:
+            return []  # 204: an empty repository, so genuinely no activity
         return resp.json() or []
 
     return None

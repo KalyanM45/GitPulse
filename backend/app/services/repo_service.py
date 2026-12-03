@@ -1,7 +1,9 @@
+import contextvars
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Callable
+from typing import Callable, Iterator
 
 import requests
 
@@ -98,9 +100,50 @@ def get_traffic_series(repo: str) -> list[dict]:
     )
 
 
+# Repositories whose GitHub calls run at the same time. Each makes about eight
+# calls, so this is ~8 requests in flight: fast, and well inside what GitHub
+# allows (it asks clients to stay far below 100 concurrent requests).
+_PARALLEL_REPOS = 8
+_FAILED = object()  # a call that raised (but not a traffic error: those are kept)
+
+
+def _fetch_repo(full_name: str) -> dict:
+    """All the GitHub calls for one repository. Each failure is recorded rather
+    than raised, so one bad call doesn't lose the rest. Traffic errors are kept
+    as the exception (a 403 means the token lacks access, counted by the caller)."""
+    def call(fn, keep_error=False):
+        try:
+            return fn(full_name)
+        except Exception as e:
+            return e if keep_error else _FAILED
+
+    return {
+        "languages": call(fetch_repo_languages),
+        "views": call(fetch_repo_traffic_views, keep_error=True),
+        "clones": call(fetch_repo_traffic_clones, keep_error=True),
+        "activity": call(fetch_repo_commit_activity),
+        "commits": call(fetch_repo_commit_count),
+        "branches": call(fetch_repo_branch_count),
+        "watchers": call(fetch_repo_subscribers),
+        "referrers": call(fetch_repo_referrers),
+        "paths": call(fetch_repo_popular_paths),
+    }
+
+
+def _fetch_all_parallel(repos: list[dict]) -> Iterator[tuple[dict, dict]]:
+    """Fetch every repository's GitHub data, several at a time; yield (repo, data)
+    in the original order. Each thread runs in a copy of this context, so it uses
+    this sync's GitHub token and reports progress (both live in context
+    variables, which new threads don't otherwise see)."""
+    with ThreadPoolExecutor(max_workers=_PARALLEL_REPOS, thread_name_prefix="repo") as pool:
+        futures = [pool.submit(contextvars.copy_context().run, _fetch_repo, r["full_name"]) for r in repos]
+        for r, fut in zip(repos, futures):
+            yield r, fut.result()
+
+
 def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
     """Snapshot every repository the user owns. on_repo(done, total, name) is called
-    as each repository starts, for the sync's progress bar."""
+    as each repository finishes, for the sync's progress bar."""
     db = get_db()
     col = db["repo_snapshots"]
     synced_at = datetime.now(timezone.utc)
@@ -114,30 +157,28 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
     commits_pending = 0
 
     repos = fetch_all_repos()
-    for i, r in enumerate(repos):
+    total = len(repos)
+    if on_repo:
+        on_repo(0, total, repos[0]["name"] if repos else "")
+
+    # The GitHub calls of several repositories run side by side (a sync is nearly
+    # all waiting on GitHub); everything else happens here, in order, as each
+    # repository's calls come back.
+    for done, (r, f) in enumerate(_fetch_all_parallel(repos), start=1):
         full_name = r["full_name"]
-        if on_repo:
-            on_repo(i, len(repos), r["name"])
+        languages = f["languages"] if f["languages"] is not _FAILED else {}
 
-        try:
-            languages = fetch_repo_languages(full_name)
-        except Exception:
-            languages = {}
-
-        try:
-            vd = fetch_repo_traffic_views(full_name)
+        vd, cd = f["views"], f["clones"]
+        if isinstance(vd, dict) and isinstance(cd, dict):
             views_total, views_unique = vd.get("count", 0), vd.get("uniques", 0)
-            cd = fetch_repo_traffic_clones(full_name)
             clones_total, clones_unique = cd.get("count", 0), cd.get("uniques", 0)
             # Persist the day-wise breakdown, not just the 14-day rollup.
             _store_daily_traffic(r["name"], vd.get("views", []), cd.get("clones", []))
             traffic_ok += 1
-        except requests.HTTPError as e:
-            status = e.response.status_code if e.response is not None else None
-            if status in (403, 404):
+        else:
+            err = vd if isinstance(vd, Exception) else cd
+            if isinstance(err, requests.HTTPError) and err.response is not None                     and err.response.status_code in (403, 404):
                 traffic_denied += 1
-            views_total = views_unique = clones_total = clones_unique = 0
-        except Exception:
             views_total = views_unique = clones_total = clones_unique = 0
 
         # Lifetime figures come from what we've accumulated, so they keep growing
@@ -155,43 +196,27 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
             },
         ) or {}
 
-        try:
-            activity = fetch_repo_commit_activity(full_name)
-            if activity is None:
-                # 202 after retries: stats still being computed. Keep what we had.
-                commits_last_year = prev.get("commits_last_year", 0)
-                commits_pending += 1
-            else:
-                commits_last_year = sum(w.get("total", 0) for w in activity)
-        except Exception:
+        activity = f["activity"]
+        if activity is _FAILED:
             commits_last_year = prev.get("commits_last_year", 0)
+        elif activity is None:
+            # 202 after retries: stats still being computed. Keep what we had.
+            commits_last_year = prev.get("commits_last_year", 0)
+            commits_pending += 1
+        else:
+            commits_last_year = sum(w.get("total", 0) for w in activity)
 
         # All-time commits. commits_last_year only covers the last 52 weeks, so a
         # repo that was finished a year ago reports 0 there despite having hundreds.
-        try:
-            commits_total = fetch_repo_commit_count(full_name)
-        except Exception:
-            commits_total = prev.get("commits_total", 0)
+        commits_total = f["commits"] if f["commits"] is not _FAILED else prev.get("commits_total", 0)
+        branches = f["branches"] if f["branches"] is not _FAILED else prev.get("branches", 0)
+        watchers = f["watchers"] if f["watchers"] is not _FAILED else prev.get("watchers", 0)
+        referrers = f["referrers"] if f["referrers"] is not _FAILED else []
+        popular_paths = f["paths"] if f["paths"] is not _FAILED else []
 
-        try:
-            branches = fetch_repo_branch_count(full_name)
-        except Exception:
-            branches = prev.get("branches", 0)
-
-        try:
-            watchers = fetch_repo_subscribers(full_name)
-        except Exception:
-            watchers = prev.get("watchers", 0)
-
-        try:
-            referrers = fetch_repo_referrers(full_name)
-        except Exception:
-            referrers = []
-
-        try:
-            popular_paths = fetch_repo_popular_paths(full_name)
-        except Exception:
-            popular_paths = []
+        if on_repo:
+            # Finished `done` of `total`; name one that is still being fetched.
+            on_repo(done, total, repos[min(done, total - 1)]["name"])
 
         # Compute new stars since previous snapshot
         current_stars = r.get("stargazers_count", 0)
