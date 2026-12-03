@@ -78,16 +78,23 @@ export function DataTable<T>({
     };
   }, [columns]);
 
+  // The flexible column keeps its minWidth: with minmax(0,1fr) it shrank to
+  // nothing on phones, where the fixed columns already fill the scroll width.
+  const flexMin = (c: Column<T>) => c.minWidth ?? 200;
   const template = columns
     .map((c) => {
       const w = widths[c.id] ?? c.width;
-      return w ? `${w}px` : "minmax(0,1fr)";
+      return w ? `${w}px` : `minmax(${flexMin(c)}px,1fr)`;
     })
     .join(" ");
+  // Wide enough for every column, the gaps (gap-4) and the row padding; narrower
+  // screens scroll sideways instead of squeezing a column away.
+  const minTableWidth =
+    columns.reduce((sum, c) => sum + (widths[c.id] ?? c.width ?? flexMin(c)), 0) + 16 * (columns.length - 1) + 56;
 
   return (
     <div className="overflow-x-auto">
-      <div role="table" className="min-w-[720px]">
+      <div role="table" style={{ minWidth: minTableWidth }}>
         {/* Header */}
         <div
           role="row"

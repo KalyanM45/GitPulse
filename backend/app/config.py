@@ -35,6 +35,10 @@ CORS_ORIGINS = [
 # Firebase project whose sign-ins this API accepts. ID tokens are verified against
 # Google's public keys, so no service-account private key is needed.
 FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "")
+# Lets admins set a member's password (see auth/firebase_admin.py): a Firebase
+# service account key as JSON, or the SSM parameter holding it. Optional.
+FIREBASE_ADMIN_KEY = os.getenv("FIREBASE_ADMIN_KEY", "")
+FIREBASE_ADMIN_KEY_PARAM = os.getenv("FIREBASE_ADMIN_KEY_PARAM", "")
 
 # ── Access (invite-only program) ──
 # "invite": only admins and invited emails get in; everyone else can request access.

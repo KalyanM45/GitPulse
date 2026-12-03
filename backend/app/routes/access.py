@@ -1,5 +1,6 @@
 """Invite-only program: public access requests, and the admin's controls."""
 
+import logging
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
@@ -7,9 +8,12 @@ from pydantic import BaseModel, Field
 
 from .. import access, notify
 from ..access import AccessError
+from .. import database
+from ..auth import firebase_admin
 from ..auth.deps import require_admin, require_identity
 
 router = APIRouter(tags=["access"])
+log = logging.getLogger(__name__)
 
 
 def _raise(e: AccessError):
@@ -99,6 +103,24 @@ def admin_set_plan(email: str, body: PlanBody, admin: dict = Depends(require_adm
 
 class InviteBody(BaseModel):
     email: str = Field(max_length=254)
+
+
+class PasswordBody(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
+
+
+@router.put("/api/admin/members/{email}/password")
+def admin_set_password(email: str, body: PasswordBody, admin: dict = Depends(require_admin)):
+    """Give a member a new password (Firebase never stores one that can be read)."""
+    user = database.get_db()["users"].find_one({"email": access.normalize_email(email)}, {"firebase_uid": 1})
+    if not user or not user.get("firebase_uid"):
+        raise HTTPException(404, {"code": "not_a_member", "message": "They haven't signed up yet."})
+    try:
+        firebase_admin.set_password(user["firebase_uid"], body.password)
+    except firebase_admin.AdminError as e:
+        raise HTTPException(e.status, {"code": e.code, "message": e.message})
+    log.info("Admin %s set a new password for user %s", admin.get("_id"), user["_id"])
+    return {"ok": True}
 
 
 @router.post("/api/admin/invites")

@@ -241,6 +241,8 @@ export interface Member {
   role: "admin" | "config" | "invited";
   invited_at: string | null;
   signed_up: boolean;
+  /** An admin can type in a new password for them */
+  can_set_password: boolean;
   name: string;
   /** When they signed up */
   joined_at: string | null;
@@ -314,6 +316,13 @@ export const adminApi = {
   approve: (id: string) => apiCall<AccessRequest>(`/api/admin/requests/${id}/approve`, { method: "POST" }),
   reject: (id: string) => apiCall<AccessRequest>(`/api/admin/requests/${id}/reject`, { method: "POST" }),
   members: () => apiCall<Member[]>("/api/admin/members"),
+  /** Give a member a new password (only when the server has the Firebase admin key). */
+  setPassword: (email: string, password: string) =>
+    apiCall<{ ok: boolean }>(`/api/admin/members/${encodeURIComponent(email)}/password`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    }),
   setPlan: (email: string, plan: Plan) =>
     apiCall<{ status: string }>(`/api/admin/members/${encodeURIComponent(email)}/plan`, {
       method: "PUT",

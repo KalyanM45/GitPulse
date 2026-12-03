@@ -180,3 +180,74 @@ def test_removing_a_member_takes_back_their_pro(client, monkeypatch):
     assert client.delete(f"/api/admin/invites/{pal}", headers=h(ADMIN)).status_code in (200, 204)
     client.post("/api/admin/invites", json={"email": pal}, headers=h(ADMIN))
     assert client.get("/api/billing", headers=h(pal)).json()["plan"] == "free"
+
+
+# ── Admins setting a member's password ────────────────────────────────────────
+
+def test_admin_sets_a_members_password(client, monkeypatch):
+    from app.auth import firebase_admin
+    member = "member@example.com"
+    access.invite(member, ADMIN)
+    client.get("/api/auth/me", headers=h(member, "uid-member"))  # signs up
+    client.get("/api/auth/me", headers=h(ADMIN))
+
+    url = f"/api/admin/members/{member}/password"
+    # Not switched on: says so, and the member list doesn't offer it.
+    monkeypatch.setattr(firebase_admin, "_load_key", lambda: None)
+    assert client.put(url, json={"password": "n3w-Passw0rd"}, headers=h(ADMIN)).status_code == 503
+    rows = {m["email"]: m for m in client.get("/api/admin/members", headers=h(ADMIN)).json()}
+    assert rows[member]["can_set_password"] is False
+
+    calls = []
+    monkeypatch.setattr(firebase_admin, "_load_key", lambda: {"client_email": "x", "private_key": "k"})
+    monkeypatch.setattr(firebase_admin, "set_password", lambda uid, pw: calls.append((uid, pw)))
+    rows = {m["email"]: m for m in client.get("/api/admin/members", headers=h(ADMIN)).json()}
+    assert rows[member]["can_set_password"] is True
+
+    # Only admins, only signed-up members, and not too short.
+    assert client.put(url, json={"password": "n3w-Passw0rd"}, headers=h(member, "uid-member")).status_code == 403
+    assert client.put(url, json={"password": "short"}, headers=h(ADMIN)).status_code == 422
+    assert client.put("/api/admin/members/nobody@example.com/password", json={"password": "n3w-Passw0rd"},
+                      headers=h(ADMIN)).status_code == 404
+    r = client.put(url.replace(member, member.upper()), json={"password": "n3w-Passw0rd"}, headers=h(ADMIN))
+    assert r.status_code == 200 and calls == [("uid-member", "n3w-Passw0rd")]
+
+
+def test_firebase_password_update_request(monkeypatch):
+    """The call to Firebase: signed with the service account, errors explained."""
+    from app.auth import firebase_admin
+    from cryptography.hazmat.primitives import serialization
+    pem = KEY.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption()).decode()
+    monkeypatch.setattr(firebase_admin, "_load_key", lambda: {"client_email": "sa@p.iam", "private_key": pem})
+    monkeypatch.setattr(firebase_admin, "_token", None)
+    monkeypatch.setattr(firebase_admin.config, "FIREBASE_PROJECT_ID", "proj")
+    sent = []
+
+    class R:
+        def __init__(self, status, body):
+            self.status_code, self._body, self.headers = status, body, {"content-type": "application/json"}
+            self.text = str(body)
+
+        def json(self):
+            return self._body
+
+    def fake_post(url, data=None, json=None, headers=None, timeout=None):
+        sent.append((url, data, json, headers))
+        if "oauth2" in url:
+            claims = jwt.decode(data["assertion"], KEY.public_key(), algorithms=["RS256"],
+                                audience=firebase_admin._TOKEN_URL)
+            assert claims["iss"] == "sa@p.iam"
+            return R(200, {"access_token": "tok", "expires_in": 3600})
+        return R(400, {"error": {"message": "WEAK_PASSWORD : too short"}}) if json["password"] == "weak-one" \
+            else R(200, {})
+
+    monkeypatch.setattr(firebase_admin.requests, "post", fake_post)
+    firebase_admin.set_password("uid1", "Good-Passw0rd")
+    url, _, body, headers = sent[-1]
+    assert url.endswith("/projects/proj/accounts:update")
+    assert body == {"localId": "uid1", "password": "Good-Passw0rd"} and headers["Authorization"] == "Bearer tok"
+    with pytest.raises(firebase_admin.AdminError) as e:
+        firebase_admin.set_password("uid1", "weak-one")
+    assert e.value.code == "weak_password"
+    assert sum("oauth2" in s[0] for s in sent) == 1  # token reused

@@ -167,6 +167,9 @@ Globals:
         STRIPE_PRICE_LABEL: !Ref StripePriceLabel
         FREE_SYNC_INTERVAL_HOURS: !Ref FreeSyncIntervalHours
         PRO_SYNC_INTERVAL_HOURS: !Ref ProSyncIntervalHours
+        # Optional SecureString with a Firebase service account key, so admins
+        # can set members' passwords (see backend/app/auth/firebase_admin.py).
+        FIREBASE_ADMIN_KEY_PARAM: !Sub /${AWS::StackName}/firebase-admin-key
         # Fixed name (not !Ref WorkerFunction) so the worker can name itself
         # without a circular reference.
         SYNC_WORKER_FUNCTION: !Sub ${AWS::StackName}-worker
@@ -191,6 +194,9 @@ Resources:
             - Effect: Allow
               Action: lambda:InvokeFunction
               Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-worker
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/firebase-admin-key
 
   # Since October 2025 a public Function URL needs lambda:InvokeFunction as well
   # as the lambda:InvokeFunctionUrl that SAM adds; limited to calls via the URL.

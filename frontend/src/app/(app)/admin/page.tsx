@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronRight, Github, Inbox, KeyRound, ShieldCheck, Sparkles, UserMinus, UserPlus, UserRound, X } from "lucide-react";
+import { Check, ChevronRight, Eye, EyeOff, Github, Inbox, KeyRound, ShieldCheck, Sparkles, UserMinus, UserPlus, UserRound, X } from "lucide-react";
 import Image from "next/image";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -473,19 +473,24 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
         {m?.signed_up && (
           <div className="space-y-2">
             <div className="text-[12px] font-medium tracking-wide text-ink-3 uppercase">Password</div>
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline px-4 py-3">
-              <p className="max-w-[17rem] text-[12.5px] leading-relaxed text-ink-3">
-                The current password can&apos;t be shown: Firebase keeps only a one-way hash, not the password itself.
-                Send a reset link and they choose a new one.
+            <div className="space-y-3 rounded-xl border border-hairline px-4 py-3">
+              <p className="text-[12.5px] leading-relaxed text-ink-3">
+                Nobody can see the current password, admins included: Firebase keeps only a one-way hash of it.
+                {m.can_set_password
+                  ? " Set a new one here and tell them, or email them a reset link."
+                  : " Email them a reset link and they choose a new one."}
               </p>
+              {m.can_set_password && (
+                <SetPassword email={m.email} onDone={(msg) => { setError(""); setNotice(msg); }} onError={setError} />
+              )}
               <Button
-                variant="secondary"
+                variant={m.can_set_password ? "ghost" : "secondary"}
                 size="sm"
                 onClick={() => reset.mutate()}
                 loading={reset.isPending}
-                className="shrink-0 gap-1.5"
+                className="gap-1.5"
               >
-                {!reset.isPending && <KeyRound className="size-3.5" />} Reset password
+                {!reset.isPending && <KeyRound className="size-3.5" />} Email a reset link
               </Button>
             </div>
           </div>
@@ -568,6 +573,59 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
         </div>
       </div>
     </DialogContent>
+  );
+}
+
+function SetPassword({
+  email,
+  onDone,
+  onError,
+}: {
+  email: string;
+  onDone: (msg: string) => void;
+  onError: (msg: string) => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const save = useMutation({
+    mutationFn: () => adminApi.setPassword(email, password),
+    onSuccess: () => {
+      setPassword("");
+      onDone(`New password set for ${email}. They're signed out on other devices; share it with them privately.`);
+    },
+    onError: (e) => onError(authMessage(e)),
+  });
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (password.length >= 8) save.mutate();
+      }}
+      className="flex flex-col gap-2 sm:flex-row"
+    >
+      <div className="relative flex-1">
+        <Input
+          type={show ? "text" : "password"}
+          placeholder="New password (8+ characters)"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          aria-label={`New password for ${email}`}
+          className="pr-10"
+        />
+        <button
+          type="button"
+          onClick={() => setShow((v) => !v)}
+          aria-label={show ? "Hide password" : "Show password"}
+          className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-3 hover:text-ink-2"
+        >
+          {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </button>
+      </div>
+      <Button type="submit" variant="secondary" size="sm" loading={save.isPending} disabled={password.length < 8} className="shrink-0">
+        Set password
+      </Button>
+    </form>
   );
 }
 

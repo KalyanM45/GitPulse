@@ -233,6 +233,7 @@ def set_plan(email: str, plan: str, admin_email: str) -> None:
 def list_members() -> list[dict]:
     """Everyone with access: signed up or not, GitHub connected or not, and plan."""
     from .billing import plans  # billing.plans imports this module
+    from .auth import firebase_admin
 
     db = _db()
     rows: dict[str, dict] = {}
@@ -267,6 +268,8 @@ def list_members() -> list[dict]:
         out.append({
             **row,
             "signed_up": bool(u),
+            # An admin can type in a new password (needs the Firebase admin key).
+            "can_set_password": bool(u) and firebase_admin.available(),
             "name": u.get("name") or (requests.get(email) or {}).get("name") or "",
             "joined_at": _iso(u.get("created_at")),
             "invited_by": (invites.get(email) or {}).get("invited_by"),
