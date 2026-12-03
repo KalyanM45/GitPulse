@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronRight, Github, Inbox, KeyRound, ShieldCheck, Sparkles, UserMinus, UserPlus, X } from "lucide-react";
+import { Check, ChevronRight, Github, Inbox, KeyRound, ShieldCheck, Sparkles, UserMinus, UserPlus, UserRound, X } from "lucide-react";
 import Image from "next/image";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -141,18 +141,21 @@ function RequestRow({
         </div>
         {r.note && <p className="line-clamp-2 max-w-2xl pt-1 text-[13px] leading-relaxed text-ink-2">“{r.note}”</p>}
       </RowButton>
-      {r.status !== "approved" && (
-        <div className="flex shrink-0 gap-2">
-          {r.status === "pending" && (
-            <Button variant="ghost" size="sm" onClick={() => onDecide(false)} disabled={busy} className="gap-1.5">
-              <X className="size-3.5" /> Reject
-            </Button>
-          )}
+      <div className="flex shrink-0 gap-2">
+        <Button variant="ghost" size="sm" onClick={onOpen} className="gap-1.5">
+          <UserRound className="size-3.5" /> Profile
+        </Button>
+        {r.status === "pending" && (
+          <Button variant="ghost" size="sm" onClick={() => onDecide(false)} disabled={busy} className="gap-1.5">
+            <X className="size-3.5" /> Reject
+          </Button>
+        )}
+        {r.status !== "approved" && (
           <Button variant="primary" size="sm" onClick={() => onDecide(true)} loading={busy} className="gap-1.5">
             {!busy && <Check className="size-3.5" />} Approve
           </Button>
-        </div>
-      )}
+        )}
+      </div>
     </li>
   );
 }
@@ -286,6 +289,9 @@ function MemberRow({
         </div>
       </RowButton>
       <div className="flex items-center gap-1">
+        <Button variant="ghost" size="sm" onClick={onOpen} className="gap-1.5">
+          <UserRound className="size-3.5" /> Profile
+        </Button>
         {canChangePlan(m) &&
           (m.granted ? (
             <Button variant="ghost" size="sm" onClick={() => onSetPlan("free")} loading={planBusy}>
@@ -465,10 +471,24 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
         )}
 
         {m?.signed_up && (
-          <p className="text-[12px] leading-relaxed text-ink-3">
-            Passwords are stored by Firebase only as one-way hashes, so nobody, admins included, can see a current
-            password. A reset email lets them choose a new one.
-          </p>
+          <div className="space-y-2">
+            <div className="text-[12px] font-medium tracking-wide text-ink-3 uppercase">Password</div>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline px-4 py-3">
+              <p className="max-w-[17rem] text-[12.5px] leading-relaxed text-ink-3">
+                The current password can&apos;t be shown: Firebase keeps only a one-way hash, not the password itself.
+                Send a reset link and they choose a new one.
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => reset.mutate()}
+                loading={reset.isPending}
+                className="shrink-0 gap-1.5"
+              >
+                {!reset.isPending && <KeyRound className="size-3.5" />} Reset password
+              </Button>
+            </div>
+          </div>
         )}
 
         <FormAlert>{error}</FormAlert>
@@ -498,11 +518,6 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
                 {!decide.isPending && <Check className="size-3.5" />} Approve
               </Button>
             </>
-          )}
-          {m?.signed_up && (
-            <Button variant="ghost" size="sm" onClick={() => reset.mutate()} loading={reset.isPending} className="gap-1.5">
-              {!reset.isPending && <KeyRound className="size-3.5" />} Send password reset
-            </Button>
           )}
           {m && canChangePlan(m) && m.granted && m.pro_on_other_github && m.github_login && (
             <Button

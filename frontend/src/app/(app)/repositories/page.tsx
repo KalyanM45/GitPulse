@@ -92,9 +92,9 @@ export default function RepositoriesPage() {
     {
       id: "analysis",
       header: "Analysis report",
-      width: 130,
+      width: 150,
       cell: (r) => (
-        <Tooltip content="AI repository analysis — shipping in the next update">
+        <Tooltip content="AI analysis report for this repository: coming soon to Pro">
           {/* Deliberately inert: present in the UI so the column exists, but it
               does nothing yet. aria-disabled + disabled keeps it out of the tab
               order and announces it correctly rather than faking a live control. */}
@@ -110,6 +110,9 @@ export default function RepositoriesPage() {
             >
               <Sparkles className="size-3.5" />
               Analyse
+              <span className="rounded-full border border-hairline px-1.5 py-px text-[9.5px] font-medium tracking-wide uppercase">
+                Soon
+              </span>
             </Button>
           </span>
         </Tooltip>

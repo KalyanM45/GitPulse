@@ -12,10 +12,10 @@ export function planFeatures(billing: Billing) {
       "GitHub analytics: followers, repositories, traffic and contributions",
       `Automatic sync every ${free} hours`,
       `"Sync now" once every ${free} hours`,
-      "No AI analysis",
+      "No AI analysis reports",
     ],
     pro: [
-      "AI analysis of your profile and repositories (coming soon)",
+      "AI analysis report for each repository (coming soon)",
       `Automatic sync every ${pro} hours`,
       "Follower changes checked every hour",
       `"Sync now" any time`,
