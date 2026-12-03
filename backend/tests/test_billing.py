@@ -254,3 +254,13 @@ def test_worker_invoked_instead_of_a_thread(monkeypatch):
     assert sync_runner.start_job(tenant_for(users().find_one({"_id": uid})))
     assert sent == [uid]
     assert sync_runner.job_status(uid)["status"] == "running"
+
+
+def test_unconfigured_gateway_is_listed_as_coming_soon(client, monkeypatch):
+    monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "")
+    make_connected_user("u1", "a@x.com", 1, "alice")
+    providers = {p["id"]: p for p in client.get("/api/billing", headers=h("u1", "a@x.com")).json()["providers"]}
+    assert providers["stripe"]["available"] is False and providers["stripe"]["price"]
+    assert providers["razorpay"]["available"] is True
+    r = client.post("/api/billing/checkout", json={"provider": "stripe"}, headers=h("u1", "a@x.com"))
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "provider_unavailable"

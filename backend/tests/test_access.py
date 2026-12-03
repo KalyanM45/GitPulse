@@ -140,3 +140,29 @@ def test_new_request_emails_the_owner_once(client, monkeypatch):
     client.post("/api/admin/invites", json={"email": "member@example.com"}, headers=h(ADMIN))
     client.post("/api/access/request", json={"email": "member@example.com", "note": "x"})
     assert len(sent) == 1
+
+
+def test_admin_gives_and_takes_back_pro(client, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "BILLING_ENABLED", True)
+    pal = "pal@example.com"
+    client.post("/api/admin/invites", json={"email": pal}, headers=h(ADMIN))
+    url = f"/api/admin/members/{pal}/plan"
+
+    # Not signed up yet: nothing to change.
+    assert client.put(url, json={"plan": "pro"}, headers=h(ADMIN)).status_code == 404
+    assert client.get("/api/auth/me", headers=h(pal)).json()["billing"]["plan"] == "free"
+
+    assert client.put(url, json={"plan": "pro"}, headers=h(ADMIN)).status_code == 200
+    billing = client.get("/api/billing", headers=h(pal)).json()
+    assert billing["plan"] == "pro" and billing["granted"] is True
+    members = {m["email"]: m for m in client.get("/api/admin/members", headers=h(ADMIN)).json()}
+    assert members[pal]["plan"] == "pro" and members[pal]["granted"] and not members[pal]["paid"]
+
+    assert client.put(url, json={"plan": "free"}, headers=h(ADMIN)).status_code == 200
+    assert client.get("/api/billing", headers=h(pal)).json()["plan"] == "free"
+
+    # Only admins may do it, and admins can't be made Free.
+    assert client.put(url, json={"plan": "pro"}, headers=h(pal)).status_code == 403
+    assert client.put(f"/api/admin/members/{ADMIN}/plan", json={"plan": "free"}, headers=h(ADMIN)).status_code == 400
+    assert client.put(url, json={"plan": "gold"}, headers=h(ADMIN)).status_code == 422

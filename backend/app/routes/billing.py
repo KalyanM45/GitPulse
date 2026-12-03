@@ -52,7 +52,7 @@ def checkout(body: CheckoutBody, user: dict = Depends(require_user)):
     _require_enabled()
     if plans.billing_grants_pro(user.get("billing")):
         raise HTTPException(409, {"code": "already_subscribed", "message": "You already have GitPulse Pro."})
-    if body.provider not in {p["id"] for p in public_billing(user)["providers"]}:
+    if body.provider not in {p["id"] for p in public_billing(user)["providers"] if p["available"]}:
         raise HTTPException(400, {"code": "provider_unavailable", "message": "That payment method isn't available."})
     try:
         return _GATEWAYS[body.provider].start_checkout(user)

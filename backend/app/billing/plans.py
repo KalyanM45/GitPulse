@@ -4,7 +4,8 @@
     Free    every 24h (default)      no                     once per 24h
     Pro     every 6h  (default)      yes                    any time
 
-Admins are always Pro, and with billing switched off (BILLING_ENABLED=false)
+Admins are always Pro, and so is anyone an admin has given Pro to (pro_granted,
+set on the Access page). With billing switched off (BILLING_ENABLED=false)
 everyone is: the app then behaves exactly as it did before plans existed.
 """
 
@@ -40,6 +41,8 @@ def is_pro(user: dict) -> bool:
     if not config.BILLING_ENABLED:
         return True
     if access.is_admin(user.get("email", "")):
+        return True
+    if user.get("pro_granted"):
         return True
     return billing_grants_pro(user.get("billing"))
 

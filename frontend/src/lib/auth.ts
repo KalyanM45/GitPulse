@@ -153,11 +153,15 @@ export interface PaymentProvider {
   label: string;
   region: string;
   price: string;
+  /** false: not set up yet, shown as "coming soon" */
+  available: boolean;
 }
 
 export interface Billing {
   enabled: boolean;
   plan: Plan;
+  /** Pro given by an admin, without paying */
+  granted: boolean;
   subscription: {
     provider: "razorpay" | "stripe" | null;
     status: "active" | "past_due" | "canceled" | "incomplete" | null;
@@ -238,6 +242,8 @@ export interface Member {
   plan: "free" | "pro" | null;
   /** Pro because of a subscription (not because they're an admin, or billing is off) */
   paid: boolean;
+  /** Pro given by an admin on the Access page */
+  granted: boolean;
   subscription: {
     provider: "stripe" | "razorpay";
     status: string;
@@ -292,6 +298,12 @@ export const adminApi = {
   approve: (id: string) => apiCall<AccessRequest>(`/api/admin/requests/${id}/approve`, { method: "POST" }),
   reject: (id: string) => apiCall<AccessRequest>(`/api/admin/requests/${id}/reject`, { method: "POST" }),
   members: () => apiCall<Member[]>("/api/admin/members"),
+  setPlan: (email: string, plan: Plan) =>
+    apiCall<{ status: string }>(`/api/admin/members/${encodeURIComponent(email)}/plan`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan }),
+    }),
   invite: (email: string) =>
     apiCall<{ email: string }>("/api/admin/invites", {
       method: "POST",

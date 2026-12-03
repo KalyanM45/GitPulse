@@ -33,11 +33,11 @@ parameter_overrides = [
   "RazorpayKeySecret=",
   "RazorpayWebhookSecret=",
   "RazorpayPlanId=",
-  "RazorpayPriceLabel=₹199 / month",
+  "RazorpayPriceLabel=₹199 / 6 months",
   "StripeSecretKey=",
   "StripeWebhookSecret=",
   "StripePriceId=",
-  "StripePriceLabel=$3 / month",
+  "StripePriceLabel=$9 / 6 months",
   # CloudWatch
   "LogRetentionDays=14",
   "AlarmEmail=",

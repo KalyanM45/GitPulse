@@ -89,22 +89,23 @@ def user_for_stripe_customer(customer_id: str) -> ObjectId | None:
 # ── What the app shows ───────────────────────────────────────────────────────
 
 def available_providers() -> list[dict]:
-    out = []
-    if config.RAZORPAY_KEY_ID and config.RAZORPAY_KEY_SECRET and config.RAZORPAY_PLAN_ID:
-        out.append({
+    """Both gateways, always: one that isn't configured yet is shown as "coming soon"."""
+    return [
+        {
             "id": "razorpay",
             "label": "UPI, cards & netbanking",
             "region": "India",
             "price": config.RAZORPAY_PRICE_LABEL,
-        })
-    if config.STRIPE_SECRET_KEY and config.STRIPE_PRICE_ID:
-        out.append({
+            "available": bool(config.RAZORPAY_KEY_ID and config.RAZORPAY_KEY_SECRET and config.RAZORPAY_PLAN_ID),
+        },
+        {
             "id": "stripe",
             "label": "International cards",
             "region": "Outside India",
             "price": config.STRIPE_PRICE_LABEL,
-        })
-    return out
+            "available": bool(config.STRIPE_SECRET_KEY and config.STRIPE_PRICE_ID),
+        },
+    ]
 
 
 def _iso(dt) -> str | None:
@@ -118,6 +119,8 @@ def public_billing(user: dict) -> dict:
     return {
         "enabled": config.BILLING_ENABLED,
         "plan": plans.plan_of(user),
+        # Pro given by an admin, without paying.
+        "granted": bool(user.get("pro_granted")),
         "subscription": {
             "provider": b.get("provider"),
             "status": b.get("status"),

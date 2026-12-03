@@ -13,6 +13,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { UPGRADE_PROMPT_KEY } from "@/lib/plans";
 import { AuthApiError, authApi, onSessionExpired, type AppUser, type User } from "@/lib/auth";
 import { firebaseAuth } from "@/lib/firebase";
 import { clearPersistedCache } from "@/lib/persist";
@@ -52,6 +53,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Dashboard data must not outlive the session on a shared machine.
     qc.clear();
     clearPersistedCache();
+    // Show the upgrade prompt again at the next sign-in.
+    for (const k of Object.keys(sessionStorage)) {
+      if (k.startsWith(UPGRADE_PROMPT_KEY)) sessionStorage.removeItem(k);
+    }
   }, [qc]);
 
   /** Decide the status for a Firebase user, asking the API whether they have access. */

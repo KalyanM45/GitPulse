@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CreditCard, Sparkles } from "lucide-react";
+import { Check, CreditCard, Gift, Sparkles } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -16,6 +16,7 @@ import {
   type PaymentProvider,
   type RazorpaySuccess,
 } from "@/lib/auth";
+import { planFeatures } from "@/lib/plans";
 
 const BILLING_KEY = ["billing"] as const;
 
@@ -99,6 +100,14 @@ function BillingContent() {
       </div>
       {data.plan === "pro" && data.subscription ? (
         <Subscription billing={data} onUpdated={updated} onError={(msg) => setNotice({ tone: "error", msg })} />
+      ) : data.plan === "pro" && data.granted ? (
+        <Panel>
+          <PanelHeader
+            title="Pro, on the house"
+            description="An admin has given you GitPulse Pro. Nothing to pay."
+            action={<Gift className="size-5 text-indigo-lift" />}
+          />
+        </Panel>
       ) : data.plan === "free" ? (
         <Upgrade billing={data} onUpdated={updated} setNotice={setNotice} />
       ) : null}
@@ -109,28 +118,15 @@ function BillingContent() {
 // ── Plans ────────────────────────────────────────────────────────────────────
 
 function PlanCard({ billing, plan }: { billing: Billing; plan: "free" | "pro" }) {
-  const { free_sync_hours: free, pro_sync_hours: pro } = billing.limits;
   const current = billing.plan === plan;
-  const features =
-    plan === "free"
-      ? [
-          `Automatic sync every ${free} hours`,
-          `"Sync now" once every ${free} hours`,
-          "Followers, repositories, traffic and contributions",
-        ]
-      : [
-          `Automatic sync every ${pro} hours`,
-          "Follower changes checked every hour",
-          `"Sync now" any time`,
-          "Everything in Free",
-        ];
+  const features = planFeatures(billing)[plan];
   const prices = billing.providers.map((p) => p.price).filter(Boolean);
 
   return (
     <Panel>
       <PanelHeader
         title={plan === "free" ? "Free" : "Pro"}
-        description={plan === "free" ? "For keeping an eye on things." : prices.join(" · ") || "Monthly subscription"}
+        description={plan === "free" ? "GitHub analytics, at no cost." : prices.join(" · ")}
         action={current ? <Badge tone={plan === "pro" ? "brand" : "neutral"}>Current plan</Badge> : undefined}
       />
       <ul className="space-y-2.5 px-6 pb-6">
@@ -181,17 +177,12 @@ function Upgrade({
     setPending(null);
   };
 
-  if (!billing.providers.length) {
-    return (
-      <Panel>
-        <PanelHeader title="Upgrade to Pro" description="Payments aren't set up yet. Check back soon." />
-      </Panel>
-    );
-  }
-
   return (
     <Panel>
-      <PanelHeader title="Upgrade to Pro" description="Billed monthly. Cancel any time; Pro stays on until the end of the month you paid for." />
+      <PanelHeader
+        title="Upgrade to Pro"
+        description="Renews automatically. Cancel any time; Pro stays on until the end of the period you paid for."
+      />
       <div className="grid gap-3 px-6 pb-6 sm:grid-cols-2">
         {billing.providers.map((p) => (
           <div key={p.id} className="flex flex-col gap-3 rounded-xl border border-hairline p-4">
@@ -202,15 +193,19 @@ function Upgrade({
                 {p.price ? ` · ${p.price}` : ""}
               </div>
             </div>
-            <Button
-              onClick={() => start(p.id)}
-              loading={pending === p.id}
-              disabled={pending !== null && pending !== p.id}
-              className="gap-2"
-            >
-              {pending !== p.id && <Sparkles className="size-3.5" />}
-              {p.id === "razorpay" ? "Pay with Razorpay" : "Pay with card"}
-            </Button>
+            {p.available ? (
+              <Button
+                onClick={() => start(p.id)}
+                loading={pending === p.id}
+                disabled={pending !== null && pending !== p.id}
+                className="gap-2"
+              >
+                {pending !== p.id && <Sparkles className="size-3.5" />}
+                {p.id === "razorpay" ? "Pay with Razorpay" : "Pay with card"}
+              </Button>
+            ) : (
+              <Button disabled>{p.id === "razorpay" ? "Razorpay" : "Stripe"}: coming soon</Button>
+            )}
           </div>
         ))}
       </div>
@@ -247,7 +242,7 @@ async function openRazorpay(
       key: session.key_id,
       subscription_id: session.subscription_id,
       name: "GitPulse",
-      description: "GitPulse Pro, monthly",
+      description: "GitPulse Pro",
       prefill: { email: session.email, name: session.name },
       theme: { color: "#6366f1" },
       handler: (reply: RazorpaySuccess) => {

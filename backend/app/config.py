@@ -97,16 +97,18 @@ RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
 RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
 RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
 RAZORPAY_PLAN_ID = os.getenv("RAZORPAY_PLAN_ID", "")
-# Razorpay subscriptions need a fixed number of billing cycles; 120 months = 10 years.
+# Razorpay subscriptions need a fixed number of billing cycles (of the plan's period).
 RAZORPAY_TOTAL_COUNT = int(os.getenv("RAZORPAY_TOTAL_COUNT", "120"))
-# Shown on the billing page. The amount actually charged is the plan's, set in Razorpay.
-RAZORPAY_PRICE_LABEL = os.getenv("RAZORPAY_PRICE_LABEL", "")
+# Shown on the billing page and the upgrade prompt. The amount actually charged is
+# the plan's, set in Razorpay / Stripe. The USD price matches the INR one by cost of
+# living, not by exchange rate.
+RAZORPAY_PRICE_LABEL = os.getenv("RAZORPAY_PRICE_LABEL") or "₹199 / 6 months"
 
 # Stripe: Developers → API keys, a recurring Price, and a webhook endpoint.
 STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
 STRIPE_PRICE_ID = os.getenv("STRIPE_PRICE_ID", "")
-STRIPE_PRICE_LABEL = os.getenv("STRIPE_PRICE_LABEL", "")
+STRIPE_PRICE_LABEL = os.getenv("STRIPE_PRICE_LABEL") or "$9 / 6 months"
 
 # How often each plan's data is fully re-synced by the scheduled worker, and the
 # least time between manual "Sync now" presses on Free.

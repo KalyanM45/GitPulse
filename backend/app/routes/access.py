@@ -1,5 +1,7 @@
 """Invite-only program: public access requests, and the admin's controls."""
 
+from typing import Literal
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
@@ -80,6 +82,19 @@ def admin_reject(request_id: str, admin: dict = Depends(require_admin)):
 @router.get("/api/admin/members")
 def admin_members(admin: dict = Depends(require_admin)):
     return access.list_members()
+
+
+class PlanBody(BaseModel):
+    plan: Literal["free", "pro"]
+
+
+@router.put("/api/admin/members/{email}/plan")
+def admin_set_plan(email: str, body: PlanBody, admin: dict = Depends(require_admin)):
+    try:
+        access.set_plan(email, body.plan, admin["email"])
+    except AccessError as e:
+        _raise(e)
+    return {"status": "ok"}
 
 
 class InviteBody(BaseModel):

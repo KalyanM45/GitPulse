@@ -188,6 +188,22 @@ def revoke(email: str) -> None:
     _db()["access_requests"].update_many({"email": email}, {"$set": {"status": "rejected", "decided_at": _now()}})
 
 
+def set_plan(email: str, plan: str, admin_email: str) -> None:
+    """Give a member Pro without paying, or take that back. A paid subscription
+    keeps granting Pro either way; admins are always Pro."""
+    email = (email or "").strip().lower()
+    if is_admin(email):
+        raise AccessError(400, "admin_always_pro", "Admins are always Pro.")
+    users = _db()["users"]
+    if not users.find_one({"email": email}, {"_id": 1}):
+        raise AccessError(404, "not_signed_up", "They haven't signed up yet.")
+    if plan == "pro":
+        users.update_one({"email": email},
+                         {"$set": {"pro_granted": True, "pro_granted_by": admin_email, "pro_granted_at": _now()}})
+    else:
+        users.update_one({"email": email}, {"$unset": {"pro_granted": "", "pro_granted_by": "", "pro_granted_at": ""}})
+
+
 def list_members() -> list[dict]:
     """Everyone with access: signed up or not, GitHub connected or not, and plan."""
     from .billing import plans  # billing.plans imports this module
@@ -205,7 +221,8 @@ def list_members() -> list[dict]:
         u["email"]: u
         for u in db["users"].find(
             {"email": {"$in": list(rows)}},
-            {"email": 1, "github.login": 1, "github.avatar_url": 1, "last_seen_at": 1, "created_at": 1, "billing": 1},
+            {"email": 1, "github.login": 1, "github.avatar_url": 1, "last_seen_at": 1, "created_at": 1, "billing": 1,
+             "pro_granted": 1},
         )
     }
     out = []
@@ -224,6 +241,7 @@ def list_members() -> list[dict]:
             # opposed to admins, or everyone while billing is switched off).
             "plan": plans.plan_of(u) if u else None,
             "paid": paid,
+            "granted": bool(u.get("pro_granted")),
             "subscription": {
                 "provider": b.get("provider"),
                 "status": b.get("status"),

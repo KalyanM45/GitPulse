@@ -90,7 +90,7 @@ Parameters:
   RazorpayPriceLabel:
     Type: String
     Default: ""
-    Description: Shown on the billing page, e.g. "₹199 / month"
+    Description: Shown on the billing page; empty means "₹199 / 6 months"
   StripeSecretKey:
     Type: String
     Default: ""
@@ -105,7 +105,7 @@ Parameters:
   StripePriceLabel:
     Type: String
     Default: ""
-    Description: Shown on the billing page, e.g. "$3 / month"
+    Description: Shown on the billing page; empty means "$9 / 6 months"
   FreeSyncIntervalHours:
     Type: Number
     Default: 24

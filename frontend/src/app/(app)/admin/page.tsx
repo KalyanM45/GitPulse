@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Github, Inbox, ShieldCheck, UserMinus, UserPlus, X } from "lucide-react";
+import { Check, Github, Inbox, ShieldCheck, Sparkles, UserMinus, UserPlus, X } from "lucide-react";
 import Image from "next/image";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -176,6 +176,11 @@ function Members() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
     onError: (e) => setError(authMessage(e)),
   });
+  const setPlan = useMutation({
+    mutationFn: ({ email, plan }: { email: string; plan: "free" | "pro" }) => adminApi.setPlan(email, plan),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "members"] }),
+    onError: (e) => setError(authMessage(e)),
+  });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -215,6 +220,8 @@ function Members() {
                 onRevoke={() => {
                   if (window.confirm(`Remove access for ${m.email}?`)) revoke.mutate(m.email);
                 }}
+                planBusy={setPlan.isPending && setPlan.variables?.email === m.email}
+                onSetPlan={(plan) => setPlan.mutate({ email: m.email, plan })}
               />
             ))}
           </ul>
@@ -224,7 +231,21 @@ function Members() {
   );
 }
 
-function MemberRow({ m, busy, onRevoke }: { m: Member; busy: boolean; onRevoke: () => void }) {
+function MemberRow({
+  m,
+  busy,
+  onRevoke,
+  planBusy,
+  onSetPlan,
+}: {
+  m: Member;
+  busy: boolean;
+  onRevoke: () => void;
+  planBusy: boolean;
+  onSetPlan: (plan: "free" | "pro") => void;
+}) {
+  // Admins are always Pro; a paying member stays Pro whatever is set here.
+  const canChangePlan = m.role !== "admin" && m.signed_up && !m.paid;
   return (
     <li className="flex flex-wrap items-center justify-between gap-4 py-3">
       <div className="flex min-w-0 items-center gap-3">
@@ -251,11 +272,23 @@ function MemberRow({ m, busy, onRevoke }: { m: Member; busy: boolean; onRevoke: 
           </div>
         </div>
       </div>
-      {m.role === "invited" && (
-        <Button variant="ghost" size="sm" onClick={onRevoke} loading={busy} className="gap-1.5 text-negative hover:text-negative">
-          {!busy && <UserMinus className="size-3.5" />} Remove
-        </Button>
-      )}
+      <div className="flex items-center gap-1">
+        {canChangePlan &&
+          (m.granted ? (
+            <Button variant="ghost" size="sm" onClick={() => onSetPlan("free")} loading={planBusy}>
+              Make Free
+            </Button>
+          ) : (
+            <Button variant="secondary" size="sm" onClick={() => onSetPlan("pro")} loading={planBusy} className="gap-1.5">
+              {!planBusy && <Sparkles className="size-3.5" />} Make Pro
+            </Button>
+          ))}
+        {m.role === "invited" && (
+          <Button variant="ghost" size="sm" onClick={onRevoke} loading={busy} className="gap-1.5 text-negative hover:text-negative">
+            {!busy && <UserMinus className="size-3.5" />} Remove
+          </Button>
+        )}
+      </div>
     </li>
   );
 }
@@ -263,7 +296,8 @@ function MemberRow({ m, busy, onRevoke }: { m: Member; busy: boolean; onRevoke: 
 function PlanBadge({ m }: { m: Member }) {
   if (m.plan === "free") return <Badge tone="neutral">Free</Badge>;
   if (m.subscription?.status === "past_due") return <Badge tone="warning">Pro · payment due</Badge>;
-  return <Badge tone={m.paid ? "positive" : "brand"}>{m.paid ? "Pro · paid" : "Pro"}</Badge>;
+  if (m.paid) return <Badge tone="positive">Pro · paid</Badge>;
+  return <Badge tone="brand">{m.granted ? "Pro · given" : "Pro"}</Badge>;
 }
 
 function subscriptionText(m: Member): string {
