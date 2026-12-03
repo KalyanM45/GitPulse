@@ -11,6 +11,8 @@ from .. import access, database
 from ..auth import users
 from ..auth.crypto import EncryptionUnavailable
 from ..auth.deps import require_user
+from ..billing import plans
+from ..billing.service import public_billing
 from ..config import GITHUB_SCOPES
 from ..github_account import (
     ConnectError,
@@ -40,6 +42,7 @@ def _me(user: dict) -> dict:
         # Set once any sync has completed: the dashboard has something to show.
         "last_synced_at": _last_synced_at(user),
         "is_admin": access.is_admin(user.get("email", "")),
+        "billing": public_billing(user),
     }
 
 
@@ -89,6 +92,18 @@ def start_sync(user: dict = Depends(require_user)):
     tenant = tenant_for(user)
     if tenant is None:
         raise HTTPException(409, {"code": "github_not_connected", "message": "Connect your GitHub account first."})
+    if (user.get("github") or {}).get("token_revoked_at"):
+        raise HTTPException(409, {
+            "code": "github_reconnect_required",
+            "message": "GitHub no longer accepts GitPulse's access. Reconnect your GitHub account.",
+        })
+    wait = plans.manual_sync_wait(user)
+    if wait is not None:
+        hours = max(1, round(wait.total_seconds() / 3600))
+        raise HTTPException(429, {
+            "code": "sync_limit",
+            "message": f"On the Free plan you can sync once a day. Try again in about {hours}h, or upgrade to Pro.",
+        })
     if not sync_runner.start_job(tenant):
         raise HTTPException(409, {"code": "sync_running", "message": "A sync is already running."})
     return sync_runner.job_status(user["_id"])

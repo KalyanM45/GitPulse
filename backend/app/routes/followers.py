@@ -4,6 +4,9 @@ from fastapi import APIRouter, Query, HTTPException
 from ..services import follower_service, following_service
 from ..services import sync_runner
 from ..services import profile_service, sync_state
+from .. import database
+from ..billing import plans
+from ..tenant import current
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +35,12 @@ def sync_status():
 
 @router.post("/sync")
 def trigger_sync():
+    """Sync in this request. Local use and scripts; the app itself starts a
+    background job (POST /api/github/sync), which also works on Lambda."""
+    user = database.get_db()["users"].find_one({"_id": current().user_id})
+    if user and plans.manual_sync_wait(user) is not None:
+        raise HTTPException(429, {"code": "sync_limit",
+                                  "message": "On the Free plan you can sync once a day. Upgrade to Pro to sync any time."})
     try:
         # `synced_at` lets the browser recognise this sync when it next polls
         # /api/sync-status and skip a redundant refresh.

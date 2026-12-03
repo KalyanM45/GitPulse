@@ -1,0 +1,44 @@
+# AWS SAM deploy settings. Copy to samconfig.toml (gitignored: it holds secrets),
+# fill in the values, then run scripts\deploy-lambda.ps1.
+# Or run `scripts\deploy-lambda.ps1 -Guided` once and answer the prompts instead.
+version = 0.1
+
+[default.global.parameters]
+stack_name = "gitpulse"
+region = "ap-south-1"            # Mumbai; ideally the region of your MongoDB Atlas cluster
+
+[default.build.parameters]
+use_container = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
+resolve_s3 = true                 # SAM creates and uses its own artifacts bucket
+confirm_changeset = false
+fail_on_empty_changeset = false
+parameter_overrides = [
+  "MongoDbUri=mongodb+srv://USER:PASSWORD@cluster.example.mongodb.net/?retryWrites=true&w=majority",
+  "DbName=github_analytics",
+  "FirebaseProjectId=your-firebase-project-id",
+  "TokenEncryptionKey=the-same-key-as-before",
+  "AppUrl=https://app.hemakalyan.dev/gitpulse",
+  "AccessMode=invite",
+  "AdminEmails=you@example.com",
+  "DemoGithubLogin=",
+  "SmtpHost=smtp.gmail.com",
+  "SmtpUser=",
+  "SmtpPassword=",
+  # Billing: leave false until the gateways below are set up.
+  "BillingEnabled=false",
+  "RazorpayKeyId=",
+  "RazorpayKeySecret=",
+  "RazorpayWebhookSecret=",
+  "RazorpayPlanId=",
+  "RazorpayPriceLabel=₹199 / month",
+  "StripeSecretKey=",
+  "StripeWebhookSecret=",
+  "StripePriceId=",
+  "StripePriceLabel=$3 / month",
+  # CloudWatch
+  "LogRetentionDays=14",
+  "AlarmEmail=",
+]

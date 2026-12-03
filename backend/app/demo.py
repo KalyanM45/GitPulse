@@ -24,7 +24,10 @@ from .tenant import Tenant, set_current
 # The demo account barely changes; resolving it once a minute instead of on every
 # request saves a few database round trips per page view.
 _CACHE_SECONDS = 60
-_cache: tuple[float, Tenant | None, dict | None] = (0.0, None, None)
+# None = not loaded yet. (Not a 0.0 timestamp: monotonic time starts near zero on
+# a freshly booted machine, such as a new Lambda instance, which would make an
+# empty cache look fresh for its first minute.)
+_cache: tuple[float, Tenant | None, dict | None] | None = None
 
 
 def _load() -> tuple[Tenant | None, dict | None]:
@@ -62,11 +65,10 @@ def _load() -> tuple[Tenant | None, dict | None]:
 
 def _resolve() -> tuple[Tenant | None, dict | None]:
     global _cache
-    at, tenant, info = _cache
-    if time.monotonic() - at > _CACHE_SECONDS:
+    if _cache is None or time.monotonic() - _cache[0] > _CACHE_SECONDS:
         tenant, info = _load()
         _cache = (time.monotonic(), tenant, info)
-    return tenant, info
+    return _cache[1], _cache[2]
 
 
 def demo_info() -> dict:

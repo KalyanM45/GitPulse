@@ -6,12 +6,12 @@
 
 Long-term GitHub traffic history, follower tracking and repository insights, on one dashboard.
 
-[![Live](https://img.shields.io/badge/Live-gitpulse.vercel.app-4f8ef7?style=flat&logo=vercel&logoColor=white)](https://gitpulse.vercel.app)
+[![Live](https://img.shields.io/badge/Live-app.hemakalyan.dev%2Fgitpulse-4f8ef7?style=flat&logo=vercel&logoColor=white)](https://app.hemakalyan.dev/gitpulse)
 [![Stars](https://img.shields.io/github/stars/KalyanM45/GitPulse?style=flat&logo=github&color=yellow)](https://github.com/KalyanM45/GitPulse/stargazers)
 [![Issues](https://img.shields.io/github/issues/KalyanM45/GitPulse?style=flat&logo=github)](https://github.com/KalyanM45/GitPulse/issues)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat)](LICENSE)
 
-[Live demo](https://gitpulse.vercel.app) · [Documentation](docs/README.md) · [Report a bug](https://github.com/KalyanM45/GitPulse/issues)
+[Live demo](https://app.hemakalyan.dev/gitpulse) · [Documentation](docs/README.md) · [Report a bug](https://github.com/KalyanM45/GitPulse/issues)
 
 </div>
 
@@ -82,7 +82,8 @@ The full design is in the [High-Level Design](docs/hld.md).
 | **Authentication** | Firebase Authentication: email/password, email verification, GitHub OAuth |
 | **Backend** | Python 3.13 · FastAPI · PyMongo · PyJWT · cryptography |
 | **Database** | MongoDB Atlas |
-| **Infrastructure** | Vercel · Render · GitHub Actions · Terraform for Google Cloud (optional) |
+| **Infrastructure** | Vercel · AWS Lambda (SAM) · EventBridge schedules · CloudWatch logs, metrics and alarms |
+| **Payments** | Razorpay (India: UPI, cards, netbanking) · Stripe (international cards) |
 | **Testing** | pytest + mongomock · TypeScript type-checking |
 
 ## Documentation
@@ -101,20 +102,22 @@ GitPulse/
 ├── backend/              FastAPI service
 │   ├── app/
 │   │   ├── auth/         Identity: Firebase token checks, request guards, encryption
+│   │   ├── billing/      Free and Pro plans, Razorpay and Stripe subscriptions
 │   │   ├── routes/       HTTP endpoints
 │   │   ├── services/     GitHub client and the sync logic
 │   │   ├── tenant.py     Per-user data isolation
 │   │   ├── access.py     Invite-only program
-│   │   └── demo.py       Read-only demo
+│   │   ├── demo.py       Read-only demo
+│   │   └── lambda_handler.py  AWS Lambda entry points (API and sync worker)
 │   └── tests/            Backend test suite
 ├── frontend/             Next.js app
 │   └── src/
 │       ├── app/          Pages: landing, auth, connect, dashboard, demo, admin
 │       ├── components/   UI components
 │       └── lib/          API clients, Firebase, hooks
-├── infra/                Terraform for Google Cloud (optional)
+├── scripts/              Deploy to AWS Lambda; run a sync locally
 ├── docs/                 Design documentation
-└── .github/workflows/    Scheduled sync and keep-warm ping
+└── template.yaml         AWS SAM: Lambda functions, schedules, CloudWatch
 ```
 
 ## Getting started
@@ -134,8 +137,8 @@ uvicorn app.main:app --port 8000
 # Frontend (second terminal)
 cd frontend
 npm install
-cp .env.example .env.local                         # Firebase web config + API URL
-npm run dev                                        # http://localhost:3000
+cp .env.example .env.local                         # Firebase web config + API origin
+npm run dev                                        # http://localhost:3000/gitpulse
 ```
 
 Every setting is described inline in [`backend/.env.example`](backend/.env.example)
@@ -165,5 +168,5 @@ Released under the [MIT License](LICENSE).
 
 ## Acknowledgements
 
-Built on the GitHub REST and GraphQL APIs, Firebase, MongoDB Atlas, Render and
-Vercel, and the open-source libraries listed above.
+Built on the GitHub REST and GraphQL APIs, Firebase, MongoDB Atlas, AWS Lambda,
+Vercel, Razorpay and Stripe, and the open-source libraries listed above.

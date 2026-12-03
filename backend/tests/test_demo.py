@@ -40,7 +40,7 @@ def setup(monkeypatch):
     database._client = mongomock.MongoClient()
     monkeypatch.setattr(demo, "DEMO_GITHUB_LOGIN", "Showcase")
     monkeypatch.setattr(demo, "DEMO_HIDE_PRIVATE_REPOS", True)
-    monkeypatch.setattr(demo, "_cache", (0.0, None, None))
+    monkeypatch.setattr(demo, "_cache", None)
     yield
     database._client = None
 

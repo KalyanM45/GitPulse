@@ -27,15 +27,20 @@ Details live in the linked design docs.
 | Taking over someone's GitHub link | One GitPulse account per GitHub account (unique index); the token is verified with GitHub before saving |
 | Search input used as a regex attack | User input is escaped before it's used in a database regex |
 | Leaking internals in errors | API errors return a code and a safe message; details go to server logs |
-| Secrets in the repository | Secrets only in environment variables or a secret manager; `.env` files and Terraform state are gitignored; the frontend only receives public `NEXT_PUBLIC_*` identifiers |
+| Secrets in the repository | Secrets only in environment variables or a secret manager; `.env` files and `samconfig.toml` (deploy parameters) are gitignored; deploy secrets are NoEcho CloudFormation parameters; the frontend only receives public `NEXT_PUBLIC_*` identifiers |
 | Cross-site requests | CORS limited to the app's own origins in production; auth is a bearer token, not a cookie |
 
 ## Least privilege
 
 - **GitHub scopes:** `repo` (required by GitHub for traffic data) and `read:user`.
   GitPulse only reads; it never writes to GitHub.
-- **Cloud (Terraform setup):** the runtime service account can read only its two
-  secrets; the scheduler's account can only start the sync job.
+- **AWS:** each function's role can write its own logs and invoke only the sync
+  worker; nothing else. The API's Function URL is public, but every route except
+  health, the demo, the access-request form and the payment webhooks requires a
+  Firebase token, and the webhooks require the gateway's HMAC signature.
+- **Payments:** card and UPI details never touch GitPulse (hosted checkout). A
+  webhook is only a hint: the subscription is read back from the gateway's API
+  before anything changes.
 - **Firebase:** no service-account key is used at all.
 
 ## Known limitations

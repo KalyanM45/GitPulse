@@ -1,16 +1,26 @@
 import os
 from dotenv import load_dotenv
 
-load_dotenv()
+# Set by the Lambda runtime in every function. Lambda takes its settings from the
+# function's environment (template.yaml), never from a .env file.
+IS_LAMBDA = bool(os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+
+if not IS_LAMBDA:
+    load_dotenv()
 
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_USERNAME = os.getenv("GITHUB_USERNAME", "")
 MONGODB_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
 DB_NAME = os.getenv("DB_NAME", "github_analytics")
 SYNC_INTERVAL_MINUTES = int(os.getenv("SYNC_INTERVAL_MINUTES", "60"))
-# In-process hourly follower sync. Off on Cloud Run: an instance that scales to zero
-# isn't running to fire it, and Cloud Scheduler runs `python -m app.cron` instead.
-ENABLE_SCHEDULER = os.getenv("ENABLE_SCHEDULER", "true").lower() in ("1", "true", "yes")
+# In-process hourly follower sync, for local and Docker runs. Always off on Lambda:
+# nothing runs between requests there, so EventBridge schedules the worker instead.
+ENABLE_SCHEDULER = not IS_LAMBDA and os.getenv("ENABLE_SCHEDULER", "true").lower() in ("1", "true", "yes")
+
+# The Lambda function that runs syncs (template.yaml sets it). When set, the API
+# hands each sync to it with an asynchronous invoke instead of a background thread,
+# because Lambda freezes a function as soon as its response is sent.
+SYNC_WORKER_FUNCTION = os.getenv("SYNC_WORKER_FUNCTION", "")
 
 # Comma-separated list of origins allowed to call this API, e.g.
 #   CORS_ORIGINS=https://gitpulse.vercel.app,http://localhost:3000
@@ -44,7 +54,7 @@ ALLOWED_EMAILS = {
 
 # Encrypts users' GitHub tokens at rest. Any long random string; MUST stay the same
 # once set (changing it makes every stored token unreadable, so users would have to
-# reconnect GitHub). Render generates one — see render.yaml.
+# reconnect GitHub).
 TOKEN_ENCRYPTION_KEY = os.getenv("TOKEN_ENCRYPTION_KEY", "")
 
 # GitHub permissions requested when a user connects their account. `repo` is what
@@ -74,3 +84,31 @@ NOTIFY_EMAILS = [
 # Public URL of the frontend, for links in emails.
 APP_URL = os.getenv("APP_URL", "http://localhost:3000").rstrip("/")
 
+
+# ── Billing (Pro subscription) ──
+# Off: everyone gets every feature, exactly as before billing existed.
+# On:  users are on Free unless they hold an active Pro subscription; admins are
+#      always Pro. Pro subscriptions are sold through Razorpay (India: UPI, cards,
+#      netbanking) and/or Stripe (international cards), whichever are configured.
+BILLING_ENABLED = os.getenv("BILLING_ENABLED", "false").lower() in ("1", "true", "yes")
+
+# Razorpay: Dashboard → Account & Settings → API Keys, and Subscriptions → Plans.
+RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
+RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
+RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
+RAZORPAY_PLAN_ID = os.getenv("RAZORPAY_PLAN_ID", "")
+# Razorpay subscriptions need a fixed number of billing cycles; 120 months = 10 years.
+RAZORPAY_TOTAL_COUNT = int(os.getenv("RAZORPAY_TOTAL_COUNT", "120"))
+# Shown on the billing page. The amount actually charged is the plan's, set in Razorpay.
+RAZORPAY_PRICE_LABEL = os.getenv("RAZORPAY_PRICE_LABEL", "")
+
+# Stripe: Developers → API keys, a recurring Price, and a webhook endpoint.
+STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+STRIPE_PRICE_ID = os.getenv("STRIPE_PRICE_ID", "")
+STRIPE_PRICE_LABEL = os.getenv("STRIPE_PRICE_LABEL", "")
+
+# How often each plan's data is fully re-synced by the scheduled worker, and the
+# least time between manual "Sync now" presses on Free.
+FREE_SYNC_INTERVAL_HOURS = int(os.getenv("FREE_SYNC_INTERVAL_HOURS", "24"))
+PRO_SYNC_INTERVAL_HOURS = int(os.getenv("PRO_SYNC_INTERVAL_HOURS", "6"))

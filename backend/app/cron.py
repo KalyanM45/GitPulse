@@ -1,20 +1,33 @@
 """
-Scheduled sync for every connected user, without the web server.
+Scheduled syncs, without the web server.
 
-    python -m app.cron          (from backend/)
+On AWS Lambda the sync worker (lambda_handler.worker) runs these on EventBridge
+schedules (template.yaml):
 
-Runs as the Cloud Run Job triggered by Cloud Scheduler (infra/), or from the
-GitHub Actions cron. Needs MONGODB_URI, DB_NAME and TOKEN_ENCRYPTION_KEY (the same
-key as the API, to decrypt each user's stored GitHub token).
+    dispatch()               every 6h: start a background sync for each user whose
+                             plan says one is due (Pro every 6h, Free daily)
+    sync_followers_for_pro() hourly: followers only, for Pro users
+
+Locally, `python -m app.cron` (from backend/) or scripts/sync.py runs main(): a
+full sync of every connected user, one after another, in this process. Needs
+MONGODB_URI, DB_NAME and TOKEN_ENCRYPTION_KEY (the same key as the API, to decrypt
+each user's stored GitHub token).
 """
 import logging
 import os
 import sys
 from datetime import datetime, timezone
 
-from .github_account import iter_tenants
+from typing import Callable
+
+from . import metrics
+from .billing import plans
+from .github_account import iter_connected_users, iter_tenants, mark_token_revoked
 from .indexes import ensure_indexes
+from .services import sync_runner
+from .services.follower_service import sync_followers
 from .services.sync_runner import is_unauthorized, run_full_sync
+from .services.sync_state import mark_synced
 from .tenant import use
 
 logging.basicConfig(
@@ -60,6 +73,53 @@ def main():
     log.info("Sync complete: %d succeeded, %d failed, %d need to reconnect GitHub.", ok, failed, revoked)
     if failed and not ok:
         sys.exit(1)
+
+
+def dispatch() -> dict:
+    """Start a background sync for every user who is due one.
+
+    Each sync runs in its own worker invocation (sync_runner.start_job), so one large
+    account can use its full 15 minutes without holding up anyone else, and a user
+    whose sync is already running (they pressed Sync) is skipped.
+    """
+    ensure_indexes()
+    started = skipped = running = 0
+    for user, tenant in iter_connected_users():
+        if not plans.is_due(user):
+            skipped += 1
+        elif sync_runner.start_job(tenant):
+            started += 1
+        else:
+            running += 1
+    log.info("Dispatch: %d syncs started, %d not due yet, %d already running.", started, skipped, running)
+    return {"started": started, "not_due": skipped, "already_running": running}
+
+
+def sync_followers_for_pro(remaining_ms: Callable[[], int] = lambda: 10**9) -> dict:
+    """Followers only (a minute or so per user), for Pro users, until time runs low."""
+    done = failed = 0
+    for user, tenant in iter_connected_users():
+        if not plans.is_pro(user):
+            continue
+        if remaining_ms() < 90_000:
+            log.warning("Follower sync stopped early: out of time with %d done.", done)
+            break
+        with use(tenant):
+            try:
+                sync_followers()
+                mark_synced()
+                done += 1
+            except Exception as e:
+                if is_unauthorized(e):
+                    mark_token_revoked(tenant.user_id)
+                    metrics.emit(SyncReconnectNeeded=1)
+                    log.warning("GitHub rejected @%s's token; they need to reconnect.", tenant.github_login)
+                else:
+                    failed += 1
+                    metrics.emit(SyncFailed=1)
+                    log.exception("Follower sync failed for @%s.", tenant.github_login)
+    log.info("Follower sync: %d users done, %d failed.", done, failed)
+    return {"done": done, "failed": failed}
 
 
 if __name__ == "__main__":

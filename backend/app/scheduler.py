@@ -1,7 +1,7 @@
-"""In-process periodic follower sync.
+"""In-process periodic follower sync, for a long-running local server.
 
-Note this syncs followers only — repos, traffic and contributions come from the
-GitHub Actions cron in .github/workflows/auto_sync.yml.
+Followers only; full syncs come from `python -m app.cron`. On AWS Lambda this is
+never started: EventBridge schedules run the sync worker instead (app/cron.py).
 """
 
 import logging

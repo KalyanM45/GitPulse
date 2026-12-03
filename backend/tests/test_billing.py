@@ -1,0 +1,256 @@
+"""Plans, payment-gateway signatures and webhooks, the Free plan's sync limits,
+and the Lambda worker's scheduled dispatch.
+
+The gateways are never called: each test stubs the module's `_call`.
+"""
+
+import hashlib
+import hmac
+import json
+import time
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app import config, cron, database
+from app.billing import plans, service
+from app.billing import razorpay as rzp
+from app.billing import stripe as stp
+from app.services import sync_runner
+
+from test_tenancy import client, h, make_connected_user, setup  # noqa: F401  (fixtures)
+
+NOW = datetime.now(timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def billing_on(monkeypatch):
+    monkeypatch.setattr(config, "BILLING_ENABLED", True)
+    monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "sk_test")
+    monkeypatch.setattr(config, "STRIPE_PRICE_ID", "price_1")
+    monkeypatch.setattr(config, "STRIPE_WEBHOOK_SECRET", "whsec_1")
+    monkeypatch.setattr(config, "RAZORPAY_KEY_ID", "rzp_key")
+    monkeypatch.setattr(config, "RAZORPAY_KEY_SECRET", "rzp_secret")
+    monkeypatch.setattr(config, "RAZORPAY_PLAN_ID", "plan_1")
+    monkeypatch.setattr(config, "RAZORPAY_WEBHOOK_SECRET", "rzp_whsec")
+
+
+def users():
+    return database.get_db()["users"]
+
+
+def synced(user_id, ago: timedelta):
+    database.get_db()["meta"].update_one({"_id": f"sync:{user_id}"},
+                                        {"$set": {"last_sync_at": NOW - ago}}, upsert=True)
+
+
+# ── Plans ─────────────────────────────────────────────────────────────────────
+
+def test_who_is_pro(monkeypatch):
+    free = {"email": "a@x.com"}
+    assert not plans.is_pro(free)
+    assert plans.is_pro({"email": "admin@example.com"})
+    assert plans.is_pro({"email": "a@x.com", "billing": {"status": "active"}})
+    assert plans.is_pro({"email": "a@x.com", "billing": {"status": "past_due"}})
+    assert plans.is_pro({"email": "a@x.com", "billing": {"status": "canceled",
+                                                         "current_period_end": NOW + timedelta(days=3)}})
+    assert not plans.is_pro({"email": "a@x.com", "billing": {"status": "canceled",
+                                                             "current_period_end": NOW - timedelta(days=1)}})
+    assert not plans.is_pro({"email": "a@x.com", "billing": {"status": "incomplete"}})
+    monkeypatch.setattr(config, "BILLING_ENABLED", False)
+    assert plans.is_pro(free)
+
+
+def test_scheduled_sync_due_by_plan():
+    free = users().find_one({"_id": make_connected_user("u1", "a@x.com", 1, "alice")})
+    assert plans.is_due(free)  # never synced
+    synced(free["_id"], timedelta(hours=7))
+    assert not plans.is_due(free)
+    synced(free["_id"], timedelta(hours=23, minutes=30))  # within the slack of a daily slot
+    assert plans.is_due(free)
+
+    pro_id = make_connected_user("u2", "b@x.com", 2, "bob")
+    users().update_one({"_id": pro_id}, {"$set": {"billing": {"status": "active"}}})
+    synced(pro_id, timedelta(hours=7))
+    assert plans.is_due(users().find_one({"_id": pro_id}))
+
+
+# ── Sync now: once a day on Free ──────────────────────────────────────────────
+
+def test_free_user_sync_now_is_limited(client, setup):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    synced(uid, timedelta(hours=2))
+    r = client.post("/api/github/sync", headers=h("u1", "a@x.com"))
+    assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_limit"
+    assert setup == []
+    me = client.get("/api/auth/me", headers=h("u1", "a@x.com")).json()
+    assert me["billing"]["plan"] == "free" and me["billing"]["manual_sync_available_in"] > 0
+
+    synced(uid, timedelta(hours=25))
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+    assert len(setup) == 1
+
+
+def test_pro_user_syncs_any_time(client, setup):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    users().update_one({"_id": uid}, {"$set": {"billing": {"status": "active"}}})
+    synced(uid, timedelta(minutes=5))
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+
+
+# ── Subscriptions ─────────────────────────────────────────────────────────────
+
+def sub(status, sid="sub_1", **kw):
+    return {"provider": "stripe", "subscription_id": sid, "customer_id": "cus_1", "status": status,
+            "provider_status": status, "current_period_end": NOW + timedelta(days=30),
+            "cancel_at_period_end": False, **kw}
+
+
+def test_stale_subscription_never_replaces_an_active_one():
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    assert service.apply_subscription(uid, sub("active", "sub_new"))
+    # A late "incomplete" event about an abandoned checkout:
+    assert not service.apply_subscription(uid, sub("incomplete", "sub_old"))
+    assert users().find_one({"_id": uid})["billing"]["subscription_id"] == "sub_new"
+    # The same subscription lapsing does apply:
+    assert service.apply_subscription(uid, sub("canceled", "sub_new", current_period_end=NOW))
+    assert users().find_one({"_id": uid})["billing"]["status"] == "canceled"
+
+
+# ── Stripe ────────────────────────────────────────────────────────────────────
+
+def stripe_header(payload: bytes, secret="whsec_1", t=None):
+    t = t or int(time.time())
+    sig = hmac.new(secret.encode(), f"{t}.".encode() + payload, hashlib.sha256).hexdigest()
+    return f"t={t},v1={sig}"
+
+
+def test_stripe_signature():
+    body = b'{"x":1}'
+    assert stp.verify_signature(body, stripe_header(body), "whsec_1")
+    assert not stp.verify_signature(body, stripe_header(body, "other"), "whsec_1")
+    assert not stp.verify_signature(b'{"x":2}', stripe_header(body), "whsec_1")
+    assert not stp.verify_signature(body, stripe_header(body, t=int(time.time()) - 600), "whsec_1")
+    assert not stp.verify_signature(body, "", "whsec_1")
+
+
+def test_stripe_webhook_activates_pro(client, monkeypatch):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    end = int((NOW + timedelta(days=30)).timestamp())
+    monkeypatch.setattr(stp, "_call", lambda m, p, d=None: {
+        "id": "sub_9", "customer": "cus_9", "status": "active", "cancel_at_period_end": False,
+        "metadata": {"user_id": str(uid)}, "items": {"data": [{"current_period_end": end}]},
+    })
+    event = json.dumps({"type": "customer.subscription.updated",
+                        "data": {"object": {"id": "sub_9"}}}).encode()
+
+    r = client.post("/api/billing/webhooks/stripe", content=event, headers={"stripe-signature": "t=1,v1=bad"})
+    assert r.status_code == 400
+    r = client.post("/api/billing/webhooks/stripe", content=event,
+                    headers={"stripe-signature": stripe_header(event)})
+    assert r.status_code == 200
+    b = users().find_one({"_id": uid})["billing"]
+    assert (b["status"], b["customer_id"]) == ("active", "cus_9")
+    assert client.get("/api/billing", headers=h("u1", "a@x.com")).json()["plan"] == "pro"
+
+
+def test_webhook_failure_asks_for_a_retry(client, monkeypatch):
+    def down(*a, **k):
+        raise RuntimeError("gateway down")
+    monkeypatch.setattr(stp, "_call", down)
+    event = json.dumps({"type": "customer.subscription.updated", "data": {"object": {"id": "s"}}}).encode()
+    r = client.post("/api/billing/webhooks/stripe", content=event,
+                    headers={"stripe-signature": stripe_header(event)})
+    assert r.status_code == 500
+
+
+def test_stripe_checkout(client, monkeypatch):
+    make_connected_user("u1", "a@x.com", 1, "alice")
+    sent = {}
+
+    def fake(method, path, data=None):
+        sent.update(data or {})
+        return {"url": "https://checkout.stripe.com/c/1"}
+    monkeypatch.setattr(stp, "_call", fake)
+    r = client.post("/api/billing/checkout", json={"provider": "stripe"}, headers=h("u1", "a@x.com"))
+    assert r.json() == {"provider": "stripe", "url": "https://checkout.stripe.com/c/1"}
+    assert sent["line_items[0][price]"] == "price_1" and sent["customer_email"] == "a@x.com"
+
+
+def test_checkout_refused_when_subscribed_or_disabled(client, monkeypatch):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    users().update_one({"_id": uid}, {"$set": {"billing": {"status": "active"}}})
+    r = client.post("/api/billing/checkout", json={"provider": "stripe"}, headers=h("u1", "a@x.com"))
+    assert r.status_code == 409
+    monkeypatch.setattr(config, "BILLING_ENABLED", False)
+    r = client.post("/api/billing/checkout", json={"provider": "stripe"}, headers=h("u1", "a@x.com"))
+    assert r.status_code == 404
+
+
+# ── Razorpay ──────────────────────────────────────────────────────────────────
+
+def test_razorpay_verify_checks_signature_and_owner(client, monkeypatch):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    other = make_connected_user("u2", "b@x.com", 2, "bob")
+    owner = {"id": str(uid)}
+    monkeypatch.setattr(rzp, "_call", lambda m, p, j=None: {
+        "id": "sub_R", "status": "active", "current_end": int(NOW.timestamp()) + 86400 * 30,
+        "notes": {"user_id": owner["id"]},
+    })
+    sig = hmac.new(b"rzp_secret", b"pay_1|sub_R", hashlib.sha256).hexdigest()
+    body = {"razorpay_payment_id": "pay_1", "razorpay_subscription_id": "sub_R", "razorpay_signature": sig}
+
+    bad = dict(body, razorpay_signature="0" * 64)
+    assert client.post("/api/billing/razorpay/verify", json=bad, headers=h("u1", "a@x.com")).status_code == 400
+
+    owner["id"] = str(other)  # someone else's subscription
+    assert client.post("/api/billing/razorpay/verify", json=body, headers=h("u1", "a@x.com")).status_code == 403
+
+    owner["id"] = str(uid)
+    r = client.post("/api/billing/razorpay/verify", json=body, headers=h("u1", "a@x.com"))
+    assert r.status_code == 200 and r.json()["plan"] == "pro"
+
+
+def test_razorpay_webhook_and_cancel(client, monkeypatch):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    state = {"status": "active"}
+    monkeypatch.setattr(rzp, "_call", lambda m, p, j=None: {
+        "id": "sub_R", "status": state["status"], "current_end": int(NOW.timestamp()) + 86400 * 30,
+        "notes": {"user_id": str(uid)},
+    })
+    event = json.dumps({"event": "subscription.activated",
+                        "payload": {"subscription": {"entity": {"id": "sub_R"}}}}).encode()
+    sig = hmac.new(b"rzp_whsec", event, hashlib.sha256).hexdigest()
+    assert client.post("/api/billing/webhooks/razorpay", content=event,
+                       headers={"x-razorpay-signature": "bad"}).status_code == 400
+    assert client.post("/api/billing/webhooks/razorpay", content=event,
+                       headers={"x-razorpay-signature": sig}).status_code == 200
+
+    r = client.post("/api/billing/cancel", headers=h("u1", "a@x.com")).json()
+    # Razorpay still reports "active" until the cycle ends; the cancellation is remembered.
+    assert r["plan"] == "pro" and r["subscription"]["cancel_at_period_end"] is True
+    assert client.post("/api/billing/webhooks/razorpay", content=event,
+                       headers={"x-razorpay-signature": sig}).status_code == 200
+    assert users().find_one({"_id": uid})["billing"]["cancel_at_period_end"] is True
+
+
+# ── Lambda worker ─────────────────────────────────────────────────────────────
+
+def test_dispatch_starts_only_due_syncs(monkeypatch, setup):
+    monkeypatch.setattr(cron, "ensure_indexes", lambda: None)
+    fresh = make_connected_user("u1", "a@x.com", 1, "alice")
+    synced(fresh, timedelta(hours=3))  # Free, synced recently: not due
+    make_connected_user("u2", "b@x.com", 2, "bob")  # never synced: due
+    assert cron.dispatch() == {"started": 1, "not_due": 1, "already_running": 0}
+    assert [t.github_login for t in setup] == ["bob"]
+
+
+def test_worker_invoked_instead_of_a_thread(monkeypatch):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    sent = []
+    monkeypatch.setattr(sync_runner, "SYNC_WORKER_FUNCTION", "gitpulse-worker")
+    monkeypatch.setattr(sync_runner, "_invoke_worker", lambda user_id: sent.append(user_id))
+    from app.github_account import tenant_for
+    assert sync_runner.start_job(tenant_for(users().find_one({"_id": uid})))
+    assert sent == [uid]
+    assert sync_runner.job_status(uid)["status"] == "running"

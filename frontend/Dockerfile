@@ -10,10 +10,10 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# NEXT_PUBLIC_* is inlined into the client bundle at BUILD time, not read at
-# runtime — so the API URL has to be passed in here, not as a container env var.
-ARG NEXT_PUBLIC_API_BASE
-ENV NEXT_PUBLIC_API_BASE=$NEXT_PUBLIC_API_BASE
+# Where the Next server forwards /gitpulse/api/*. Rewrites are fixed at BUILD
+# time, so this is a build arg, not a container env var.
+ARG API_ORIGIN=http://api:8000
+ENV API_ORIGIN=$API_ORIGIN
 ENV NEXT_TELEMETRY_DISABLED=1
 # Switches next.config.ts to `output: "standalone"` — Docker only, never Vercel.
 ENV DOCKER_BUILD=1

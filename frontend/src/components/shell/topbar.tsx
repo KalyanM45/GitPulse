@@ -67,12 +67,15 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         if (r.lost_followers) bits.push(`−${r.lost_followers} lost`);
         if (r.renamed) bits.push(`${r.renamed} renamed`);
         setToast({ tone: "ok", msg: `Synced — ${bits.join(" · ")}` });
+        // Refreshes the account's last sync (and, on Free, when Sync works again).
+        void reloadAppUser();
       },
       onError: (e) => {
         setToast({ tone: "err", msg: e instanceof Error ? e.message : "Sync failed" });
-        // 409: GitHub rejected the token. Re-reading the account picks up
+        // GitHub rejected the token. Re-reading the account picks up
         // needs_reconnect, and the app layout moves to the Reconnect GitHub screen.
-        if (e instanceof ApiError && e.status === 409) void reloadAppUser();
+        // (A Free user over the daily limit gets a 429 with an explanation instead.)
+        if (e instanceof ApiError && e.code === "github_reconnect_required") void reloadAppUser();
       },
     });
   };

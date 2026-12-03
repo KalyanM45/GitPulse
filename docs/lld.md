@@ -16,8 +16,16 @@ backend/app/
 ├── demo.py              Demo tenant resolution + read-only guard
 ├── github_account.py    Connect/disconnect GitHub, token storage, legacy adoption
 ├── notify.py            SMTP email to the owner
-├── cron.py              Entry point for scheduled syncs (python -m app.cron)
-├── scheduler.py         Optional in-process hourly follower sync
+├── cron.py              Scheduled syncs: dispatch() and sync_followers_for_pro() for the
+│                        Lambda worker; main() for `python -m app.cron` locally
+├── scheduler.py         Optional in-process hourly follower sync (local server only)
+├── lambda_handler.py    AWS Lambda entry points: api (Mangum) and worker
+├── metrics.py           CloudWatch custom metrics (Embedded Metric Format log lines)
+├── billing/
+│   ├── plans.py         Free vs Pro: who is Pro, when a sync is due, the Sync-now limit
+│   ├── service.py       The `billing` field on users; applying gateway updates safely
+│   ├── razorpay.py      Razorpay subscriptions, checkout verification, webhooks
+│   └── stripe.py        Stripe Checkout, Billing Portal, webhooks
 ├── auth/
 │   ├── firebase.py      Firebase ID-token verification (Google public keys)
 │   ├── deps.py          FastAPI guards: require_identity → require_user → require_tenant / require_admin
@@ -26,6 +34,7 @@ backend/app/
 ├── routes/              HTTP endpoints (thin: validate, call a service, shape the response)
 │   ├── auth.py          /api/auth/me, /api/github/*
 │   ├── access.py        /api/access/*, /api/admin/*
+│   ├── billing.py       /api/billing/*
 │   ├── followers.py     /api/profile, /api/sync*, /api/followers*, /api/following
 │   ├── repos.py         /api/repos*
 │   └── contributions.py /api/contributions*
@@ -72,10 +81,10 @@ frontend switches on `code` and shows `message`.
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | `/api/auth/me` | user | Profile, GitHub connection, sync job, `last_synced_at`, `is_admin` |
+| GET | `/api/auth/me` | user | Profile, GitHub connection, sync job, `last_synced_at`, `is_admin`, `billing` (plan, subscription, limits) |
 | POST | `/api/github/connect` | user | Body `{access_token}` from the OAuth popup. Verified with GitHub, encrypted and stored, first sync started. |
-| GET | `/api/github/sync` | user | Background sync progress `{status, step, steps[], error}` |
-| POST | `/api/github/sync` | user | Start a background sync (`409` if one is running) |
+| GET | `/api/github/sync` | user | Background sync progress `{status, step, steps[], error, error_code, result}` |
+| POST | `/api/github/sync` | user | Start a background sync (`409 sync_running` if one is running; `429 sync_limit` for a Free user within their interval). The app's Sync button uses this and polls. |
 | POST | `/api/github/disconnect` | user | Remove the stored token (history is kept) |
 
 ### Invite-only program
@@ -97,7 +106,7 @@ frontend switches on `code` and shows `message`.
 |---|---|---|
 | GET | `/api/profile` | Cached GitHub profile (`?refresh=1` forces a refetch) |
 | GET | `/api/sync-status` | `{last_sync_at}`, polled by open tabs |
-| POST | `/api/sync` | Full sync, inline |
+| POST | `/api/sync` | Full sync, inline (local use and scripts; too long for Lambda's 30 s API timeout on big accounts). Same Free-plan limit. |
 | GET | `/api/followers` | Current followers (paginated, searchable) |
 | GET | `/api/followers/stats` | Totals |
 | GET | `/api/followers/unfollowed` | People who left and haven't come back |
@@ -110,6 +119,21 @@ frontend switches on `code` and shows `message`.
 | GET | `/api/repos/{name}/star-history` | Stars over time |
 | GET | `/api/contributions` | Per-year totals (`?with_latest=true` embeds the newest year) |
 | GET | `/api/contributions/{year}` | Full calendar for one year |
+
+### Billing
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | `/api/billing` | user | `{enabled, plan, subscription, providers[], limits, manual_sync_available_in}` |
+| POST | `/api/billing/checkout` | user | `{provider: razorpay\|stripe}` → Stripe: `{url}` to redirect to; Razorpay: `{key_id, subscription_id}` for Checkout. `409` if already Pro, `404` if billing is off. |
+| POST | `/api/billing/razorpay/verify` | user | Razorpay Checkout's signed reply; verified, then the subscription is read back and must belong to this user (`403` otherwise) |
+| POST | `/api/billing/cancel` | user | Cancel at the end of the paid period (either gateway) |
+| POST | `/api/billing/portal` | user | Stripe Billing Portal URL (card, invoices) |
+| POST | `/api/billing/webhooks/stripe` | **signature** | `Stripe-Signature` HMAC, 5-minute tolerance |
+| POST | `/api/billing/webhooks/razorpay` | **signature** | `X-Razorpay-Signature` HMAC of the raw body |
+
+Webhooks answer `400` for a bad signature and `500` when the update couldn't be
+applied, so the gateway retries.
 
 ### Other
 
@@ -139,7 +163,23 @@ github {                  present once connected
   scopes       [string]
   connected_at datetime
 }
+billing {                 present once a checkout has started
+  provider             "razorpay" | "stripe"
+  subscription_id      string
+  customer_id          string    Stripe customer (portal, later checkouts)
+  status               "active" | "past_due" | "canceled" | "incomplete"
+  provider_status      string    the gateway's own status
+  current_period_end   datetime
+  cancel_at_period_end bool
+  updated_at           datetime
+}
 ```
+
+Pro = billing enabled is off, or an admin, or `status` active/past_due, or
+canceled with `current_period_end` still ahead. Every update is the subscription
+as read back from the gateway's API, and a subscription that doesn't grant Pro
+never replaces a different one that does (late events about an abandoned checkout
+can't take Pro away).
 
 ### Invite-only program
 ```
@@ -226,8 +266,11 @@ Lifetime totals are a `$sum` over everything stored.
 Starting a job is one atomic upsert on `sync_jobs` that only matches when no job
 is running for that user (or the running one is over 30 minutes old, i.e. died
 with a restart). A duplicate start collides on `_id` and returns "already
-running". The job runs in a daemon thread under `with use(tenant)` and writes its
-current `step` as it goes. That's what the progress screen polls.
+running". On Lambda (`SYNC_WORKER_FUNCTION` set) the job is then handed to the
+sync worker with an asynchronous invoke (`{"task": "sync_user"}`); locally it runs
+in a daemon thread. Either way it runs under `with use(tenant)`, writes its current
+`step` as it goes (what the progress screen polls), and stores the result or an
+`error_code` such as `github_reconnect_required` when it ends.
 
 ### 5.6 Legacy adoption (`github_account.adopt_legacy_data`)
 

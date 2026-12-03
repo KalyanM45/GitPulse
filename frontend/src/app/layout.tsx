@@ -12,7 +12,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://gitpulse.vercel.app"),
+  metadataBase: new URL("https://app.hemakalyan.dev"),
   title: {
     default: "GitPulse — GitHub forgets. GitPulse doesn't.",
     template: "%s · GitPulse",

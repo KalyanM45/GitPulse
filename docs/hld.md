@@ -38,7 +38,7 @@ one dashboard.
 | N3 | **Low cost:** free tiers for a hobby-scale, invite-only app | Serverless and managed services; no always-on infrastructure required |
 | N4 | **Resilience:** a GitHub hiccup must not wipe good data | Syncs keep previous values when a call fails ([sync engine](system-design/sync-engine.md)) |
 | N5 | **Responsiveness:** the dashboard renders instantly | Cached reads from MongoDB, a persisted client cache, compressed responses |
-| N6 | **Portability:** runs on Render or Google Cloud with the same code | One Docker image; configuration only through environment variables |
+| N6 | **Low running cost:** nothing runs (or bills) while idle | AWS Lambda for the API and syncs, inside the always-free tier for a small group; the same code still runs as a normal server locally |
 
 ## 3. System context
 
@@ -71,9 +71,11 @@ flowchart LR
 |---|---|---|
 | **Web app** | Landing page, auth screens, onboarding, dashboard, demo, admin | Next.js 15, React 19, TypeScript, Tailwind, TanStack Query |
 | **Identity provider** | Accounts, passwords, email verification and reset, GitHub OAuth | Firebase Authentication |
-| **API** | Verifies identity, enforces access, serves data, runs syncs | Python, FastAPI |
-| **Sync engine** | Pulls GitHub data and turns it into history | Python services inside the API image |
-| **Scheduler** | Runs the sync for every connected user, 4× a day | GitHub Actions cron (or Cloud Scheduler + Cloud Run Job) |
+| **API** | Verifies identity, enforces access, serves data, starts syncs, takes payments | Python, FastAPI on AWS Lambda (Function URL, via Mangum) |
+| **Sync engine** | Pulls GitHub data and turns it into history | The same code, run by a separate sync-worker Lambda (up to 15 minutes per user) |
+| **Scheduler** | Starts each user's sync when their plan says it's due; hourly follower sync for Pro | Amazon EventBridge schedules → sync worker |
+| **Billing** | Free and Pro plans, monthly subscriptions | Razorpay (India) and Stripe (international), via their webhooks |
+| **Monitoring** | Logs, sync and payment metrics, alarms | Amazon CloudWatch (JSON logs, Embedded Metric Format, alarms, dashboard) |
 | **Database** | Users, invites, snapshots, events, daily traffic | MongoDB Atlas |
 | **Mail** | Notifies the owner of access requests | Any SMTP server (e.g. Gmail) |
 
@@ -84,33 +86,44 @@ Each flow is described step by step in [workflows.md](workflows.md).
 1. **Visitor → demo:** sign up → verify email → read-only view of the owner's dashboard.
 2. **Request → approval:** request form → owner emailed → approved at `/admin` → access immediately.
 3. **Onboarding:** sign in → connect GitHub (OAuth popup) → first sync with live progress → dashboard.
-4. **Scheduled sync:** cron → every connected user → snapshots, events and daily traffic updated.
-5. **Every API request:** verify token → check invite → scope to the user → read their data.
+4. **Scheduled sync:** EventBridge → worker finds users who are due → one worker run per user → snapshots, events and daily traffic updated.
+5. **Upgrade:** billing page → Razorpay or Stripe checkout → signed reply or webhook → subscription read back from the gateway → Pro.
+6. **Every API request:** verify token → check invite → scope to the user → read their data.
 
 ## 6. Deployment topology
 
 ```mermaid
 flowchart TB
+    browser[Browser<br/>app.hemakalyan.dev/gitpulse]
     subgraph Vercel
-        fe[Next.js frontend]
+        fe[Next.js frontend<br/>proxies /gitpulse/api/*]
     end
-    subgraph "Render (or Google Cloud Run)"
-        be[FastAPI API<br/>Docker image]
-    end
-    subgraph "GitHub Actions (or Cloud Scheduler)"
-        job[python -m app.cron]
+    subgraph AWS
+        api[API Lambda<br/>FastAPI · Function URL]
+        worker[Sync worker Lambda<br/>15 min per run]
+        eb[EventBridge schedules<br/>every 6h · hourly]
+        cw[CloudWatch<br/>logs · metrics · alarms]
     end
     subgraph "MongoDB Atlas"
         mdb[(Database)]
     end
-    fe -->|HTTPS| be
-    be --> mdb
-    job --> mdb
+    pay[Razorpay / Stripe]
+    browser --> fe
+    fe -->|HTTPS| api
+    pay -->|webhooks| api
+    api -->|async invoke: one user's sync| worker
+    eb --> worker
+    api --> mdb
+    worker --> mdb
+    api -.-> cw
+    worker -.-> cw
 ```
 
-The same Docker image runs both the API and the scheduled sync. Terraform for a
-Google Cloud deployment (Cloud Run, Cloud Scheduler, Secret Manager) lives in
-[`infra/`](../infra/).
+The API and the worker are the same code (`backend/app`), deployed as two
+functions by [`template.yaml`](../template.yaml) (AWS SAM). The browser only ever
+talks to the app's own origin; Vercel forwards `/gitpulse/api/*` to the API's
+Function URL, so the backend needs no CORS in production. A sync never runs inside
+an API request: the API queues it on the worker and the browser polls its progress.
 
 ## 7. Design decisions
 
@@ -120,7 +133,9 @@ Google Cloud deployment (Cloud Run, Cloud Scheduler, Secret Manager) lives in
 | How users connect GitHub | **OAuth popup** (via Firebase) | Users paste a personal token | One click, no copying secrets around. Each user's own token means each gets their own GitHub rate limit. |
 | Database | **MongoDB** | PostgreSQL | Snapshot and event documents map naturally to GitHub's JSON. Atlas has a free tier. |
 | Multi-tenancy | **Shared collections + `owner_id`**, enforced centrally | Database per user | Simple to operate. One wrapper enforces isolation, so individual queries can't forget it. |
-| Sync execution | **In-process background thread + cron job** | Job queue (Cloud Tasks / Redis) | Enough for an invite-only group. The queue is the planned next step for scale (see below). |
+| Sync execution | **One async worker invocation per user** (a thread when run locally) | Job queue (SQS / Redis); one long cron job | Each sync gets its own 15 minutes and a failure affects one user. Lambda's async invocation is the queue, with no extra service to run. |
+| Hosting | **AWS Lambda + EventBridge** | Always-on container (Render, Cloud Run) | No idle cost and no cold-start ping workflow; scheduled syncs need no separate job runner. |
+| Payments | **Razorpay and Stripe, via REST** | One gateway; the gateways' SDKs | Razorpay covers UPI and Indian cards, Stripe the rest of the world. Every webhook is re-read from the gateway's API, so event order never matters. |
 | Demo | **Same pages and endpoints, re-mounted read-only** | Static screenshots or a fake dataset | Always real and current, and no duplicate code to maintain. |
 | Invite storage | **Database (`invites`)** | Environment variable list | Approvals take effect instantly, with no redeploy. |
 

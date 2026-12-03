@@ -13,25 +13,10 @@ import type {
   SyncStatus,
   TrafficDay,
 } from "./types";
-import { authFetch } from "./auth";
+import { authFetch, githubApi, type SyncJob } from "./auth";
+import { API_BASE, appPathname } from "./base-path";
 
-/**
- * Where the backend lives. Set via NEXT_PUBLIC_API_BASE:
- *
- *   local        frontend/.env.local   -> http://localhost:8000
- *   Vercel       project env var       -> https://<your-service>.onrender.com
- *   docker       compose build arg     -> http://localhost:8000
- *
- * NEXT_PUBLIC_* is inlined at BUILD time, not read at runtime — so this must be
- * set before `next build`, and changing it on Vercel requires a redeploy.
- *
- * Falls back to localhost rather than a hardcoded production URL: a deploy that
- * forgot the env var should fail obviously in development terms, not silently
- * point at someone else's backend.
- */
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
-
-export const API = `${API_BASE.replace(/\/$/, "")}/api`;
+export const API = `${API_BASE}/api`;
 
 /**
  * The demo (/demo/*) renders the very same dashboard pages, but reads the demo
@@ -39,17 +24,18 @@ export const API = `${API_BASE.replace(/\/$/, "")}/api`;
  * per call from the current URL, so the same hooks and pages serve both.
  */
 export function isDemo(): boolean {
-  return typeof window !== "undefined" && window.location.pathname.startsWith("/demo");
+  return appPathname().startsWith("/demo");
 }
 
 function apiRoot(): string {
-  return isDemo() ? `${API_BASE.replace(/\/$/, "")}/demo/api` : API;
+  return isDemo() ? `${API_BASE}/demo/api` : API;
 }
 
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code: string = "",
   ) {
     super(message);
     this.name = "ApiError";
@@ -158,16 +144,36 @@ export const api = {
 
   syncStatus: (signal?: AbortSignal) => get<SyncStatus>("/sync-status", signal),
 
+  /**
+   * "Sync now": start a background sync job and wait for it. The sync runs in
+   * the worker (minutes, for a large account), so it is never held open in one
+   * request; this polls the job until it ends.
+   */
   sync: async (): Promise<SyncResult> => {
-    const res = await authFetch(`${apiRoot()}/sync`, { method: "POST" });
-    if (!res.ok) {
-      const detail = await res
-        .json()
-        .then((b) => b?.detail)
-        .catch(() => null);
-      const message = typeof detail === "object" && detail?.message ? String(detail.message) : `Sync failed (${res.status})`;
-      throw new ApiError(message, res.status);
+    if (isDemo()) throw new ApiError("The demo is read-only.", 403);
+    let job: SyncJob;
+    try {
+      job = await githubApi.startSync();
+    } catch (e) {
+      const err = e as { message?: string; status?: number; code?: string };
+      // Already running (another tab, or the scheduler): just wait for that one.
+      if (err.status === 409 && err.code === "sync_running") job = { status: "running" };
+      else throw new ApiError(err.message || "Sync failed", err.status ?? 0, err.code);
     }
-    return res.json() as Promise<SyncResult>;
+    const started = Date.now();
+    while (job.status === "running") {
+      if (Date.now() - started > 20 * 60_000) throw new ApiError("The sync is taking unusually long.", 504);
+      await new Promise((r) => setTimeout(r, 2000));
+      job = await githubApi.syncStatus();
+    }
+    if (job.status === "failed") {
+      throw new ApiError(
+        job.error || "Sync failed. Please try again.",
+        job.error_code === "github_reconnect_required" ? 409 : 500,
+        job.error_code ?? undefined,
+      );
+    }
+    if (!job.result) throw new ApiError("Sync finished without a result.", 500);
+    return job.result;
   },
 };

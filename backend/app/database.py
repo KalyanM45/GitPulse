@@ -10,7 +10,7 @@ import logging
 
 from pymongo import MongoClient
 
-from .config import DB_NAME, MONGODB_URI
+from .config import DB_NAME, IS_LAMBDA, MONGODB_URI
 
 log = logging.getLogger(__name__)
 
@@ -23,13 +23,14 @@ def _new_client() -> MongoClient:
         # Bound the pool. The default (100) lets a burst of slow queries open far
         # more sockets than Atlas' shared tiers allow, and every one of them costs
         # a TLS handshake; FastAPI serves sync endpoints from a 40-thread pool, so
-        # there is no benefit past that anyway.
-        maxPoolSize=50,
-        # Keep a few sockets warm. Without this the pool drains while the service
-        # is idle and the next request pays to re-establish TLS — which on Render's
-        # free plan (spins down when idle) is exactly the request a user is
-        # watching.
-        minPoolSize=5,
+        # there is no benefit past that anyway. On Lambda an instance serves one
+        # request at a time, but every concurrent instance holds its own pool, so
+        # each one stays small.
+        maxPoolSize=5 if IS_LAMBDA else 50,
+        # Keep a few sockets warm on a long-running server, so the next request after
+        # a quiet spell doesn't pay to re-establish TLS. Pointless on Lambda, where
+        # an idle instance is frozen and its sockets go stale anyway.
+        minPoolSize=0 if IS_LAMBDA else 5,
         maxIdleTimeMS=300_000,
         # Fail fast and visibly rather than hanging the request thread for the
         # 30s default while a user stares at a skeleton.

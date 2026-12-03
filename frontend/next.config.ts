@@ -1,7 +1,21 @@
 import type { NextConfig } from "next";
 
+/**
+ * Served at https://app.hemakalyan.dev/gitpulse. Next prefixes every page, asset,
+ * <Link> and rewrite below with this; src/lib/base-path.ts covers raw URLs.
+ */
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "/gitpulse";
+
+/**
+ * Where /gitpulse/api/* is forwarded: the API's AWS Lambda Function URL in
+ * production (no trailing slash), the local uvicorn server in development, or
+ * the `api` service under docker compose. Read when the app is built.
+ */
+const apiOrigin = (process.env.API_ORIGIN ?? "http://localhost:8000").replace(/\/$/, "");
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  basePath,
   /**
    * Standalone output is for the Docker image only: it emits a self-contained
    * server.js plus just the node_modules actually reachable, instead of the full
@@ -19,6 +33,19 @@ const nextConfig: NextConfig = {
   experimental: {
     // Ship only the icons/chart pieces actually imported, not the whole barrel.
     optimizePackageImports: ["lucide-react", "recharts", "framer-motion"],
+  },
+  async rewrites() {
+    // Same-origin API: the browser calls /gitpulse/api/..., Next proxies it.
+    return [
+      { source: "/api/:path*", destination: `${apiOrigin}/api/:path*` },
+      { source: "/demo/api/:path*", destination: `${apiOrigin}/demo/api/:path*` },
+    ];
+  },
+  async redirects() {
+    // app.hemakalyan.dev itself has nothing else (yet): send it to GitPulse.
+    return basePath
+      ? [{ source: "/", destination: basePath, basePath: false, permanent: false }]
+      : [];
   },
 };
 

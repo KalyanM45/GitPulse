@@ -22,7 +22,7 @@ import {
 } from "firebase/auth";
 import { firebaseAuth } from "./firebase";
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000").replace(/\/$/, "");
+import { API_BASE } from "./base-path";
 
 export type { User };
 
@@ -130,6 +130,8 @@ export interface SyncJob {
   started_at?: string | null;
   finished_at?: string | null;
   error?: string | null;
+  error_code?: string | null;
+  result?: import("./types").SyncResult | null;
 }
 
 export interface AppUser {
@@ -141,7 +143,61 @@ export interface AppUser {
   sync: SyncJob | null;
   last_synced_at: string | null;
   is_admin: boolean;
+  billing: Billing;
 }
+
+export type Plan = "free" | "pro";
+
+export interface PaymentProvider {
+  id: "razorpay" | "stripe";
+  label: string;
+  region: string;
+  price: string;
+}
+
+export interface Billing {
+  enabled: boolean;
+  plan: Plan;
+  subscription: {
+    provider: "razorpay" | "stripe" | null;
+    status: "active" | "past_due" | "canceled" | "incomplete" | null;
+    current_period_end: string | null;
+    cancel_at_period_end: boolean;
+    can_manage_payment: boolean;
+  } | null;
+  providers: PaymentProvider[];
+  limits: { free_sync_hours: number; pro_sync_hours: number };
+  /** Seconds until a Free user's "Sync now" works again; 0 = now. */
+  manual_sync_available_in: number;
+}
+
+export type CheckoutStart =
+  | { provider: "stripe"; url: string }
+  | { provider: "razorpay"; key_id: string; subscription_id: string; email: string; name: string };
+
+export interface RazorpaySuccess {
+  razorpay_payment_id: string;
+  razorpay_subscription_id: string;
+  razorpay_signature: string;
+}
+
+export const billingApi = {
+  get: () => apiCall<Billing>("/api/billing"),
+  checkout: (provider: PaymentProvider["id"]) =>
+    apiCall<CheckoutStart>("/api/billing/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider }),
+    }),
+  verifyRazorpay: (reply: RazorpaySuccess) =>
+    apiCall<Billing>("/api/billing/razorpay/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reply),
+    }),
+  cancel: () => apiCall<Billing>("/api/billing/cancel", { method: "POST" }),
+  portal: () => apiCall<{ url: string }>("/api/billing/portal", { method: "POST" }),
+};
 
 async function apiCall<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;

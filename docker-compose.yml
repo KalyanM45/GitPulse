@@ -4,7 +4,7 @@
 #   docker compose up             every time after that
 #   docker compose down           stop
 #
-# Then open http://localhost:3000
+# Then open http://localhost:3000/gitpulse
 #
 # MongoDB is not a service here: backend/.env points at MongoDB Atlas, which is
 # already remote. Nothing to run locally.
@@ -35,10 +35,9 @@ services:
     build:
       context: ./frontend
       args:
-        # The browser calls the API directly from your machine, so this is
-        # localhost — not the `api` service name, which only resolves inside
-        # Docker's network and would fail in the browser.
-        NEXT_PUBLIC_API_BASE: http://localhost:8000
+        # The browser calls /gitpulse/api on the web container, whose Next server
+        # forwards it here, inside Docker's network, where `api` resolves.
+        API_ORIGIN: http://api:8000
     container_name: gitpulse-web
     ports:
       - "3000:3000"

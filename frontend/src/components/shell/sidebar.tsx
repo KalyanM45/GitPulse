@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, BookMarked, LayoutDashboard, ShieldCheck, Users, X } from "lucide-react";
+import { Activity, BookMarked, CreditCard, LayoutDashboard, ShieldCheck, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
@@ -16,14 +16,18 @@ const NAV = [
   { href: "/repositories", label: "Repositories", icon: BookMarked },
 ];
 
+const BILLING_NAV = { href: "/billing", label: "Billing", icon: CreditCard };
 const ADMIN_NAV = { href: "/admin", label: "Access", icon: ShieldCheck };
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const { appUser } = useAuth();
   const base = useBasePath();
-  // In the demo, links stay inside /demo and the admin page isn't offered.
-  const items = (appUser?.is_admin && !base ? [...NAV, ADMIN_NAV] : NAV).map((item) => ({
+  // In the demo, links stay inside /demo and account pages aren't offered.
+  const extra = base
+    ? []
+    : [...(appUser?.billing?.enabled ? [BILLING_NAV] : []), ...(appUser?.is_admin ? [ADMIN_NAV] : [])];
+  const items = [...NAV, ...extra].map((item) => ({
     ...item,
     href: `${base}${item.href}`,
   }));

@@ -29,13 +29,12 @@ shots/
 .DS_Store
 Thumbs.db
 
-# Terraform: state can hold infrastructure details; providers are re-downloaded.
-# (.terraform.lock.hcl IS committed, to pin provider versions.)
-infra/.terraform/
-infra/*.tfstate
-infra/*.tfstate.*
-infra/terraform.tfvars
-infra/*.tfplan
+# AWS SAM: build output, and the deploy config (it holds secrets).
+.aws-sam/
+samconfig.toml
 
 # Private developer notes (deployment, secrets locations, costs). Local only.
 docs/developer/
+
+# Leftover local Terraform cache from the old GCP setup
+.terraform/

@@ -52,10 +52,13 @@ flowchart LR
 
 | Trigger | Mechanism | Notes |
 |---|---|---|
-| Right after connecting GitHub | Background thread in the API (`sync_jobs` tracks progress) | One job per user at a time, enforced atomically; a job stuck for 30 min is treated as dead |
-| "Sync" button | Inline request | |
-| Hourly | In-process scheduler, followers only | `ENABLE_SCHEDULER` |
-| 4× daily | `python -m app.cron` from GitHub Actions or a Cloud Run Job | Every connected user |
+| Right after connecting GitHub | A background job (`sync_jobs` tracks progress): the API invokes the sync-worker Lambda asynchronously, or starts a thread when run locally | One job per user at a time, enforced atomically; a job stuck for 30 min is treated as dead |
+| "Sync" button | The same background job; the browser polls its progress | Free plan: once per `FREE_SYNC_INTERVAL_HOURS` (429 `sync_limit` otherwise); Pro: any time |
+| Every 6 hours | EventBridge → worker `sync_all`: starts a job for each user whose plan says one is due | Free every 24h, Pro every 6h (configurable) |
+| Hourly | EventBridge → worker `sync_followers`: followers only, Pro users | Locally: the in-process scheduler (`ENABLE_SCHEDULER`) |
+
+Every finished sync writes `SyncSucceeded` / `SyncFailed` / `SyncReconnectNeeded`
+and `SyncDurationSeconds` to CloudWatch (namespace `GitPulse`).
 
 ## Cost and scale
 
@@ -65,7 +68,7 @@ repositories and 1,500 followers.
 
 Planned improvements for larger user counts:
 
-1. **Queue per user** (e.g. Cloud Tasks) with parallel workers instead of a loop.
+1. ~~Queue per user with parallel workers~~: done, one worker invocation per user.
 2. **Skip unchanged repositories**: only fetch details for repos pushed since the
    last sync; fetch traffic once a day.
 3. **Several syncs per worker at once**, since they're I/O-bound.

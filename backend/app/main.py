@@ -7,12 +7,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from .auth.deps import require_tenant
-from .config import ACCESS_MODE, ADMIN_EMAILS, CORS_ORIGINS, ENABLE_SCHEDULER, FIREBASE_PROJECT_ID
+from .config import ACCESS_MODE, ADMIN_EMAILS, CORS_ORIGINS, ENABLE_SCHEDULER, FIREBASE_PROJECT_ID, IS_LAMBDA
 from .database import close_db, connect
 from .demo import demo_info, require_demo_tenant
 from .indexes import ensure_indexes
 from .routes.access import router as access_router
 from .routes.auth import router as auth_router
+from .routes.billing import router as billing_router
 from .routes.contributions import router as contributions_router
 from .routes.followers import router as followers_router
 from .routes.repos import router as repos_router
@@ -31,8 +32,11 @@ async def lifespan(app: FastAPI):
     # Off the startup path: create_index is a round trip per index and there are
     # over twenty of them, which on a cold boot is time the platform spends holding
     # the service out of rotation. They are idempotent and already exist in any
-    # running deployment, so a few seconds of overlap is harmless.
-    threading.Thread(target=_ensure_indexes_quietly, name="ensure-indexes", daemon=True).start()
+    # running deployment, so a few seconds of overlap is harmless. Not on Lambda,
+    # which would freeze the thread mid-way on every cold start: the sync worker
+    # creates them on each scheduled run instead.
+    if not IS_LAMBDA:
+        threading.Thread(target=_ensure_indexes_quietly, name="ensure-indexes", daemon=True).start()
 
     _warn_about_auth_config()
     if ENABLE_SCHEDULER:
@@ -85,6 +89,7 @@ app.add_middleware(
 # scoped to that user's data (see tenant.py).
 app.include_router(auth_router)
 app.include_router(access_router)
+app.include_router(billing_router)
 _protected = [Depends(require_tenant)]
 app.include_router(followers_router, dependencies=_protected)
 app.include_router(repos_router, dependencies=_protected)

@@ -1,7 +1,7 @@
-"""Run the scheduled sync locally or from GitHub Actions: python scripts/sync.py
+"""Sync every connected user from your machine: python scripts/sync.py
 
-The logic lives in backend/app/cron.py so the Docker image (Cloud Run Job) can run
-it too, as `python -m app.cron`.
+Same as `python -m app.cron` from backend/. In production the Lambda sync worker
+runs the scheduled syncs instead (backend/app/cron.py, template.yaml).
 """
 import os
 import sys

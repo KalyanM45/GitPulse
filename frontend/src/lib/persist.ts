@@ -7,9 +7,8 @@ import { dehydrate, hydrate, type QueryClient } from "@tanstack/react-query";
  *
  * Without this, every time the app is opened the cache starts empty, so the first
  * paint is a full screen of skeletons that lasts as long as the slowest request.
- * That is painful against a warm backend and brutal against a cold one — the API
- * runs on Render's free plan, which spins down after ~15 minutes idle and takes
- * ~50s to come back, so "open the app" routinely meant "stare at skeletons".
+ * That is painful against a warm backend and worse against a cold one (a Lambda
+ * cold start adds a second or two), so "open the app" meant "stare at skeletons".
  *
  * Restoring the last known-good cache turns that into: the app renders immediately
  * with the data you last saw, and each query revalidates in the background and

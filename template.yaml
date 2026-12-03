@@ -1,0 +1,367 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  GitPulse backend on AWS Lambda: the API behind a Function URL, a sync worker
+  run by EventBridge schedules, and CloudWatch logs, metrics and alarms.
+  Deploy with scripts/deploy-lambda.ps1 (docs/developer/deployment.md).
+
+# Secrets are NoEcho parameters: kept out of the console and CLI output, and set
+# as the functions' environment variables (encrypted at rest by Lambda).
+Parameters:
+  MongoDbUri:
+    Type: String
+    NoEcho: true
+    Description: MongoDB Atlas connection string (Atlas must allow 0.0.0.0/0; Lambda has no fixed IP)
+  DbName:
+    Type: String
+    Default: github_analytics
+  FirebaseProjectId:
+    Type: String
+  TokenEncryptionKey:
+    Type: String
+    NoEcho: true
+    Description: Same value as every earlier deployment, or stored GitHub tokens become unreadable
+  AppUrl:
+    Type: String
+    Default: https://app.hemakalyan.dev/gitpulse
+    Description: The frontend's public URL (email links, payment return pages)
+  CorsOrigins:
+    Type: String
+    Default: https://app.hemakalyan.dev
+    Description: Browser origins allowed to call the API directly (the frontend proxies /api, so rarely needed)
+  AccessMode:
+    Type: String
+    Default: invite
+    AllowedValues: [invite, open]
+  AdminEmails:
+    Type: String
+  AllowedEmails:
+    Type: String
+    Default: ""
+  GithubUsername:
+    Type: String
+    Default: ""
+  DemoGithubLogin:
+    Type: String
+    Default: ""
+  DemoHidePrivateRepos:
+    Type: String
+    Default: "true"
+  SmtpHost:
+    Type: String
+    Default: ""
+  SmtpPort:
+    Type: String
+    Default: "587"
+  SmtpUser:
+    Type: String
+    Default: ""
+  SmtpPassword:
+    Type: String
+    Default: ""
+    NoEcho: true
+  SmtpFrom:
+    Type: String
+    Default: ""
+  NotifyEmails:
+    Type: String
+    Default: ""
+
+  # ── Billing ──
+  BillingEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: false = everyone gets Pro features, no payment pages
+  RazorpayKeyId:
+    Type: String
+    Default: ""
+  RazorpayKeySecret:
+    Type: String
+    Default: ""
+    NoEcho: true
+  RazorpayWebhookSecret:
+    Type: String
+    Default: ""
+    NoEcho: true
+  RazorpayPlanId:
+    Type: String
+    Default: ""
+  RazorpayPriceLabel:
+    Type: String
+    Default: ""
+    Description: Shown on the billing page, e.g. "₹199 / month"
+  StripeSecretKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+  StripeWebhookSecret:
+    Type: String
+    Default: ""
+    NoEcho: true
+  StripePriceId:
+    Type: String
+    Default: ""
+  StripePriceLabel:
+    Type: String
+    Default: ""
+    Description: Shown on the billing page, e.g. "$3 / month"
+  FreeSyncIntervalHours:
+    Type: Number
+    Default: 24
+  ProSyncIntervalHours:
+    Type: Number
+    Default: 6
+
+  # ── CloudWatch ──
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 180, 365]
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional. Emails CloudWatch alarms here (confirm the SNS subscription email once)
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    CodeUri: build/lambda-src/
+    LoggingConfig:
+      LogFormat: JSON
+      ApplicationLogLevel: INFO
+      SystemLogLevel: WARN
+    Environment:
+      Variables:
+        MONGODB_URI: !Ref MongoDbUri
+        DB_NAME: !Ref DbName
+        FIREBASE_PROJECT_ID: !Ref FirebaseProjectId
+        TOKEN_ENCRYPTION_KEY: !Ref TokenEncryptionKey
+        APP_URL: !Ref AppUrl
+        CORS_ORIGINS: !Ref CorsOrigins
+        ACCESS_MODE: !Ref AccessMode
+        ADMIN_EMAILS: !Ref AdminEmails
+        ALLOWED_EMAILS: !Ref AllowedEmails
+        GITHUB_USERNAME: !Ref GithubUsername
+        DEMO_GITHUB_LOGIN: !Ref DemoGithubLogin
+        DEMO_HIDE_PRIVATE_REPOS: !Ref DemoHidePrivateRepos
+        SMTP_HOST: !Ref SmtpHost
+        SMTP_PORT: !Ref SmtpPort
+        SMTP_USER: !Ref SmtpUser
+        SMTP_PASSWORD: !Ref SmtpPassword
+        SMTP_FROM: !Ref SmtpFrom
+        NOTIFY_EMAILS: !Ref NotifyEmails
+        BILLING_ENABLED: !Ref BillingEnabled
+        RAZORPAY_KEY_ID: !Ref RazorpayKeyId
+        RAZORPAY_KEY_SECRET: !Ref RazorpayKeySecret
+        RAZORPAY_WEBHOOK_SECRET: !Ref RazorpayWebhookSecret
+        RAZORPAY_PLAN_ID: !Ref RazorpayPlanId
+        RAZORPAY_PRICE_LABEL: !Ref RazorpayPriceLabel
+        STRIPE_SECRET_KEY: !Ref StripeSecretKey
+        STRIPE_WEBHOOK_SECRET: !Ref StripeWebhookSecret
+        STRIPE_PRICE_ID: !Ref StripePriceId
+        STRIPE_PRICE_LABEL: !Ref StripePriceLabel
+        FREE_SYNC_INTERVAL_HOURS: !Ref FreeSyncIntervalHours
+        PRO_SYNC_INTERVAL_HOURS: !Ref ProSyncIntervalHours
+        # Fixed name (not !Ref WorkerFunction) so the worker can name itself
+        # without a circular reference.
+        SYNC_WORKER_FUNCTION: !Sub ${AWS::StackName}-worker
+
+Resources:
+  # ── API ─────────────────────────────────────────────────────────────────────
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-api
+      Description: GitPulse API (FastAPI via Mangum)
+      Handler: app.lambda_handler.api
+      MemorySize: 512
+      Timeout: 30
+      LoggingConfig:
+        LogGroup: !Ref ApiLogGroup
+      FunctionUrlConfig:
+        AuthType: NONE   # the app checks Firebase ID tokens itself
+        InvokeMode: BUFFERED
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-worker
+
+  # Since October 2025 a public Function URL needs lambda:InvokeFunction as well
+  # as the lambda:InvokeFunctionUrl that SAM adds; limited to calls via the URL.
+  ApiFunctionUrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  # ── Sync worker ─────────────────────────────────────────────────────────────
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-worker
+      Description: GitPulse syncs (one user's job, or the scheduled runs)
+      Handler: app.lambda_handler.worker
+      MemorySize: 512
+      Timeout: 900
+      LoggingConfig:
+        LogGroup: !Ref WorkerLogGroup
+      EventInvokeConfig:
+        # A failed sync is recorded on the job and retried by the next schedule;
+        # Lambda's own retries would run a long sync twice more.
+        MaximumRetryAttempts: 0
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-worker
+      Events:
+        FullSync:
+          Type: Schedule
+          Properties:
+            Description: Start each user's full sync when their plan says it's due
+            # 05:30, 11:30, 17:30, 23:30 UTC (11:00, 17:00, 23:00, 05:00 IST)
+            Schedule: cron(30 5,11,17,23 * * ? *)
+            Input: '{"task": "sync_all"}'
+        FollowerSync:
+          Type: Schedule
+          Properties:
+            Description: Hourly follower sync for Pro users
+            Schedule: rate(1 hour)
+            Input: '{"task": "sync_followers"}'
+
+  # ── CloudWatch ──────────────────────────────────────────────────────────────
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-api
+      RetentionInDays: !Ref LogRetentionDays
+
+  WorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-worker
+      RetentionInDays: !Ref LogRetentionDays
+
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlarmEmail
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlarmEmail
+
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-api-errors
+      AlarmDescription: The API function crashed (unhandled errors or timeouts)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmEmail, [!Ref AlarmTopic], !Ref AWS::NoValue]
+
+  WorkerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-worker-errors
+      AlarmDescription: The sync worker crashed or timed out
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref WorkerFunction
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmEmail, [!Ref AlarmTopic], !Ref AWS::NoValue]
+
+  # Custom metrics, written by app/metrics.py as CloudWatch Embedded Metric
+  # Format log lines (no API calls, no extra permissions).
+  SyncFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-sync-failed
+      AlarmDescription: Syncs are failing (GitHub or MongoDB errors; not users needing to reconnect)
+      Namespace: GitPulse
+      MetricName: SyncFailed
+      Statistic: Sum
+      Period: 21600
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmEmail, [!Ref AlarmTopic], !Ref AWS::NoValue]
+
+  BillingWebhookFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-billing-webhook-failed
+      AlarmDescription: A payment webhook couldn't be applied (the gateway will retry)
+      Namespace: GitPulse
+      MetricName: BillingWebhookFailed
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmEmail, [!Ref AlarmTopic], !Ref AWS::NoValue]
+
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub ${AWS::StackName}
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6, "properties": {
+              "title": "API requests and errors", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+              "metrics": [["AWS/Lambda", "Invocations", "FunctionName", "${ApiFunction}"],
+                          [".", "Errors", ".", "."]]}},
+            {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6, "properties": {
+              "title": "API latency (ms)", "region": "${AWS::Region}", "period": 300,
+              "metrics": [["AWS/Lambda", "Duration", "FunctionName", "${ApiFunction}", {"stat": "p50"}],
+                          ["...", {"stat": "p95"}]]}},
+            {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {
+              "title": "Syncs", "region": "${AWS::Region}", "stat": "Sum", "period": 3600,
+              "metrics": [["GitPulse", "SyncSucceeded"], [".", "SyncFailed"], [".", "SyncReconnectNeeded"]]}},
+            {"type": "metric", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {
+              "title": "Sync duration (s)", "region": "${AWS::Region}", "period": 3600,
+              "metrics": [["GitPulse", "SyncDurationSeconds", {"stat": "p50"}], ["...", {"stat": "Maximum"}]]}},
+            {"type": "log", "x": 0, "y": 12, "width": 24, "height": 6, "properties": {
+              "title": "Recent errors", "region": "${AWS::Region}", "view": "table",
+              "query": "SOURCE '/aws/lambda/${AWS::StackName}-api' | SOURCE '/aws/lambda/${AWS::StackName}-worker' | fields @timestamp, @log, level, message | filter level = 'ERROR' | sort @timestamp desc | limit 50"}}
+          ]
+        }
+
+Outputs:
+  ApiUrl:
+    Description: The API's Function URL; set it as API_ORIGIN in Vercel (no trailing slash)
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  StripeWebhookUrl:
+    Description: Stripe Dashboard → Developers → Webhooks → endpoint URL
+    Value: !Sub ${ApiFunctionUrl.FunctionUrl}api/billing/webhooks/stripe
+  RazorpayWebhookUrl:
+    Description: Razorpay Dashboard → Webhooks → URL
+    Value: !Sub ${ApiFunctionUrl.FunctionUrl}api/billing/webhooks/razorpay
+  DashboardUrl:
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${AWS::StackName}

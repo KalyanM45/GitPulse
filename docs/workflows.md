@@ -120,7 +120,8 @@ sequenceDiagram
   person's follow/unfollow history.
 - **Repositories**: sortable table; open a repository for daily traffic, referrers,
   popular files and star history.
-- **Sync**: refreshes everything now. Open tabs notice syncs that ran elsewhere
+- **Sync**: refreshes everything now, as a background job whose progress the
+  button follows (Free plan: once a day; Pro: any time). Open tabs notice syncs that ran elsewhere
   (scheduled or another tab) by polling `/api/sync-status`, and refresh themselves.
 
 Data shown on load comes from the browser's saved cache (so it appears instantly)
@@ -132,19 +133,20 @@ and is refreshed in the background.
 
 ```mermaid
 sequenceDiagram
-    participant S as Scheduler (cron)
-    participant J as app.cron
+    participant S as EventBridge
+    participant W as Sync worker (Lambda)
     participant D as MongoDB
     participant G as GitHub
-    S->>J: 5 & 11 AM, 5 & 11 PM IST
-    J->>D: Ensure indexes
-    J->>D: Every user with a connected GitHub account
-    loop each user
-        J->>J: Decrypt their token, scope to them
-        J->>G: Profile, followers, following, repos, traffic, contributions
-        J->>D: Snapshots, events, daily traffic, star history
+    S->>W: sync_all, 5 & 11 AM, 5 & 11 PM IST
+    W->>D: Ensure indexes
+    W->>D: Every user with a connected GitHub account
+    loop each user whose plan says a sync is due (Free 24h, Pro 6h)
+        W->>W: Start a job, invoke a worker run for that user
     end
-    J-->>S: Summary: N succeeded, M failed
+    Note over W: Each per-user run, up to 15 minutes:
+    W->>W: Decrypt their token, scope to them
+    W->>G: Profile, followers, following, repos, traffic, contributions
+    W->>D: Snapshots, events, daily traffic, star history
 ```
 
 - One user's failure (revoked token, rate limit) is logged and skipped; it never

@@ -82,13 +82,19 @@ def mark_token_revoked(user_id) -> None:
     )
 
 
-def iter_tenants() -> Iterator[Tenant]:
-    """Every user with a usable GitHub connection — for scheduled syncs."""
+def iter_connected_users() -> Iterator[tuple[dict, Tenant]]:
+    """Every user with a usable GitHub connection, with their tenant."""
     query = {"github.token_enc": {"$exists": True}, "github.token_revoked_at": {"$exists": False}}
     for user in _users().find(query):
         t = tenant_for(user)
         if t:
-            yield t
+            yield user, t
+
+
+def iter_tenants() -> Iterator[Tenant]:
+    """Every user with a usable GitHub connection — for scheduled syncs."""
+    for _, t in iter_connected_users():
+        yield t
 
 
 def public_github(user: dict) -> dict:
