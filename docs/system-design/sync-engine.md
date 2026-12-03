@@ -89,8 +89,13 @@ A run that was stopped and later wakes up can't overwrite a newer job.
 
 `GET /api/sync-status` returns the account's job alongside `last_sync_at`. Open tabs
 poll it every minute, every 4 seconds while a job runs. While one runs (whoever
-started it, the schedule included), the top bar shows a thin animated line, the
-current step, and pop-ups when it starts, finishes or fails.
+started it, the schedule included), the top bar shows a thin animated line and a
+progress panel: the step (of five) and, during the repositories step, how many of
+how many and the repository being fetched (`job.detail`: `done`, `total`, `item`).
+Pop-ups say when it starts, finishes or fails.
+
+Commit totals on the overview leave out forks: a fork carries the history of the
+repository it was copied from, so its commits are mostly other people's.
 
 The scheduler decides what is due from `last_full_sync_at`, which only a complete
 sync writes; the hourly follower sync moves `last_sync_at` only.

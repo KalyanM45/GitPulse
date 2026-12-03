@@ -490,3 +490,35 @@ def test_stopped_run_waking_up_does_not_overwrite_a_newer_job(monkeypatch, setup
     monkeypatch.setattr(sync_runner, "run_full_sync", slow_sync)
     _real_run(t)
     assert database.get_db()["sync_jobs"].find_one({"_id": t.user_id})["status"] == "running"
+
+
+def test_sync_reports_which_repository_it_is_on(monkeypatch, setup):
+    _id = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": _id}))
+    seen = []
+
+    def fake_sync(progress):
+        progress("repos", {"done": 3, "total": 85, "item": "my-repo"})
+        seen.append(sync_runner.job_status(t.user_id))
+        return {"total_followers": 0}
+
+    database.get_db()["sync_jobs"].update_one({"_id": t.user_id}, {"$set": {"status": "running"}}, upsert=True)
+    monkeypatch.setattr(sync_runner, "run_full_sync", fake_sync)
+    _real_run(t)
+    assert seen[0]["step"] == "repos"
+    assert seen[0]["detail"] == {"done": 3, "total": 85, "item": "my-repo"}
+    assert sync_runner.job_status(t.user_id)["detail"] is None  # finished
+
+
+def test_forks_are_left_out_of_commit_totals(setup):
+    from app.services import repo_service
+    _id = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": _id}))
+    with tenant.use(t):
+        col = repo_service.get_db()["repo_snapshots"]
+        col.insert_one({"name": "mine", "is_fork": False, "is_private": False, "stars": 1, "forks": 0,
+                        "commits_last_year": 30, "commits_total": 50, "languages": {}})
+        col.insert_one({"name": "copied", "is_fork": True, "is_private": False, "stars": 0, "forks": 0,
+                        "commits_last_year": 4000, "commits_total": 4400, "languages": {}})
+        o = repo_service.get_overview()
+    assert (o["total_commits_year"], o["total_commits"], o["total_repos"]) == (30, 50, 2)

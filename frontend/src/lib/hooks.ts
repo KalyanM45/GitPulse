@@ -4,6 +4,7 @@ import {
   keepPreviousData,
   useMutation,
   useQuery,
+  useIsMutating,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -156,12 +157,14 @@ function invalidateData(qc: ReturnType<typeof useQueryClient>) {
  */
 export function useSyncWatcher() {
   const qc = useQueryClient();
+  // This tab's Sync button is waiting on a sync: follow it from the first second.
+  const syncing = useIsMutating({ mutationKey: ["sync"] }) > 0;
   const { data } = useQuery({
     queryKey: keys.syncStatus,
     queryFn: ({ signal }) => api.syncStatus(signal),
-    // Often while a sync runs (the progress bar follows it), every minute otherwise:
+    // Often while a sync runs (the progress panel follows it), every minute otherwise:
     // soon enough to notice a scheduled sync starting.
-    refetchInterval: (q) => (q.state.data?.job?.status === "running" ? 4000 : 60_000),
+    refetchInterval: (q) => (syncing || q.state.data?.job?.status === "running" ? 3000 : 60_000),
     refetchIntervalInBackground: false,
     staleTime: 0,
   });

@@ -76,7 +76,7 @@ def is_unauthorized(e: Exception) -> bool:
     return isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code == 401
 
 
-def run_full_sync(progress: Callable[[str], None] = lambda step: None) -> dict:
+def run_full_sync(progress: Callable[..., None] = lambda step, detail=None: None) -> dict:
     """Sync everything for the user in scope. Raises on failure; a token GitHub
     rejects is also flagged so the user is asked to reconnect."""
     from ..github_account import mark_token_revoked
@@ -90,7 +90,7 @@ def run_full_sync(progress: Callable[[str], None] = lambda step: None) -> dict:
         raise
 
 
-def _run_full_sync(progress: Callable[[str], None]) -> dict:
+def _run_full_sync(progress: Callable[..., None]) -> dict:
     from ..github_account import adopt_legacy_data
 
     adopt_legacy_data(current())
@@ -102,7 +102,8 @@ def _run_full_sync(progress: Callable[[str], None]) -> dict:
     progress("following")
     following_count = following_service.sync_following()
     progress("repos")
-    repos = repo_service.sync_repos()
+    repos = repo_service.sync_repos(
+        on_repo=lambda done, total, name: progress("repos", {"done": done, "total": total, "item": name}))
     progress("contributions")
     contrib = contributions_service.sync_contributions()
 
@@ -141,6 +142,9 @@ def job_status(account) -> dict | None:
     return {
         "status": doc["status"],
         "step": doc.get("step"),
+        # How far into the step, while running: {"done", "total", "item"} (the
+        # repository being fetched). None for steps that don't report it.
+        "detail": doc.get("detail") if doc["status"] == "running" else None,
         "steps": [{"id": s, "label": label} for s, label in STEPS],
         "started_at": _iso(doc.get("started_at")),
         "finished_at": _iso(doc.get("finished_at")),
@@ -166,6 +170,7 @@ def start_job(tenant: Tenant) -> bool:
                 "$set": {
                     "status": "running",
                     "step": STEPS[0][0],
+                    "detail": None,
                     "started_at": now,
                     "progress_at": now,
                     "finished_at": None,
@@ -252,10 +257,11 @@ def _run(tenant: Tenant, last_try: bool = True) -> str:
             **({"started_at": run_started_at} if run_started_at else {})}
     last_beat = [datetime.min.replace(tzinfo=timezone.utc)]
 
-    def progress(step: str) -> None:
+    def progress(step: str, detail: dict | None = None) -> None:
+        """Enter a step; detail ({"done", "total", "item"}) says how far into it."""
         now = datetime.now(timezone.utc)
         last_beat[0] = now
-        jobs.update_one(mine, {"$set": {"step": step, "progress_at": now}})
+        jobs.update_one(mine, {"$set": {"step": step, "detail": detail, "progress_at": now}})
 
     def heartbeat() -> None:
         now = datetime.now(timezone.utc)

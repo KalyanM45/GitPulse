@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { useProfile, useSync, useSyncWatcher } from "@/lib/hooks";
+import { SyncProgress } from "./sync-progress";
 import { cn } from "@/lib/utils";
 
 type ToastTone = "ok" | "err" | "info";
@@ -142,11 +143,6 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                 {running ? "Syncing…" : "Sync"}
               </Button>
             </Tooltip>
-            {running && stepLabel && (
-              <span className="hidden text-[12px] text-ink-3 md:inline" aria-live="polite">
-                {stepLabel}
-              </span>
-            )}
 
               </>
             )}
@@ -204,6 +200,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         {!isDemo && running && (
           <div className="sync-line" role="progressbar" aria-label={`Syncing${stepLabel ? `: ${stepLabel}` : ""}`} />
         )}
+        {!isDemo && <SyncProgress job={job} pending={sync.isPending} />}
       </header>
 
       <AnimatePresence>

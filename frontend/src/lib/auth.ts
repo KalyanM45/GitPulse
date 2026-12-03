@@ -130,6 +130,9 @@ export interface GitHubConnection {
 export interface SyncJob {
   status: "running" | "done" | "failed" | "idle";
   step?: string | null;
+  /** How far into the current step, while running (the repositories step reports
+   * it): `done` of `total`, and the `item` (repository) being fetched now. */
+  detail?: { done: number; total: number; item: string } | null;
   steps?: { id: string; label: string }[];
   started_at?: string | null;
   finished_at?: string | null;

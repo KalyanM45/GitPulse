@@ -1,6 +1,7 @@
 import logging
 import re
 from datetime import datetime, timezone
+from typing import Callable
 
 import requests
 
@@ -97,7 +98,9 @@ def get_traffic_series(repo: str) -> list[dict]:
     )
 
 
-def sync_repos() -> dict:
+def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
+    """Snapshot every repository the user owns. on_repo(done, total, name) is called
+    as each repository starts, for the sync's progress bar."""
     db = get_db()
     col = db["repo_snapshots"]
     synced_at = datetime.now(timezone.utc)
@@ -111,8 +114,10 @@ def sync_repos() -> dict:
     commits_pending = 0
 
     repos = fetch_all_repos()
-    for r in repos:
+    for i, r in enumerate(repos):
         full_name = r["full_name"]
+        if on_repo:
+            on_repo(i, len(repos), r["name"])
 
         try:
             languages = fetch_repo_languages(full_name)
@@ -384,8 +389,11 @@ def get_overview() -> dict:
                     "total_forks": {"$sum": "$forks"},
                     "total_watchers": {"$sum": "$watchers"},
                     "total_branches": {"$sum": "$branches"},
-                    "total_commits_year": {"$sum": "$commits_last_year"},
-                    "total_commits": {"$sum": "$commits_total"},
+                    # Your commits, not other people's: a fork carries the history of
+                    # the repository it was copied from (often thousands of commits by
+                    # others), so forks are left out of the commit totals.
+                    "total_commits_year": {"$sum": {"$cond": ["$is_fork", 0, "$commits_last_year"]}},
+                    "total_commits": {"$sum": {"$cond": ["$is_fork", 0, "$commits_total"]}},
                 }},
                 {"$project": {"_id": 0}},
             ],
