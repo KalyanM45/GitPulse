@@ -6,7 +6,8 @@
  *
  * Colours: total/unique traffic and gained/lost followers use adjacent pairs of the
  * validated SERIES order (indigo/teal, indigo/amber), both checked for colour-vision
- * deficiency on the #0B0F14 chart surface. Single-series charts use ACCENT.
+ * deficiency on the #0B0F14 chart surface. Single-series charts use ACCENT. One
+ * y-axis per chart, always.
  */
 
 import { useId, useMemo } from "react";
@@ -19,7 +20,6 @@ import {
   Cell,
   ComposedChart,
   Line,
-  ReferenceArea,
   ResponsiveContainer,
   Tooltip as RTooltip,
   XAxis,
@@ -35,36 +35,30 @@ const UNIQUE = SERIES.reviews; // teal
 const GAINED = SERIES.commits; // indigo
 const LOST = SERIES.issues; // amber
 
-const tick = (v: string) => dayLabel(v);
-
-/** Runs of consecutive days with nothing recorded, for shading. */
-function gaps(days: TrafficPoint[]): [string, string][] {
-  const out: [string, string][] = [];
-  let start: string | null = null;
-  days.forEach((d, i) => {
-    if (d.views === null && start === null) start = d.date;
-    const endsHere = d.views === null && (i === days.length - 1 || days[i + 1].views !== null);
-    if (endsHere && start) {
-      out.push([start, d.date]);
-      start = null;
-    }
-  });
-  return out;
-}
+const MARGIN = { top: 12, right: 16, left: 4, bottom: 0 };
+const xAxis = (key: string) => ({
+  dataKey: key,
+  ...axisProps,
+  tickFormatter: (v: string) => dayLabel(v),
+  minTickGap: 56,
+  tickMargin: 10,
+});
+/** Full numbers while they're short, so a narrow range never shows "1.6k" three times. */
+const yTick = (v: number) => (Math.abs(v) < 10_000 ? comma(Math.round(v)) : compact(Math.round(v)));
+const yAxis = { ...axisProps, width: 52, tickMargin: 6, allowDecimals: false, tickCount: 4, tickFormatter: yTick };
 
 /* ── Traffic over time: total (area) + unique (line), one axis ─────────────── */
 
 export function TrafficChart({ traffic, metric }: { traffic: Insights["traffic"]; metric: "views" | "clones" }) {
-  const id = useId();
+  const id = useId().replace(/:/g, "");
   const uniq = metric === "views" ? "views_uniques" : "clones_uniques";
-  const shaded = useMemo(() => gaps(traffic.days), [traffic.days]);
   const noun = metric === "views" ? "Views" : "Clones";
 
   return (
     <>
-      <div className="h-64 min-w-0 px-3">
+      <div className="h-80 min-w-0 px-4">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={traffic.days} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+          <ComposedChart data={traffic.days} margin={MARGIN}>
             <defs>
               <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={TOTAL} stopOpacity={0.3} />
@@ -72,27 +66,15 @@ export function TrafficChart({ traffic, metric }: { traffic: Insights["traffic"]
               </linearGradient>
             </defs>
             <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-            {shaded.map(([a, b]) => (
-              <ReferenceArea
-                key={a}
-                x1={a}
-                x2={b}
-                fill="rgba(255,255,255,0.035)"
-                stroke="none"
-                ifOverflow="extendDomain"
-                label={{ value: "Not recorded", position: "insideTop", fill: CHART_INK.axis, fontSize: 10 }}
-              />
-            ))}
-            <XAxis dataKey="date" {...axisProps} tickFormatter={tick} minTickGap={32} />
-            <YAxis {...axisProps} width={44} tickFormatter={(v: number) => compact(v)} />
+            <XAxis {...xAxis("date")} />
+            <YAxis {...yAxis} />
             <RTooltip
               cursor={{ stroke: CHART_INK.axis, strokeDasharray: "3 3" }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const p = payload[0].payload as TrafficPoint;
                 const title = dayLabel(p.date, true);
-                if (p[metric] === null)
-                  return <TipBox title={title} rows={[{ label: "Not recorded", value: "no sync in time" }]} />;
+                if (p[metric] === null) return <TipBox title={title} rows={[{ label: noun, value: "No data" }]} />;
                 return (
                   <TipBox
                     title={title}
@@ -130,8 +112,8 @@ export function TrafficChart({ traffic, metric }: { traffic: Insights["traffic"]
       </div>
       <Legend
         items={[
-          { label: `${noun} (total)`, color: TOTAL },
-          { label: "Unique visitors", color: UNIQUE },
+          { label: noun, color: TOTAL },
+          { label: metric === "views" ? "Unique visitors" : "Unique cloners", color: UNIQUE },
         ]}
       />
     </>
@@ -144,18 +126,16 @@ export function TotalArea({
   data,
   field,
   label,
-  height = "h-40",
 }: {
   data: { date: string; [k: string]: number | null | string }[];
   field: string;
   label: string;
-  height?: string;
 }) {
-  const id = useId();
+  const id = useId().replace(/:/g, "");
   return (
-    <div className={`${height} min-w-0 px-3`}>
+    <div className="h-72 min-w-0 px-4">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <AreaChart data={data} margin={MARGIN}>
           <defs>
             <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={ACCENT} stopOpacity={0.28} />
@@ -163,14 +143,8 @@ export function TotalArea({
             </linearGradient>
           </defs>
           <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-          <XAxis dataKey="date" {...axisProps} tickFormatter={tick} minTickGap={32} />
-          <YAxis
-            {...axisProps}
-            width={44}
-            domain={["dataMin - 1", "dataMax + 1"]}
-            allowDecimals={false}
-            tickFormatter={(v: number) => (Math.abs(v) < 10_000 ? comma(Math.round(v)) : compact(Math.round(v)))}
-          />
+          <XAxis {...xAxis("date")} />
+          <YAxis {...yAxis} domain={["auto", "auto"]} />
           <RTooltip
             cursor={{ stroke: CHART_INK.axis, strokeDasharray: "3 3" }}
             content={({ active, payload }) => {
@@ -203,27 +177,23 @@ export function TotalArea({
 /* ── Followers gained (up) and lost (down), per day or week ─────────────────── */
 
 export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
-  const data = useMemo(
-    () => audience.buckets.map((b) => ({ ...b, down: -b.lost })),
-    [audience.buckets],
-  );
+  const data = useMemo(() => audience.buckets.map((b) => ({ ...b, down: -b.lost })), [audience.buckets]);
   const weekly = audience.bucket_days > 1;
   return (
     <>
-      <div className="h-32 min-w-0 px-3">
+      <div className="h-72 min-w-0 px-4">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} stackOffset="sign" barCategoryGap={2} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
+          <BarChart data={data} stackOffset="sign" barCategoryGap="20%" margin={MARGIN}>
             <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-            <XAxis dataKey="start" {...axisProps} tickFormatter={tick} minTickGap={32} />
-            <YAxis {...axisProps} width={44} allowDecimals={false} tickFormatter={(v: number) => compact(Math.abs(v))} />
+            <XAxis {...xAxis("start")} />
+            <YAxis {...yAxis} tickFormatter={(v: number) => yTick(Math.abs(v))} />
             <RTooltip
               cursor={{ fill: "rgba(255,255,255,0.035)" }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const b = payload[0].payload as (typeof data)[number];
-                const title = weekly && b.start !== b.end
-                  ? `${dayLabel(b.start)} – ${dayLabel(b.end, true)}`
-                  : dayLabel(b.start, true);
+                const title =
+                  weekly && b.start !== b.end ? `${dayLabel(b.start)} – ${dayLabel(b.end, true)}` : dayLabel(b.start, true);
                 return (
                   <TipBox
                     title={title}
@@ -235,8 +205,8 @@ export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
                 );
               }}
             />
-            <Bar dataKey="gained" stackId="s" fill={GAINED} radius={[3, 3, 0, 0]} maxBarSize={14} />
-            <Bar dataKey="down" stackId="s" fill={LOST} radius={[3, 3, 0, 0]} maxBarSize={14} />
+            <Bar dataKey="gained" stackId="s" fill={GAINED} radius={[3, 3, 0, 0]} maxBarSize={18} />
+            <Bar dataKey="down" stackId="s" fill={LOST} radius={[3, 3, 0, 0]} maxBarSize={18} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -257,12 +227,12 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function WeekdayBars({ avg, busiest }: { avg: number[]; busiest: number | null }) {
   const data = avg.map((v, i) => ({ day: WEEKDAYS[i], v, i }));
   return (
-    <div className="h-44 min-w-0">
+    <div className="h-56 min-w-0">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} barCategoryGap="22%" margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
+        <BarChart data={data} barCategoryGap="24%" margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
           <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-          <XAxis dataKey="day" {...axisProps} />
-          <YAxis {...axisProps} width={32} />
+          <XAxis dataKey="day" {...axisProps} tickMargin={10} />
+          <YAxis {...axisProps} width={36} tickCount={4} />
           <RTooltip
             cursor={{ fill: "rgba(255,255,255,0.035)" }}
             content={({ active, payload }) => {
@@ -271,7 +241,7 @@ export function WeekdayBars({ avg, busiest }: { avg: number[]; busiest: number |
               return <TipBox title={`${p.day}s`} rows={[{ label: "Average", value: `${p.v} a day` }]} />;
             }}
           />
-          <Bar dataKey="v" radius={[4, 4, 0, 0]} maxBarSize={28}>
+          <Bar dataKey="v" radius={[4, 4, 0, 0]} maxBarSize={36}>
             {data.map((d) => (
               <Cell key={d.day} fill={ACCENT} fillOpacity={d.i === busiest ? 1 : 0.45} />
             ))}

@@ -84,7 +84,7 @@ export function PanelHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-start justify-between gap-4 px-6 pt-6 pb-4", className)}>
+    <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-6 pt-6 pb-4", className)}>
       <div className="min-w-0 space-y-1">
         <h2 className="text-[15px] font-semibold tracking-tight text-ink">{title}</h2>
         {description && (

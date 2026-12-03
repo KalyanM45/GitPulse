@@ -262,7 +262,7 @@ previous period of the same length for comparison:
 
 - **Traffic**: daily sums across repositories. A day counts as *recorded* only if a
   sync ran within 14 days after it (GitHub's window); other days are `null`, drawn
-  as a gap marked "Not recorded", never as zero. A % change is given only when both
+  as a break in the line, never as zero or an estimate. A % change is given only when both
   periods are at least 80% recorded.
 - **Stars**: per repository, the last snapshot of each day, carried forward between
   syncs, starting from the last snapshot before the range. Deleted repositories are
@@ -277,6 +277,13 @@ previous period of the same length for comparison:
   sync (GitHub only shares the last 14 days).
 
 In the demo, the visibility filter keeps private repositories out of all of it.
+
+The Overview page groups its panels into four titled sections: **Snapshot** (current
+totals), **Trends** (the range switch, then Traffic, Audience, Stars and Trending
+repositories), **Repositories** (counts, top repositories, languages, referrers and
+popular pages) and **Contributions** (calendar, rhythm, by year). Each trend chart
+takes the panel's full width under a row of the figures it shows; newest followers
+and top star gainers sit beside their chart on wide screens.
 
 ### 5.4 Token verification (`auth/firebase.py`)
 

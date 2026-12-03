@@ -1,54 +1,51 @@
 "use client";
 
 /**
- * The dashboard's Trends section: how things moved over a chosen range (7/30/90
- * days or everything recorded): traffic, audience, stars, rising repositories and
- * where visitors come from, plus the contribution rhythm panel.
+ * The dashboard's trend panels: how things moved over a chosen range (7/30/90 days
+ * or everything recorded): traffic, audience, stars and rising repositories, plus
+ * where visitors come from and the contribution rhythm.
  *
- * Every figure is worked out from stored sync data. Where nothing was recorded
- * (no sync within GitHub's 14-day traffic window), charts show a gap marked
- * "Not recorded" rather than a zero, and comparisons are left out rather than guessed.
+ * Layout: every chart gets the panel's full width and a summary row of the figures
+ * it shows, so the number and its shape sit together; lists that belong to a chart
+ * (newest followers, top star gainers) sit in a column beside it on wide screens
+ * and below it on narrow ones.
+ *
+ * Every figure is worked out from stored sync data; comparisons with the previous
+ * period are left out when either period is too incompletely recorded to compare.
  */
 
 import { motion } from "framer-motion";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  CalendarDays,
-  ExternalLink,
-  Eye,
-  Flame,
-  Rocket,
-  Star,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ExternalLink } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { LiftPanel, Panel, PanelHeader } from "@/components/ui/card";
+import { Panel, PanelHeader } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, Tooltip } from "@/components/ui/overlays";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { ACCENT } from "@/lib/chart-palette";
-import { comma, compact, dayLabel, languageColor, relativeTime } from "@/lib/format";
-import { usePrefs } from "@/lib/prefs";
+import { comma, dayLabel, languageColor, relativeTime } from "@/lib/format";
 import type { InsightRange, Insights, TrendingRepo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const chartLoading = (h: string) => function Loading() {
-  return <Skeleton className={cn("mx-6 mb-6", h)} />;
-};
+const chartLoading = (h: string) =>
+  function Loading() {
+    return <Skeleton className={cn("mx-6 mb-6", h)} />;
+  };
 const TrafficChart = dynamic(() => import("./trend-charts").then((m) => m.TrafficChart), {
-  ssr: false, loading: chartLoading("h-64"),
+  ssr: false,
+  loading: chartLoading("h-80"),
 });
 const TotalArea = dynamic(() => import("./trend-charts").then((m) => m.TotalArea), {
-  ssr: false, loading: chartLoading("h-40"),
+  ssr: false,
+  loading: chartLoading("h-72"),
 });
 const GainLossBars = dynamic(() => import("./trend-charts").then((m) => m.GainLossBars), {
-  ssr: false, loading: chartLoading("h-32"),
+  ssr: false,
+  loading: chartLoading("h-72"),
 });
 const WeekdayBars = dynamic(() => import("./trend-charts").then((m) => m.WeekdayBars), {
-  ssr: false, loading: () => <Skeleton className="h-44" />,
+  ssr: false,
+  loading: () => <Skeleton className="h-56" />,
 });
 
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -57,7 +54,7 @@ export const RANGES: { value: InsightRange; label: string }[] = [
   { value: 7, label: "7 days" },
   { value: 30, label: "30 days" },
   { value: 90, label: "90 days" },
-  { value: 0, label: "All" },
+  { value: 0, label: "All time" },
 ];
 
 const signed = (n: number) => (n > 0 ? `+${comma(n)}` : n < 0 ? `−${comma(-n)}` : "0");
@@ -83,7 +80,7 @@ export function RangeTabs({ value, onChange }: { value: InsightRange; onChange: 
   );
 }
 
-/* ── Highlight cards ───────────────────────────────────────────────────────── */
+/* ── Shared pieces ─────────────────────────────────────────────────────────── */
 
 /** Change vs the previous period. Status colour always comes with an arrow and a
  * sign, never colour alone. */
@@ -109,129 +106,59 @@ function Delta({ change, label }: { change: number | null; label: string }) {
   );
 }
 
-function Highlight({
-  label,
-  icon: Icon,
-  value,
-  exact,
-  extra,
-  sub,
-  loading,
-}: {
-  label: string;
-  icon: LucideIcon;
-  value: ReactNode;
-  exact?: string;
-  extra?: ReactNode;
-  sub?: ReactNode;
-  loading?: boolean;
-}) {
+type StatItem = { label: string; value: ReactNode; extra?: ReactNode; sub?: ReactNode };
+
+/** The figures a chart shows, in one ruled row above it: two columns on phones,
+ * one row of up to four from small tablets up. */
+function StatStrip({ items, loading }: { items: StatItem[]; loading?: boolean }) {
   return (
-    <LiftPanel className="p-5">
-      <div className="flex items-start justify-between">
-        <span className="text-[12px] font-medium tracking-wide text-ink-3">{label}</span>
-        <span className="flex size-8 items-center justify-center rounded-lg border border-hairline bg-white/[0.03] text-indigo-lift">
-          <Icon className="size-3.5" />
-        </span>
-      </div>
-      <div className="mt-4 flex min-h-9 flex-wrap items-center gap-2">
-        {loading ? (
-          <Skeleton className="h-9 w-24" />
-        ) : (
-          <>
-            <Tooltip content={exact ?? ""}>
-              <span className="inline-block max-w-full cursor-default truncate text-[28px] leading-none font-semibold tracking-[-0.02em] text-ink tnum">
-                {value}
-              </span>
-            </Tooltip>
-            {extra}
-          </>
-        )}
-      </div>
-      {!loading && sub && <p className="mt-2 truncate text-[12px] text-ink-3">{sub}</p>}
-    </LiftPanel>
+    <dl className="mx-6 mb-4 grid grid-cols-2 overflow-hidden rounded-xl border border-hairline bg-white/[0.02] sm:grid-cols-4">
+      {items.map((s, i) => (
+        <div
+          key={s.label}
+          className={cn(
+            "min-w-0 border-hairline px-4 py-3.5",
+            i % 2 === 1 && "border-l",
+            i >= 2 && "border-t sm:border-t-0",
+            i >= 1 && "sm:border-l",
+          )}
+        >
+          <dt className="truncate text-[11px] font-medium tracking-wider text-ink-3 uppercase">{s.label}</dt>
+          <dd className="mt-1.5 flex min-h-7 flex-wrap items-center gap-2">
+            {loading ? (
+              <Skeleton className="h-6 w-16" />
+            ) : (
+              <>
+                <span className="truncate text-[20px] leading-none font-semibold tracking-tight text-ink tnum">{s.value}</span>
+                {s.extra}
+              </>
+            )}
+          </dd>
+          {!loading && s.sub && <p className="mt-1 truncate text-[11.5px] text-ink-3">{s.sub}</p>}
+        </div>
+      ))}
+    </dl>
   );
 }
 
-function Highlights({ data, loading }: { data: Insights | undefined; loading: boolean }) {
-  const { prefs } = usePrefs();
-  const fmt = prefs.exactNumbers ? comma : compact;
-  const days = data?.range.days ?? 30;
-  const t = data?.traffic;
-  const a = data?.audience;
-
-  // Rising repo: most stars gained; if none gained any, the most viewed.
-  const rising = useMemo(() => {
-    const list = data?.trending ?? [];
-    const byStars = [...list].sort((x, y) => y.stars_gained - x.stars_gained)[0];
-    if (byStars && byStars.stars_gained > 0) return { repo: byStars, by: "stars" as const };
-    const byViews = list[0];
-    return byViews && byViews.views > 0 ? { repo: byViews, by: "views" as const } : null;
-  }, [data?.trending]);
-
-  const r = data?.rhythm;
-  const compare = days === 0 ? "" : ` vs the ${days} days before`;
-
+function Empty({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
-      <Highlight
-        label="Repository views"
-        icon={Eye}
-        loading={loading}
-        value={t ? fmt(t.views) : "—"}
-        exact={t ? `${comma(t.views)} views` : undefined}
-        extra={t && <Delta change={t.views_change} label={`${comma(t.previous_views)} views${compare}`} />}
-        sub={t && `${fmt(t.clones)} clones · ${t.recorded_days}d recorded`}
-      />
-      <Highlight
-        label="Follower change"
-        icon={Users}
-        loading={loading}
-        value={a ? (a.tracking_since ? signed(a.net) : "—") : "—"}
-        exact={a ? `${comma(a.total)} followers now` : undefined}
-        sub={
-          a &&
-          (a.tracking_since
-            ? `${comma(a.gained)} new · ${comma(a.lost)} lost${
-                a.previous_net !== null ? ` · ${signed(a.previous_net)} before` : ""
-              }`
-            : "Tracked from your first sync")
-        }
-      />
-      <Highlight
-        label="Stars gained"
-        icon={Star}
-        loading={loading}
-        value={data ? signed(data.stars.gained) : "—"}
-        exact={data?.stars.total != null ? `${comma(data.stars.total)} stars in total` : undefined}
-        sub={data && (data.stars.total != null ? `${comma(data.stars.total)} in total` : "Counted from your first sync")}
-      />
-      <Highlight
-        label="Rising repository"
-        icon={Rocket}
-        loading={loading}
-        value={<span className="text-[18px] tracking-tight">{rising?.repo.name ?? "—"}</span>}
-        exact={rising?.repo.name}
-        sub={
-          rising
-            ? rising.by === "stars"
-              ? `${signed(rising.repo.stars_gained)} stars · ${fmt(rising.repo.views)} views`
-              : `Most viewed · ${fmt(rising.repo.views)} views`
-            : `No new stars or views ${rangeName(days)}`
-        }
-      />
-      <Highlight
-        label="Contribution streak"
-        icon={Flame}
-        loading={loading}
-        value={r ? plural(r.current_streak, "day") : "—"}
-        exact={
-          r && r.longest_streak > 0
-            ? `Longest: ${plural(r.longest_streak, "day")}, ${dayLabel(r.longest_start)} – ${dayLabel(r.longest_end, true)}`
-            : undefined
-        }
-        sub={r && (r.longest_streak > 0 ? `Longest ${plural(r.longest_streak, "day")}` : "No contributions yet")}
-      />
+    <div className={cn("mx-6 mb-6 flex h-56 items-center justify-center rounded-xl border border-hairline bg-white/[0.02] px-6", className)}>
+      <p className="max-w-sm text-center text-[13px] leading-relaxed text-ink-3">{children}</p>
+    </div>
+  );
+}
+
+function SideTitle({ children }: { children: ReactNode }) {
+  return <p className="mb-3 text-[11px] font-medium tracking-wider text-ink-3 uppercase">{children}</p>;
+}
+
+/** Chart on the left, a related list on the right (below on narrow screens). */
+function WithSide({ chart, side }: { chart: ReactNode; side: ReactNode }) {
+  return (
+    <div className="grid border-t border-hairline lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="min-w-0 pt-5 pb-1">{chart}</div>
+      <aside className="border-t border-hairline px-6 py-5 lg:border-t-0 lg:border-l">{side}</aside>
     </div>
   );
 }
@@ -241,17 +168,29 @@ function Highlights({ data, loading }: { data: Insights | undefined; loading: bo
 function TrafficPanel({ data, loading }: { data: Insights | undefined; loading: boolean }) {
   const [metric, setMetric] = useState<"views" | "clones">("views");
   const t = data?.traffic;
-  const unrecorded = t ? t.days.length - t.recorded_days : 0;
+  const days = data?.range.days ?? 30;
+  const compare = days === 0 ? "" : ` in the ${days} days before`;
+
+  const summary = useMemo(() => {
+    if (!t) return null;
+    const uniq = metric === "views" ? "views_uniques" : "clones_uniques";
+    const recorded = t.days.filter((d) => d[metric] !== null);
+    const unique = recorded.reduce((n, d) => n + (d[uniq] ?? 0), 0);
+    const peak = recorded.reduce<(typeof recorded)[number] | null>(
+      (best, d) => (best === null || (d[metric] ?? 0) > (best[metric] ?? 0) ? d : best),
+      null,
+    );
+    return { unique, peak, avg: recorded.length ? Math.round(t[metric] / recorded.length) : 0 };
+  }, [t, metric]);
+
+  const change = t ? (metric === "views" ? t.views_change : t.clones_change) : null;
+  const prev = t ? (metric === "views" ? t.previous_views : t.previous_clones) : null;
+
   return (
     <Panel>
       <PanelHeader
-        title="Traffic over time"
-        description={
-          t
-            ? `${comma(t[metric])} ${metric} across all repositories ${rangeName(data!.range.days)}` +
-              (unrecorded > 0 ? ` · ${plural(unrecorded, "day")} not recorded` : "")
-            : "Daily views and clones across all repositories"
-        }
+        title="Traffic"
+        description={`Daily ${metric} across all your repositories ${rangeName(days)}`}
         action={
           <Tabs value={metric} onValueChange={(v) => setMetric(v as "views" | "clones")}>
             <TabsList>
@@ -261,55 +200,91 @@ function TrafficPanel({ data, loading }: { data: Insights | undefined; loading: 
           </Tabs>
         }
       />
+      <StatStrip
+        loading={loading || !t}
+        items={[
+          {
+            label: `Total ${metric}`,
+            value: t ? comma(t[metric]) : "—",
+            extra: <Delta change={change} label={`${comma(prev ?? 0)} ${metric}${compare}`} />,
+          },
+          { label: metric === "views" ? "Unique visitors" : "Unique cloners", value: summary ? comma(summary.unique) : "—" },
+          { label: "Daily average", value: summary ? comma(summary.avg) : "—" },
+          {
+            label: "Busiest day",
+            value: summary?.peak ? comma(summary.peak[metric] ?? 0) : "—",
+            sub: summary?.peak ? dayLabel(summary.peak.date, true) : undefined,
+          },
+        ]}
+      />
       {loading || !t ? (
-        <Skeleton className="mx-6 mb-6 h-64" />
+        <Skeleton className="mx-6 mb-6 h-80" />
       ) : t.recorded_days === 0 ? (
-        <Empty>No traffic recorded in this range yet. GitHub keeps 14 days; each sync saves them.</Empty>
+        <Empty>No traffic in this range yet. Each sync saves the last 14 days GitHub keeps.</Empty>
       ) : (
-        <TrafficChart traffic={t} metric={metric} />
+        <div className="border-t border-hairline pt-5">
+          <TrafficChart traffic={t} metric={metric} />
+        </div>
       )}
     </Panel>
   );
 }
 
-/* ── Audience growth and star growth ───────────────────────────────────────── */
-
-function Empty({ children }: { children: ReactNode }) {
-  return (
-    <div className="mx-6 mb-6 flex h-40 items-center justify-center rounded-xl border border-hairline bg-white/[0.02] px-6">
-      <p className="max-w-sm text-center text-[13px] leading-relaxed text-ink-3">{children}</p>
-    </div>
-  );
-}
-
-function SubHead({ children }: { children: ReactNode }) {
-  return <p className="px-6 pb-1 text-[11px] font-medium tracking-wider text-ink-3 uppercase">{children}</p>;
-}
+/* ── Audience ──────────────────────────────────────────────────────────────── */
 
 function AudiencePanel({ data, loading }: { data: Insights | undefined; loading: boolean }) {
+  const [view, setView] = useState<"total" | "flow">("total");
   const a = data?.audience;
+  const days = data?.range.days ?? 30;
+  const tracked = !!a?.tracking_since;
+
   return (
     <Panel>
       <PanelHeader
-        title="Audience growth"
+        title="Audience"
         description={
-          a?.tracking_since
-            ? `Followers ${rangeName(data!.range.days)} · changes are seen at each sync, tracked since ${dayLabel(a.tracking_since, true)}`
+          tracked
+            ? `Followers ${rangeName(days)} · tracked since ${dayLabel(a!.tracking_since!, true)}`
             : "Followers gained and lost over time"
         }
+        action={
+          tracked && (
+            <Tabs value={view} onValueChange={(v) => setView(v as "total" | "flow")}>
+              <TabsList>
+                <TabsTrigger value="total">Followers</TabsTrigger>
+                <TabsTrigger value="flow">Gained and lost</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          )
+        }
+      />
+      <StatStrip
+        loading={loading || !a}
+        items={[
+          { label: "Followers", value: a ? comma(a.total) : "—" },
+          { label: "Net change", value: a && tracked ? signed(a.net) : "—",
+            sub: a?.previous_net != null ? `${signed(a.previous_net)} the period before` : undefined },
+          { label: "Gained", value: a && tracked ? comma(a.gained) : "—" },
+          { label: "Lost", value: a && tracked ? comma(a.lost) : "—" },
+        ]}
       />
       {loading || !a ? (
         <Skeleton className="mx-6 mb-6 h-72" />
-      ) : !a.tracking_since ? (
+      ) : !tracked ? (
         <Empty>Follower changes are tracked from your first sync onwards.</Empty>
       ) : (
-        <>
-          <SubHead>Followers</SubHead>
-          <TotalArea data={a.series} field="followers" label="Followers" />
-          <SubHead>Gained and lost</SubHead>
-          <GainLossBars audience={a} />
-          {a.recent.length > 0 && <RecentFollowers rows={a.recent} />}
-        </>
+        <WithSide
+          chart={
+            view === "total" ? (
+              <div className="pb-5">
+                <TotalArea data={a.series} field="followers" label="Followers" />
+              </div>
+            ) : (
+              <GainLossBars audience={a} />
+            )
+          }
+          side={<RecentFollowers rows={a.recent} />}
+        />
       )}
     </Panel>
   );
@@ -317,51 +292,109 @@ function AudiencePanel({ data, loading }: { data: Insights | undefined; loading:
 
 function RecentFollowers({ rows }: { rows: Insights["audience"]["recent"] }) {
   return (
-    <div className="border-t border-hairline px-6 pt-4 pb-5">
-      <p className="mb-3 text-[11px] font-medium tracking-wider text-ink-3 uppercase">Newest followers</p>
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {rows.map((f) => (
-          <li key={f.login + f.event_at}>
-            <a
-              href={f.html_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.035]"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={f.avatar_url} alt="" className="size-7 shrink-0 rounded-full border border-hairline" loading="lazy" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-medium text-ink">{f.login}</p>
-                <p className="text-[11px] text-ink-3">{relativeTime(f.event_at)}</p>
-              </div>
-              {!f.still_following && <Badge tone="warning">Left</Badge>}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <>
+      <SideTitle>Newest followers</SideTitle>
+      {rows.length === 0 ? (
+        <p className="text-[12.5px] leading-relaxed text-ink-3">No new followers since tracking began.</p>
+      ) : (
+        <ul className="-mx-2 space-y-0.5">
+          {rows.map((f) => (
+            <li key={f.login + f.event_at}>
+              <a
+                href={f.html_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/[0.035]"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={f.avatar_url} alt="" className="size-8 shrink-0 rounded-full border border-hairline" loading="lazy" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium text-ink">{f.login}</p>
+                  <p className="text-[11.5px] text-ink-3">{relativeTime(f.event_at)}</p>
+                </div>
+                {!f.still_following && <Badge tone="warning">Left</Badge>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
+/* ── Stars ─────────────────────────────────────────────────────────────────── */
+
 function StarsPanel({ data, loading }: { data: Insights | undefined; loading: boolean }) {
   const s = data?.stars;
+  const days = data?.range.days ?? 30;
   const known = s?.series.filter((p) => p.stars !== null).length ?? 0;
+  const gainers = useMemo(
+    () =>
+      [...(data?.trending ?? [])]
+        .filter((r) => r.stars_gained > 0)
+        .sort((x, y) => y.stars_gained - x.stars_gained),
+    [data?.trending],
+  );
+  const top = gainers[0];
+  const maxGain = top?.stars_gained ?? 1;
+
   return (
     <Panel>
-      <PanelHeader
-        title="Star growth"
-        description={
-          s && s.total != null
-            ? `${signed(s.gained)} ${rangeName(data!.range.days)} · ${comma(s.total)} stars across your repositories`
-            : "Total stars across your repositories"
-        }
+      <PanelHeader title="Stars" description={`Total stars across your repositories ${rangeName(days)}`} />
+      <StatStrip
+        loading={loading || !s}
+        items={[
+          { label: "Total stars", value: s?.total != null ? comma(s.total) : "—" },
+          { label: "Gained", value: s ? signed(s.gained) : "—" },
+          { label: "Repos gaining", value: comma(gainers.length) },
+          { label: "Top gainer", value: top ? <span className="text-[15px]">{top.name}</span> : "—",
+            sub: top ? `${signed(top.stars_gained)} stars` : undefined },
+        ]}
       />
       {loading || !s ? (
         <Skeleton className="mx-6 mb-6 h-72" />
       ) : known < 2 ? (
         <Empty>Star growth needs at least two syncs to draw.</Empty>
       ) : (
-        <TotalArea data={s.series} field="stars" label="Stars" height="h-72" />
+        <WithSide
+          chart={
+            <div className="pb-5">
+              <TotalArea data={s.series} field="stars" label="Stars" />
+            </div>
+          }
+          side={
+            <>
+              <SideTitle>Most new stars</SideTitle>
+              {gainers.length === 0 ? (
+                <p className="text-[12.5px] leading-relaxed text-ink-3">No repository gained stars {rangeName(days)}.</p>
+              ) : (
+                <ul className="space-y-3.5">
+                  {gainers.slice(0, 6).map((r) => (
+                    <li key={r.name}>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <a
+                          href={r.html_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="truncate text-[13px] font-medium text-ink hover:text-indigo-lift"
+                        >
+                          {r.name}
+                        </a>
+                        <span className="shrink-0 text-[12.5px] text-ink-2 tnum">+{comma(r.stars_gained)}</span>
+                      </div>
+                      <div className="mt-1.5 h-1 rounded-full bg-white/[0.05]">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${(r.stars_gained / maxGain) * 100}%`, background: ACCENT }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          }
+        />
       )}
     </Panel>
   );
@@ -369,14 +402,14 @@ function StarsPanel({ data, loading }: { data: Insights | undefined; loading: bo
 
 /* ── Trending repositories ─────────────────────────────────────────────────── */
 
-const TGRID = "grid grid-cols-[minmax(0,1fr)_96px_72px_64px_64px_64px] items-center gap-3";
+const TGRID = "grid grid-cols-[minmax(0,1fr)_120px_80px_72px_80px_72px] items-center gap-4";
 
 function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2 || !values.some((v) => v > 0)) return <span className="h-6 w-24" />;
+  if (values.length < 2 || !values.some((v) => v > 0)) return <span className="h-7 w-28" />;
   const max = Math.max(...values, 1);
-  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 96},${22 - (v / max) * 20}`).join(" ");
+  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 112},${26 - (v / max) * 24}`).join(" ");
   return (
-    <svg viewBox="0 0 96 24" className="h-6 w-24" aria-hidden preserveAspectRatio="none">
+    <svg viewBox="0 0 112 28" className="h-7 w-28" aria-hidden preserveAspectRatio="none">
       <polyline points={pts} fill="none" stroke={ACCENT} strokeWidth={1.5} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
@@ -384,7 +417,7 @@ function Sparkline({ values }: { values: number[] }) {
 
 function Head({ children, right }: { children: ReactNode; right?: boolean }) {
   return (
-    <div role="columnheader" className={cn("text-[10px] font-medium tracking-wider text-ink-3 uppercase", right && "text-right")}>
+    <div role="columnheader" className={cn("text-[10.5px] font-medium tracking-wider text-ink-3 uppercase", right && "text-right")}>
       {children}
     </div>
   );
@@ -403,7 +436,7 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
     <Panel>
       <PanelHeader
         title="Trending repositories"
-        description={`What drew attention ${rangeName(data?.range.days ?? 30)}`}
+        description={`What drew the most attention ${rangeName(data?.range.days ?? 30)}`}
         action={
           <Tabs value={by} onValueChange={(v) => setBy(v as "views" | "stars")}>
             <TabsList>
@@ -415,7 +448,9 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
       />
       {loading || !data ? (
         <div className="space-y-1 px-4 pb-4">
-          {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12" />)}
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-14" />
+          ))}
         </div>
       ) : !rows.length ? (
         <Empty>
@@ -423,8 +458,8 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
         </Empty>
       ) : (
         <div className="overflow-x-auto px-4 pb-4">
-          <div role="table" className="min-w-[600px]">
-            <div role="row" className={cn(TGRID, "border-b border-hairline px-3 pb-2.5")}>
+          <div role="table" className="min-w-[680px]">
+            <div role="row" className={cn(TGRID, "border-b border-hairline px-3 pb-3")}>
               <Head>Repository</Head>
               <Head>Daily views</Head>
               <Head right>Views</Head>
@@ -432,7 +467,7 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
               <Head right>New stars</Head>
               <Head right>Stars</Head>
             </div>
-            <div role="rowgroup" className="pt-1">
+            <div role="rowgroup" className="pt-1.5">
               {rows.map((r, i) => (
                 <motion.a
                   key={r.name}
@@ -443,33 +478,36 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
                   initial={{ opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ duration: 0.4, delay: i * 0.04, ease: [0.16, 1, 0.3, 1] }}
-                  className={cn(TGRID, "group relative rounded-xl px-3 py-2.5 transition-colors hover:bg-white/[0.035]")}
+                  className={cn(TGRID, "group relative rounded-xl px-3 py-3 transition-colors hover:bg-white/[0.035]")}
                 >
                   <span
                     aria-hidden
-                    className="absolute inset-y-1.5 left-0 -z-10 rounded-r-full bg-indigo-2/[0.07] transition-[width] duration-500"
+                    className="absolute inset-y-2 left-0 -z-10 rounded-r-full bg-indigo-2/[0.07] transition-[width] duration-500"
                     style={{ width: `${((by === "views" ? r.views : r.stars_gained) / max) * 100}%` }}
                   />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-[13px] font-medium text-ink">{r.name}</span>
-                      {r.is_private && <Badge tone="warning">Private</Badge>}
-                      <ExternalLink className="size-3 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="w-5 shrink-0 text-right text-[12px] text-ink-3 tnum">{i + 1}</span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-[13.5px] font-medium text-ink">{r.name}</span>
+                        {r.is_private && <Badge tone="warning">Private</Badge>}
+                        <ExternalLink className="size-3 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                      </div>
+                      {r.language && (
+                        <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-ink-3">
+                          <span className="size-2 rounded-full" style={{ background: languageColor(r.language) }} aria-hidden />
+                          {r.language}
+                        </span>
+                      )}
                     </div>
-                    {r.language && (
-                      <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-3">
-                        <span className="size-2 rounded-full" style={{ background: languageColor(r.language) }} aria-hidden />
-                        {r.language}
-                      </span>
-                    )}
                   </div>
                   <Sparkline values={r.spark} />
-                  <span className="tnum text-right text-[12.5px] text-ink-2">{comma(r.views)}</span>
-                  <span className="tnum text-right text-[12.5px] text-ink-3">{comma(r.clones)}</span>
-                  <span className={cn("tnum text-right text-[12.5px]", r.stars_gained > 0 ? "text-ink-2" : "text-ink-3")}>
+                  <span className="text-right text-[13px] text-ink-2 tnum">{comma(r.views)}</span>
+                  <span className="text-right text-[13px] text-ink-3 tnum">{comma(r.clones)}</span>
+                  <span className={cn("text-right text-[13px] tnum", r.stars_gained > 0 ? "text-ink-2" : "text-ink-3")}>
                     {r.stars_gained > 0 ? `+${comma(r.stars_gained)}` : "0"}
                   </span>
-                  <span className="tnum text-right text-[12.5px] text-ink-3">{comma(r.stars)}</span>
+                  <span className="text-right text-[13px] text-ink-3 tnum">{comma(r.stars)}</span>
                 </motion.a>
               ))}
             </div>
@@ -486,15 +524,19 @@ function RailList({
   rows,
   loading,
   empty,
+  first,
 }: {
-  rows: { key: string; title: ReactNode; meta?: ReactNode; count: number; uniques: number; href?: string }[] | undefined;
+  rows: { key: string; title: ReactNode; meta?: ReactNode; count: number; uniques: number }[] | undefined;
   loading: boolean;
   empty: string;
+  first: string;
 }) {
   if (loading || !rows) {
     return (
       <div className="space-y-1 px-4 pb-4">
-        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10" />)}
+        {Array.from({ length: 5 }).map((_, i) => (
+          <Skeleton key={i} className="h-11" />
+        ))}
       </div>
     );
   }
@@ -502,12 +544,12 @@ function RailList({
   const max = Math.max(...rows.map((r) => r.count), 1);
   return (
     <ul className="px-4 pb-4">
-      <li className="grid grid-cols-[minmax(0,1fr)_64px_64px] gap-3 border-b border-hairline px-3 pb-2.5">
-        <Head>Source</Head>
+      <li className="grid grid-cols-[minmax(0,1fr)_64px_64px] gap-3 border-b border-hairline px-3 pb-3">
+        <Head>{first}</Head>
         <Head right>Views</Head>
         <Head right>Unique</Head>
       </li>
-      {rows.map((r) => (
+      {rows.slice(0, 8).map((r) => (
         <li key={r.key} className="relative grid grid-cols-[minmax(0,1fr)_64px_64px] items-center gap-3 rounded-xl px-3 py-2.5">
           <span
             aria-hidden
@@ -516,10 +558,10 @@ function RailList({
           />
           <div className="min-w-0">
             <p className="truncate text-[13px] font-medium text-ink">{r.title}</p>
-            {r.meta && <p className="truncate text-[11px] text-ink-3">{r.meta}</p>}
+            {r.meta && <p className="truncate text-[11.5px] text-ink-3">{r.meta}</p>}
           </div>
-          <span className="tnum text-right text-[12.5px] text-ink-2">{comma(r.count)}</span>
-          <span className="tnum text-right text-[12.5px] text-ink-3">{comma(r.uniques)}</span>
+          <span className="text-right text-[13px] text-ink-2 tnum">{comma(r.count)}</span>
+          <span className="text-right text-[13px] text-ink-3 tnum">{comma(r.uniques)}</span>
         </li>
       ))}
     </ul>
@@ -528,7 +570,9 @@ function RailList({
 
 const SOURCES_EMPTY = "Fills in after the next sync. GitHub shares the last 14 days of referrers.";
 
-function SourcesPanels({ data, loading }: { data: Insights | undefined; loading: boolean }) {
+/** Referrers and popular pages: GitHub only keeps the last 14 days of these, so
+ * they don't follow the range switch. */
+export function SourcesPanels({ data, loading }: { data: Insights | undefined; loading: boolean }) {
   const s = data?.sources;
   return (
     <div className="grid gap-6 xl:grid-cols-2">
@@ -537,11 +581,12 @@ function SourcesPanels({ data, loading }: { data: Insights | undefined; loading:
           title="Top referrers"
           description={
             s?.referrers.length
-              ? `Sites that sent ${comma(s.referral_views)} views · last 14 days (GitHub's window)`
-              : "Sites that send visitors to your repositories · last 14 days"
+              ? `Sites that sent ${comma(s.referral_views)} views in the last 14 days`
+              : "Sites that send visitors to your repositories"
           }
         />
         <RailList
+          first="Site"
           loading={loading}
           empty={SOURCES_EMPTY}
           rows={s?.referrers.map((r) => ({
@@ -554,8 +599,9 @@ function SourcesPanels({ data, loading }: { data: Insights | undefined; loading:
         />
       </Panel>
       <Panel>
-        <PanelHeader title="Popular pages" description="Most visited pages of your repositories · last 14 days" />
+        <PanelHeader title="Popular pages" description="Most visited pages of your repositories in the last 14 days" />
         <RailList
+          first="Page"
           loading={loading}
           empty={SOURCES_EMPTY}
           rows={s?.paths.map((p) => {
@@ -575,46 +621,25 @@ function SourcesPanels({ data, loading }: { data: Insights | undefined; loading:
   );
 }
 
-/* ── The section ───────────────────────────────────────────────────────────── */
+/* ── The Trends group ──────────────────────────────────────────────────────── */
 
-export function TrendsSection({
-  days,
-  onDaysChange,
+export function TrendsPanels({
   data,
   loading,
   updating,
 }: {
-  days: InsightRange;
-  onDaysChange: (d: InsightRange) => void;
   data: Insights | undefined;
   loading: boolean;
   /** Showing the previous range while the new one loads. */
   updating: boolean;
 }) {
   return (
-    <section aria-labelledby="trends-heading" className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h2 id="trends-heading" className="text-[17px] font-semibold tracking-tight text-ink">Trends</h2>
-          <p className="flex items-center gap-1.5 text-[13px] text-ink-3">
-            <CalendarDays className="size-3.5" aria-hidden />
-            {data ? `${dayLabel(data.range.start, true)} – ${dayLabel(data.range.end, true)}` : "How things moved over time"}
-          </p>
-        </div>
-        <RangeTabs value={days} onChange={onDaysChange} />
-      </div>
-
-      <div className={cn("space-y-6 transition-opacity duration-300", updating && "opacity-60")} aria-busy={updating}>
-        <Highlights data={data} loading={loading} />
-        <TrafficPanel data={data} loading={loading} />
-        <div className="grid gap-6 xl:grid-cols-2">
-          <AudiencePanel data={data} loading={loading} />
-          <StarsPanel data={data} loading={loading} />
-        </div>
-        <TrendingPanel data={data} loading={loading} />
-        <SourcesPanels data={data} loading={loading} />
-      </div>
-    </section>
+    <div className={cn("space-y-6 transition-opacity duration-300", updating && "opacity-60")} aria-busy={updating}>
+      <TrafficPanel data={data} loading={loading} />
+      <AudiencePanel data={data} loading={loading} />
+      <StarsPanel data={data} loading={loading} />
+      <TrendingPanel data={data} loading={loading} />
+    </div>
   );
 }
 
@@ -622,10 +647,10 @@ export function TrendsSection({
 
 function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-hairline bg-white/[0.02] px-4 py-3.5">
+    <div className="rounded-xl border border-hairline bg-white/[0.02] px-4 py-4">
       <p className="text-[11px] font-medium tracking-wider text-ink-3 uppercase">{label}</p>
-      <p className="mt-1.5 text-[22px] leading-none font-semibold tracking-tight text-ink tnum">{value}</p>
-      {sub && <p className="mt-1.5 truncate text-[11.5px] text-ink-3">{sub}</p>}
+      <p className="mt-2 text-[22px] leading-none font-semibold tracking-tight text-ink tnum">{value}</p>
+      {sub && <p className="mt-2 truncate text-[11.5px] text-ink-3">{sub}</p>}
     </div>
   );
 }
@@ -643,10 +668,10 @@ export function RhythmPanel({ data, loading }: { data: Insights | undefined; loa
         }
       />
       {loading || !r ? (
-        <Skeleton className="mx-6 mb-6 h-48" />
+        <Skeleton className="mx-6 mb-6 h-56" />
       ) : (
-        <div className="grid gap-6 px-6 pb-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-          <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-8 px-6 pb-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+          <div className="grid grid-cols-2 content-start gap-3">
             <Stat
               label="Current streak"
               value={plural(r.current_streak, "day")}
@@ -657,11 +682,7 @@ export function RhythmPanel({ data, loading }: { data: Insights | undefined; loa
               value={plural(r.longest_streak, "day")}
               sub={r.longest_start ? `${dayLabel(r.longest_start)} – ${dayLabel(r.longest_end, true)}` : undefined}
             />
-            <Stat
-              label="Active days"
-              value={comma(r.active_days)}
-              sub={`${comma(r.contributions)} contributions in a year`}
-            />
+            <Stat label="Active days" value={comma(r.active_days)} sub={`${comma(r.contributions)} contributions`} />
             <Stat
               label="Best day"
               value={r.best_day ? comma(r.best_day.count) : "—"}
@@ -669,7 +690,7 @@ export function RhythmPanel({ data, loading }: { data: Insights | undefined; loa
             />
           </div>
           <div className="min-w-0">
-            <p className="mb-2 text-[11px] font-medium tracking-wider text-ink-3 uppercase">Average per weekday</p>
+            <SideTitle>Average contributions per weekday</SideTitle>
             <WeekdayBars avg={r.weekday_avg} busiest={r.busiest_weekday} />
           </div>
         </div>

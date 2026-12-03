@@ -63,11 +63,18 @@ export function KpiCard({ kpi, loading }: { kpi: Kpi; loading?: boolean }) {
   );
 }
 
-export function KpiGrid({ kpis, loading }: { kpis: Kpi[]; loading?: boolean }) {
+export function KpiGrid({ kpis, loading, fourUp }: { kpis: Kpi[]; loading?: boolean; fourUp?: boolean }) {
   return (
     // auto-fit rather than a fixed column count: the row stays balanced whether
     // it holds 4 cards or 5, instead of leaving an orphan on its own line.
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
+    // fourUp: a fixed 4-column grid, for 8 cards in two even rows.
+    <div
+      className={
+        fourUp
+          ? "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          : "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(190px,1fr))]"
+      }
+    >
       {kpis.map((k) => (
         <KpiCard key={k.label} kpi={k} loading={loading} />
       ))}

@@ -16,10 +16,10 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { ContributionHeatmap } from "@/components/dashboard/heatmap";
-import { RhythmPanel, TrendsSection } from "@/components/dashboard/insights";
+import { RangeTabs, RhythmPanel, SourcesPanels, TrendsPanels } from "@/components/dashboard/insights";
 import { KpiGrid, type Kpi } from "@/components/dashboard/kpi";
 import { TopRepos } from "@/components/dashboard/top-repos";
 import { LastSynced } from "@/components/shell/topbar";
@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/overlays";
 import { Button } from "@/components/ui/button";
 import { PageHeading, Skeleton } from "@/components/ui/primitives";
-import { comma } from "@/lib/format";
+import { comma, dayLabel } from "@/lib/format";
 import { useBasePath } from "@/lib/paths";
 import type { InsightRange } from "@/lib/types";
 import {
@@ -171,93 +171,121 @@ export default function DashboardPage() {
     },
   ];
 
+  const r = insights.data?.range;
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-14">
       <PageHeading
         title="Overview"
         description="Your audience, repositories and contribution history — all from the last sync."
         action={<LastSynced at={repos.data?.synced_at} />}
       />
 
-      <KpiGrid kpis={kpis} loading={stats.isLoading || repos.isLoading} />
-      <KpiGrid kpis={countKpis} loading={repos.isLoading} />
+      <Section title="Snapshot" description="Where things stand as of the last sync">
+        <KpiGrid fourUp kpis={[...kpis, ...repoKpis]} loading={stats.isLoading || repos.isLoading} />
+      </Section>
 
-      <TrendsSection
-        days={range}
-        onDaysChange={setRange}
-        data={insights.data}
-        loading={insights.isLoading}
-        updating={insights.isPlaceholderData && insights.isFetching}
-      />
-
-      {/* Contribution heatmap */}
-      <Panel>
-        <PanelHeader
-          title="Contributions"
-          description={
-            yearData.data
-              ? `${comma(yearData.data.total_contributions)} contributions in ${activeYear}`
-              : "Commits, issues, pull requests and reviews"
-          }
-          action={
-            availableYears.length > 0 && (
-              <Dropdown>
-                <DropdownTrigger asChild>
-                  <Button variant="secondary" size="sm">
-                    {activeYear ?? "—"}
-                  </Button>
-                </DropdownTrigger>
-                <DropdownContent>
-                  {availableYears.map((y) => (
-                    <DropdownItem key={y} onSelect={() => setYear(y)} selected={y === activeYear}>
-                      {y}
-                    </DropdownItem>
-                  ))}
-                </DropdownContent>
-              </Dropdown>
-            )
-          }
+      <Section
+        title="Trends"
+        description={r ? `${dayLabel(r.start, true)} – ${dayLabel(r.end, true)}` : "How things moved over time"}
+        action={<RangeTabs value={range} onChange={setRange} />}
+      >
+        <TrendsPanels
+          data={insights.data}
+          loading={insights.isLoading}
+          updating={insights.isPlaceholderData && insights.isFetching}
         />
-        <ContributionHeatmap
-          weeks={yearData.data?.weeks}
-          loading={contrib.isLoading || yearData.isLoading}
-        />
-      </Panel>
+      </Section>
 
-      <RhythmPanel data={insights.data} loading={insights.isLoading} />
+      <Section title="Repositories" description="What you own, what people read and how they find it">
+        <KpiGrid kpis={countKpis} loading={repos.isLoading} />
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <Panel>
+            <PanelHeader
+              title="Top repositories"
+              description="Ranked by stars"
+              action={
+                <Button asChild variant="ghost" size="sm">
+                  <Link href={`${base}/repositories`}>View all</Link>
+                </Button>
+              }
+            />
+            <TopRepos repos={repos.data?.most_starred} loading={repos.isLoading} />
+          </Panel>
+          <Panel>
+            <PanelHeader title="Languages" description="Share of code across every repository you own" />
+            <LanguageDonut languages={repos.data?.top_languages} loading={repos.isLoading} />
+          </Panel>
+        </div>
+        <SourcesPanels data={insights.data} loading={insights.isLoading} />
+      </Section>
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <Section title="Contributions" description="Commits, issues, pull requests and reviews">
         <Panel>
           <PanelHeader
-            title="Contributions by year"
-            description="Split by commits, reviews, issues and pull requests"
+            title="Activity"
+            description={
+              yearData.data
+                ? `${comma(yearData.data.total_contributions)} contributions in ${activeYear}`
+                : "Every day you contributed"
+            }
+            action={
+              availableYears.length > 0 && (
+                <Dropdown>
+                  <DropdownTrigger asChild>
+                    <Button variant="secondary" size="sm">
+                      {activeYear ?? "—"}
+                    </Button>
+                  </DropdownTrigger>
+                  <DropdownContent>
+                    {availableYears.map((y) => (
+                      <DropdownItem key={y} onSelect={() => setYear(y)} selected={y === activeYear}>
+                        {y}
+                      </DropdownItem>
+                    ))}
+                  </DropdownContent>
+                </Dropdown>
+              )
+            }
           />
+          <ContributionHeatmap weeks={yearData.data?.weeks} loading={contrib.isLoading || yearData.isLoading} />
+        </Panel>
+        <RhythmPanel data={insights.data} loading={insights.isLoading} />
+        <Panel>
+          <PanelHeader title="Contributions by year" description="Split by commits, reviews, issues and pull requests" />
           <ContributionsByYear years={contrib.data?.years} loading={contrib.isLoading} />
         </Panel>
-
-        <Panel>
-          <PanelHeader
-            title="Languages"
-            description="Share of code across every repository you own"
-          />
-          <LanguageDonut languages={repos.data?.top_languages} loading={repos.isLoading} />
-        </Panel>
-      </div>
-
-      <KpiGrid kpis={repoKpis} loading={repos.isLoading} />
-
-      <Panel>
-        <PanelHeader
-          title="Top repositories"
-          description="Ranked by stars"
-          action={
-            <Button asChild variant="ghost" size="sm">
-              <Link href={`${base}/repositories`}>View all</Link>
-            </Button>
-          }
-        />
-        <TopRepos repos={repos.data?.most_starred} loading={repos.isLoading} />
-      </Panel>
+      </Section>
     </div>
+  );
+}
+
+/** A titled group of panels: a heading row (with an optional control on the right)
+ * over a hairline, then its panels. */
+function Section({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const id = `section-${title.toLowerCase()}`;
+  return (
+    <section aria-labelledby={id} className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-hairline pb-4">
+        <div className="space-y-1">
+          <h2 id={id} className="text-[19px] font-semibold tracking-tight text-ink">
+            {title}
+          </h2>
+          {description && <p className="text-[13px] text-ink-3">{description}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
   );
 }
