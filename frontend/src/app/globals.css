@@ -242,6 +242,14 @@ body {
   background: rgba(99, 102, 241, 0.18);
   animation: sync-glow 1.6s ease-in-out infinite;
 }
+.sync-line-fill {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  background: linear-gradient(90deg, #6366f1, #8b5cf6, #38bdf8);
+  box-shadow: 0 0 8px rgba(99, 102, 241, 0.55);
+  transition: width 0.8s ease-out;
+}
 .sync-line::after {
   content: "";
   position: absolute;

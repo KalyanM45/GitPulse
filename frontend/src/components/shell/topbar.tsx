@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { useProfile, useSync, useSyncWatcher } from "@/lib/hooks";
-import { SyncProgress } from "./sync-progress";
+import { SyncLine, SyncStatusText } from "./sync-progress";
 import { cn } from "@/lib/utils";
 
 type ToastTone = "ok" | "err" | "info";
@@ -70,7 +70,6 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   // another tab or person sharing the account, or the schedule.
   const job = isDemo ? null : syncStatus?.job;
   const running = sync.isPending || job?.status === "running";
-  const stepLabel = job?.status === "running" ? job.steps?.find((s) => s.id === job.step)?.label : undefined;
 
   // Announce syncs this tab didn't start (the Sync button reports its own).
   const prevStatus = useRef<string | undefined>(undefined);
@@ -85,9 +84,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
     prevStatus.current = jobStatus;
     if (prev === undefined || prev === jobStatus) return; // first reading is the baseline
     if (sync.isPending || Date.now() < ownSyncUntil.current) return;
-    if (jobStatus === "running") {
-      setToast({ tone: "info", msg: "Sync started: pulling the latest data from GitHub…" });
-    } else if (prev === "running" && jobStatus === "done") {
+    if (prev === "running" && jobStatus === "done") {
       setToast({ tone: "ok", msg: "Sync finished: your data is up to date." });
     } else if (prev === "running" && jobStatus === "failed") {
       setToast({ tone: "err", msg: job?.error || "The sync didn't finish." });
@@ -95,7 +92,6 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   }, [jobStatus, job?.error, sync.isPending]);
 
   const runSync = () => {
-    setToast({ tone: "info", msg: "Sync started: pulling the latest data from GitHub…" });
     sync.mutate(undefined, {
       onSuccess: (r) => {
         const bits = [`${r.total_followers.toLocaleString()} followers`];
@@ -131,6 +127,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
           <div className="ml-auto flex items-center gap-3">
             {!isDemo && (
               <>
+            {running && <SyncStatusText job={job} />}
             <Tooltip content="Pull the latest data from GitHub">
               <Button
                 variant="secondary"
@@ -196,11 +193,9 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             )}
           </div>
         </div>
-        {/* Thin racing line under the bar while a sync runs, from any source. */}
-        {!isDemo && running && (
-          <div className="sync-line" role="progressbar" aria-label={`Syncing${stepLabel ? `: ${stepLabel}` : ""}`} />
-        )}
-        {!isDemo && <SyncProgress job={job} pending={sync.isPending} />}
+        {/* Line along the bottom of the bar while a sync runs, from any source:
+            fills with progress, a bright segment racing across it. */}
+        {!isDemo && running && <SyncLine job={job} />}
       </header>
 
       <AnimatePresence>
