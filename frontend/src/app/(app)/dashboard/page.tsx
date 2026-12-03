@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { ContributionHeatmap } from "@/components/dashboard/heatmap";
+import { RhythmPanel, TrendsSection } from "@/components/dashboard/insights";
 import { KpiGrid, type Kpi } from "@/components/dashboard/kpi";
 import { TopRepos } from "@/components/dashboard/top-repos";
 import { LastSynced } from "@/components/shell/topbar";
@@ -33,10 +34,12 @@ import { Button } from "@/components/ui/button";
 import { PageHeading, Skeleton } from "@/components/ui/primitives";
 import { comma } from "@/lib/format";
 import { useBasePath } from "@/lib/paths";
+import type { InsightRange } from "@/lib/types";
 import {
   useContributionYear,
   useContributions,
   useFollowerStats,
+  useInsights,
   useProfile,
   useReposOverview,
 } from "@/lib/hooks";
@@ -64,6 +67,8 @@ export default function DashboardPage() {
   const stats = useFollowerStats();
   const repos = useReposOverview();
   const contrib = useContributions();
+  const [range, setRange] = useState<InsightRange>(30);
+  const insights = useInsights(range);
 
   // Default to the most recent year we actually have data for — not `new Date()`,
   // which would 404 in January before the first sync of the year.
@@ -177,6 +182,14 @@ export default function DashboardPage() {
       <KpiGrid kpis={kpis} loading={stats.isLoading || repos.isLoading} />
       <KpiGrid kpis={countKpis} loading={repos.isLoading} />
 
+      <TrendsSection
+        days={range}
+        onDaysChange={setRange}
+        data={insights.data}
+        loading={insights.isLoading}
+        updating={insights.isPlaceholderData && insights.isFetching}
+      />
+
       {/* Contribution heatmap */}
       <Panel>
         <PanelHeader
@@ -210,6 +223,8 @@ export default function DashboardPage() {
           loading={contrib.isLoading || yearData.isLoading}
         />
       </Panel>
+
+      <RhythmPanel data={insights.data} loading={insights.isLoading} />
 
       <div className="grid gap-6 xl:grid-cols-2">
         <Panel>

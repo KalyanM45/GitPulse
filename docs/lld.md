@@ -37,6 +37,7 @@ backend/app/
 │   ├── billing.py       /api/billing/*
 │   ├── followers.py     /api/profile, /api/sync*, /api/followers*, /api/following
 │   ├── repos.py         /api/repos*
+│   ├── insights.py      /api/insights (dashboard trends)
 │   └── contributions.py /api/contributions*
 └── services/            Business logic, all reading through tenant_db()
     ├── github_service.py        GitHub REST/GraphQL client (current user's token)
@@ -119,6 +120,7 @@ frontend switches on `code` and shows `message`.
 | GET | `/api/repos/{name}/star-history` | Stars over time |
 | GET | `/api/contributions` | Per-year totals (`?with_latest=true` embeds the newest year) |
 | GET | `/api/contributions/{year}` | Full calendar for one year |
+| GET | `/api/insights?days=7\|30\|90\|0` | Dashboard trends for a range (0 = all recorded): traffic, followers, stars, trending repositories, referrers, contribution rhythm |
 
 ### Billing
 
@@ -252,6 +254,29 @@ GitHub returns the last 14 days of views and clones. Each day is **upserted**
 into `traffic_daily` on `(owner_id, repo, date)`: overlapping syncs correct a day
 instead of double-counting it, and days that leave GitHub's window stay stored.
 Lifetime totals are a `$sum` over everything stored.
+
+### 5.3a Dashboard trends (`insights_service.get_insights`)
+
+Everything is worked out from stored sync data for the chosen range, with the
+previous period of the same length for comparison:
+
+- **Traffic**: daily sums across repositories. A day counts as *recorded* only if a
+  sync ran within 14 days after it (GitHub's window); other days are `null`, drawn
+  as a gap marked "Not recorded", never as zero. A % change is given only when both
+  periods are at least 80% recorded.
+- **Stars**: per repository, the last snapshot of each day, carried forward between
+  syncs, starting from the last snapshot before the range. Deleted repositories are
+  left out.
+- **Followers**: the count on each day is the current total minus the net changes
+  after it. The first sync's "followed" events are the baseline (everyone already
+  following), not new followers. A previous-period figure needs a sync in that period.
+- **Rhythm**: streaks, active days, weekday averages and the best day over the last
+  365 days of the contribution calendar. Today with no contributions yet doesn't
+  break the current streak.
+- **Sources**: referrers and popular pages summed across repositories, from the last
+  sync (GitHub only shares the last 14 days).
+
+In the demo, the visibility filter keeps private repositories out of all of it.
 
 ### 5.4 Token verification (`auth/firebase.py`)
 

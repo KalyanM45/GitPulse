@@ -4,6 +4,8 @@ import type {
   FollowerEvent,
   FollowerStats,
   GitHubUser,
+  InsightRange,
+  Insights,
   Paginated,
   Profile,
   Repo,
@@ -141,6 +143,9 @@ export const api = {
 
   contributionYear: (year: number, signal?: AbortSignal) =>
     get<ContributionYear>(`/contributions/${year}`, signal),
+
+  insights: (days: InsightRange, signal?: AbortSignal) =>
+    get<Insights>(`/insights?days=${days}`, signal),
 
   syncStatus: (signal?: AbortSignal) => get<SyncStatus>("/sync-status", signal),
 

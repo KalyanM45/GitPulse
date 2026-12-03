@@ -214,3 +214,87 @@ export interface SyncResult {
   total_repos: number;
   total_contributions: number;
 }
+
+/* ── Insights (/insights): trends over a chosen range ───────────────────────── */
+
+/** Days covered; 0 = everything recorded. */
+export type InsightRange = 7 | 30 | 90 | 0;
+
+/** One day of traffic across all repositories. null = not recorded: no sync ran
+ * within GitHub's 14-day window after it (unknown, not zero). */
+export interface TrafficPoint {
+  date: string;
+  views: number | null;
+  views_uniques: number | null;
+  clones: number | null;
+  clones_uniques: number | null;
+}
+
+export interface TrendingRepo {
+  name: string;
+  html_url: string;
+  language: string | null;
+  is_private: boolean;
+  stars: number;
+  stars_gained: number;
+  views: number;
+  clones: number;
+  /** Views per day over the range, for the sparkline. */
+  spark: number[];
+}
+
+export interface NewFollower {
+  login: string;
+  avatar_url: string;
+  html_url: string;
+  event_at: string;
+  still_following: boolean;
+}
+
+export interface Insights {
+  range: { days: InsightRange; start: string; end: string; bucket_days: number };
+  traffic: {
+    days: TrafficPoint[];
+    recorded_days: number;
+    views: number;
+    clones: number;
+    previous_views: number | null;
+    previous_clones: number | null;
+    /** Share change vs the previous period of the same length; null when either
+     * period is too incompletely recorded to compare. */
+    views_change: number | null;
+    clones_change: number | null;
+  };
+  stars: { series: { date: string; stars: number | null }[]; gained: number; total: number | null };
+  audience: {
+    series: { date: string; followers: number | null }[];
+    buckets: { start: string; end: string; gained: number; lost: number }[];
+    bucket_days: number;
+    total: number;
+    gained: number;
+    lost: number;
+    net: number;
+    previous_net: number | null;
+    tracking_since: string | null;
+    recent: NewFollower[];
+  };
+  trending: TrendingRepo[];
+  rhythm: {
+    current_streak: number;
+    longest_streak: number;
+    longest_start: string | null;
+    longest_end: string | null;
+    active_days: number;
+    contributions: number;
+    /** Average contributions per weekday over the last year; index 0 = Sunday. */
+    weekday_avg: number[];
+    busiest_weekday: number | null;
+    best_day: { date: string; count: number } | null;
+  };
+  sources: {
+    referrers: { referrer: string; count: number; uniques: number; repos: number }[];
+    paths: { repo: string; path: string; title: string; count: number; uniques: number }[];
+    referral_views: number;
+  };
+  last_sync: string | null;
+}

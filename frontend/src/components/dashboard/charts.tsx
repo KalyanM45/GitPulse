@@ -20,11 +20,11 @@ import { ACCENT, CHART_INK, RAMP_6, SERIES } from "@/lib/chart-palette";
 import { bytes, comma, compact, formatDate, parseApiDate } from "@/lib/format";
 import type { ContributionYearSummary, StarPoint } from "@/lib/types";
 
-const SURFACE = "#0B0F14";
+export const SURFACE = "#0B0F14";
 
 /* ── Shared chrome ─────────────────────────────────────────────────────────── */
 
-const axisProps = {
+export const axisProps = {
   stroke: CHART_INK.axis,
   tick: { fill: CHART_INK.axis, fontSize: 11 },
   tickLine: false,
@@ -37,7 +37,7 @@ interface TipRow {
   color?: string;
 }
 
-function TipBox({ title, rows }: { title: string; rows: TipRow[] }) {
+export function TipBox({ title, rows }: { title: string; rows: TipRow[] }) {
   return (
     <div className="rounded-xl border border-hairline bg-elevated/95 px-3 py-2.5 shadow-2xl backdrop-blur-xl">
       <p className="mb-1.5 text-[11px] font-medium text-ink">{title}</p>
@@ -62,7 +62,7 @@ function TipBox({ title, rows }: { title: string; rows: TipRow[] }) {
 }
 
 /** Legend — always present for ≥2 series, so identity is never colour-alone. */
-function Legend({ items }: { items: { label: string; color: string }[] }) {
+export function Legend({ items }: { items: { label: string; color: string }[] }) {
   return (
     <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 px-6 pb-5">
       {items.map((i) => (

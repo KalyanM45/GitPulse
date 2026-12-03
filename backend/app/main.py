@@ -15,6 +15,7 @@ from .routes.access import router as access_router
 from .routes.auth import router as auth_router
 from .routes.billing import router as billing_router
 from .routes.contributions import router as contributions_router
+from .routes.insights import router as insights_router
 from .routes.followers import router as followers_router
 from .routes.repos import router as repos_router
 from .scheduler import start_scheduler, stop_scheduler
@@ -94,11 +95,12 @@ _protected = [Depends(require_tenant)]
 app.include_router(followers_router, dependencies=_protected)
 app.include_router(repos_router, dependencies=_protected)
 app.include_router(contributions_router, dependencies=_protected)
+app.include_router(insights_router, dependencies=_protected)
 
 # Public read-only demo: the same read endpoints again under /demo/api/*, scoped
 # to the demo account and limited to GET (see demo.py).
 _demo = [Depends(require_demo_tenant)]
-for _router in (followers_router, repos_router, contributions_router):
+for _router in (followers_router, repos_router, contributions_router, insights_router):
     app.include_router(_router, prefix="/demo", dependencies=_demo)
 
 

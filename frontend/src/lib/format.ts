@@ -123,3 +123,17 @@ export function languageColor(name: string): string {
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
   return FALLBACK_HUES[h % FALLBACK_HUES.length];
 }
+
+/** A calendar day ("2026-11-27", no time or zone) as "Nov 27" (or "Nov 27, 2026").
+ * Read and shown in UTC so the day never shifts with the viewer's timezone. */
+export function dayLabel(day: string | null | undefined, withYear = false): string {
+  if (!day) return "—";
+  const d = new Date(`${day.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    ...(withYear ? { year: "numeric" } : {}),
+  });
+}

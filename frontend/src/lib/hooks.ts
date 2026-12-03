@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, type ListArgs, type RepoListArgs } from "./api";
-import type { FollowerEvent, GitHubUser, Paginated } from "./types";
+import type { FollowerEvent, GitHubUser, InsightRange, Paginated } from "./types";
 
 /** Followers/following return snapshots; unfollowed returns events. */
 export type AudienceRow = GitHubUser | FollowerEvent;
@@ -34,6 +34,7 @@ export const keys = {
   followerStats: ["follower-stats"] as const,
   reposOverview: ["repos-overview"] as const,
   contributions: ["contributions"] as const,
+  insights: (days: InsightRange) => ["insights", days] as const,
   contributionYear: (y: number) => ["contributions", y] as const,
   audience: (view: AudienceView, args: ListArgs) => ["audience", view, args] as const,
   repos: (args: RepoListArgs) => ["repos", args] as const,
@@ -67,6 +68,15 @@ export const useReposOverview = () =>
  * The summary now carries the year it is about to be asked for, and the result is
  * written into that year's cache entry below.
  */
+/** Trends over the chosen range. Keeps the previous range on screen while the next
+ * loads, so switching ranges doesn't flash skeletons. */
+export const useInsights = (days: InsightRange) =>
+  useQuery({
+    queryKey: keys.insights(days),
+    queryFn: ({ signal }) => api.insights(days, signal),
+    placeholderData: keepPreviousData,
+  });
+
 export const useContributions = () => {
   const qc = useQueryClient();
   return useQuery({

@@ -139,3 +139,16 @@ def test_uninvited_visitor_cannot_use_real_dashboard(client):
     seed()
     r = client.get("/api/repos")
     assert r.status_code == 403 and r.json()["detail"]["code"] == "not_invited"
+
+
+def test_demo_insights_leave_out_private_repos(client):
+    owner = seed()
+    db = database.get_db()
+    db["repo_snapshots"].update_one({"name": "secret-repo"}, {"$set": {
+        "referrers": [{"referrer": "secret.example", "count": 9, "uniques": 1}]}})
+    out = client.get("/demo/api/insights?days=0").json()
+    assert [t["name"] for t in out["trending"]] == ["public-repo"]
+    assert out["traffic"]["views"] in (0, 5)  # 0 if no sync day covers Nov 1
+    assert out["sources"]["referrers"] == []
+    assert client.get("/demo/api/insights?days=13").status_code == 422
+    assert owner
