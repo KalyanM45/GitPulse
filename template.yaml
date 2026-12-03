@@ -108,7 +108,7 @@ Parameters:
     Description: Shown on the billing page; empty means "$9 / 6 months"
   FreeSyncIntervalHours:
     Type: Number
-    Default: 24
+    Default: 48
   ProSyncIntervalHours:
     Type: Number
     Default: 6

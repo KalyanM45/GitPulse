@@ -1,12 +1,17 @@
 """Free vs Pro.
 
             scheduled full sync      hourly follower sync   "Sync now"
-    Free    every 24h (default)      no                     once per 24h
+    Free    every 48h (default)      no                     once per 48h
     Pro     every 6h  (default)      yes                    any time
 
 Admins are always Pro, and so is anyone an admin has given Pro to (pro_granted,
 set on the Access page). With billing switched off (BILLING_ENABLED=false)
 everyone is: the app then behaves exactly as it did before plans existed.
+
+Pro belongs to one person *and* one GitHub account: the GitHub account they had
+connected when they got Pro (or the first one they connect after). It doesn't
+follow them to another GitHub account, and it doesn't pass to other people who
+connect the same GitHub account (they share its data, not the plan).
 """
 
 from datetime import datetime, timedelta, timezone
@@ -38,14 +43,36 @@ def billing_grants_pro(billing: dict | None, now: datetime | None = None) -> boo
     return b.get("status") == "canceled" and end is not None and end > (now or datetime.now(timezone.utc))
 
 
+def has_pro_entitlement(user: dict) -> bool:
+    """Given or paid for, whichever GitHub account is connected."""
+    return bool(user.get("pro_granted")) or billing_grants_pro(user.get("billing"))
+
+
+def pro_on_other_github(user: dict) -> bool:
+    """Entitled to Pro, but it's tied to a GitHub account other than the one
+    connected now, so it doesn't apply."""
+    bound = user.get("pro_github_id")
+    current = (user.get("github") or {}).get("id")
+    return bool(bound and current and bound != current and has_pro_entitlement(user))
+
+
 def is_pro(user: dict) -> bool:
     if not config.BILLING_ENABLED:
         return True
     if access.is_admin(user.get("email", "")):
         return True
-    if user.get("pro_granted"):
-        return True
-    return billing_grants_pro(user.get("billing"))
+    return has_pro_entitlement(user) and not pro_on_other_github(user)
+
+
+def bind_pro_github(user_id) -> None:
+    """Tie this user's Pro to the GitHub account connected now, if it isn't tied
+    to one yet (and they have Pro, and a GitHub account connected)."""
+    users = database.get_db()["users"]
+    user = users.find_one({"_id": user_id}, {"pro_granted": 1, "billing": 1, "github": 1, "pro_github_id": 1})
+    gh = (user or {}).get("github") or {}
+    if user and gh.get("id") and not user.get("pro_github_id") and has_pro_entitlement(user):
+        users.update_one({"_id": user_id, "pro_github_id": {"$exists": False}},
+                         {"$set": {"pro_github_id": gh["id"], "pro_github_login": gh.get("login")}})
 
 
 def plan_of(user: dict) -> str:

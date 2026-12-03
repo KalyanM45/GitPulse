@@ -94,6 +94,12 @@ function BillingContent() {
     <div className="space-y-8">
       <PageHeading title="Billing" description="Your plan and payments." />
       {notice && <FormAlert tone={notice.tone}>{notice.msg}</FormAlert>}
+      {data.pro_on_other_github && (
+        <FormAlert tone="info">
+          Your Pro is tied to the GitHub account @{data.pro_github_login}. Reconnect that account to use Pro again; it
+          doesn&apos;t carry over to other GitHub accounts.
+        </FormAlert>
+      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <PlanCard billing={data} plan="free" />
         <PlanCard billing={data} plan="pro" />
@@ -104,11 +110,13 @@ function BillingContent() {
         <Panel>
           <PanelHeader
             title="Pro, on the house"
-            description="An admin has given you GitPulse Pro. Nothing to pay."
+            description={`An admin has given you GitPulse Pro. Nothing to pay.${
+              data.pro_github_login ? ` It applies to @${data.pro_github_login}.` : ""
+            }`}
             action={<Gift className="size-5 text-indigo-lift" />}
           />
         </Panel>
-      ) : data.plan === "free" ? (
+      ) : data.plan === "free" && !data.pro_on_other_github ? (
         <Upgrade billing={data} onUpdated={updated} setNotice={setNotice} />
       ) : null}
     </div>
@@ -296,7 +304,9 @@ function Subscription({
     <Panel>
       <PanelHeader
         title="Your subscription"
-        description={`Paid through ${sub.provider === "stripe" ? "Stripe" : "Razorpay"}. ${status}`}
+        description={`Paid through ${sub.provider === "stripe" ? "Stripe" : "Razorpay"}. ${status}${
+          billing.pro_github_login ? ` Pro applies to @${billing.pro_github_login}.` : ""
+        }`}
         action={sub.status === "past_due" ? <Badge tone="warning">Payment due</Badge> : undefined}
       />
       <div className="flex flex-wrap gap-3 px-6 pb-6">

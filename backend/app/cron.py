@@ -5,7 +5,7 @@ On AWS Lambda the sync worker (lambda_handler.worker) runs these on EventBridge
 schedules (template.yaml):
 
     dispatch()               every 6h: start a background sync for each GitHub
-                             account that is due one (Pro every 6h, Free daily)
+                             account that is due one (Pro every 6h, Free every 48h)
     sync_followers_for_pro() hourly: followers only, for accounts with a Pro user
 
 Several users may share one GitHub account's data; it's synced once for all of

@@ -164,6 +164,10 @@ export interface Billing {
   plan: Plan;
   /** Pro given by an admin, without paying */
   granted: boolean;
+  /** The GitHub account their Pro is tied to */
+  pro_github_login: string | null;
+  /** Entitled to Pro, but a different GitHub account is connected now, so it's paused */
+  pro_on_other_github: boolean;
   subscription: {
     provider: "razorpay" | "stripe" | null;
     status: "active" | "past_due" | "canceled" | "incomplete" | null;
@@ -237,6 +241,14 @@ export interface Member {
   role: "admin" | "config" | "invited";
   invited_at: string | null;
   signed_up: boolean;
+  name: string;
+  /** When they signed up */
+  joined_at: string | null;
+  invited_by: string | null;
+  /** What they wrote when asking to join, if they asked */
+  request: AccessRequest | null;
+  pro_github_login: string | null;
+  pro_on_other_github: boolean;
   github_login: string | null;
   avatar_url: string | null;
   last_seen_at: string | null;

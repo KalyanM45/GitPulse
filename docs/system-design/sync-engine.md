@@ -54,7 +54,7 @@ flowchart LR
 |---|---|---|
 | Right after connecting GitHub | A background job (`sync_jobs` tracks progress): the API invokes the sync-worker Lambda asynchronously, or starts a thread when run locally | One job per user at a time, enforced atomically; a job stuck for 30 min is treated as dead |
 | "Sync" button | The same background job; the browser polls its progress | Free plan: once per `FREE_SYNC_INTERVAL_HOURS` (429 `sync_limit` otherwise); Pro: any time |
-| Every 6 hours | EventBridge → worker `sync_all`: starts a job for each user whose plan says one is due | Free every 24h, Pro every 6h (configurable) |
+| Every 6 hours | EventBridge → worker `sync_all`: starts a job for each user whose plan says one is due | Free every 48h, Pro every 6h (configurable) |
 | Hourly | EventBridge → worker `sync_followers`: followers only, Pro users | Locally: the in-process scheduler (`ENABLE_SCHEDULER`) |
 
 Every finished sync writes `SyncSucceeded` / `SyncFailed` / `SyncReconnectNeeded`

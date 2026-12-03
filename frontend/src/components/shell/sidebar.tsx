@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, BookMarked, CreditCard, LayoutDashboard, ShieldCheck, Users, X } from "lucide-react";
+import { Activity, BookMarked, CreditCard, LayoutDashboard, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
@@ -16,6 +16,7 @@ const NAV = [
   { href: "/repositories", label: "Repositories", icon: BookMarked },
 ];
 
+const INSIGHTS_NAV = { href: "/insights", label: "AI insights", icon: Sparkles, soon: true };
 const BILLING_NAV = { href: "/billing", label: "Billing", icon: CreditCard };
 const ADMIN_NAV = { href: "/admin", label: "Access", icon: ShieldCheck };
 
@@ -26,15 +27,16 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   // In the demo, links stay inside /demo and account pages aren't offered.
   const extra = base
     ? []
-    : [...(appUser?.billing?.enabled ? [BILLING_NAV] : []), ...(appUser?.is_admin ? [ADMIN_NAV] : [])];
+    : [INSIGHTS_NAV, ...(appUser?.billing?.enabled ? [BILLING_NAV] : []), ...(appUser?.is_admin ? [ADMIN_NAV] : [])];
   const items = [...NAV, ...extra].map((item) => ({
+    soon: false,
     ...item,
     href: `${base}${item.href}`,
   }));
 
   return (
     <nav className="flex flex-col gap-0.5 px-3" aria-label="Primary">
-      {items.map(({ href, label, icon: Icon }) => {
+      {items.map(({ href, label, icon: Icon, soon }) => {
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
           <Link
@@ -64,6 +66,11 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
               )}
             />
             {label}
+            {soon && (
+              <span className="ml-auto rounded-full border border-hairline px-1.5 py-px text-[10px] font-medium tracking-wide text-ink-3 uppercase">
+                Soon
+              </span>
+            )}
           </Link>
         );
       })}

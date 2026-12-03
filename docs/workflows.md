@@ -121,7 +121,7 @@ sequenceDiagram
 - **Repositories**: sortable table; open a repository for daily traffic, referrers,
   popular files and star history.
 - **Sync**: refreshes everything now, as a background job whose progress the
-  button follows (Free plan: once a day; Pro: any time). Open tabs notice syncs that ran elsewhere
+  button follows (Free plan: once every 48 hours; Pro: any time). Open tabs notice syncs that ran elsewhere
   (scheduled or another tab) by polling `/api/sync-status`, and refresh themselves.
 
 Data shown on load comes from the browser's saved cache (so it appears instantly)
@@ -140,7 +140,7 @@ sequenceDiagram
     S->>W: sync_all, 5 & 11 AM, 5 & 11 PM IST
     W->>D: Ensure indexes
     W->>D: Every user with a connected GitHub account
-    loop each user whose plan says a sync is due (Free 24h, Pro 6h)
+    loop each user whose plan says a sync is due (Free 48h, Pro 6h)
         W->>W: Start a job, invoke a worker run for that user
     end
     Note over W: Each per-user run, up to 15 minutes:

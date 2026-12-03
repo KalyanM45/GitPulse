@@ -74,6 +74,7 @@ def apply_subscription(user_id: ObjectId, sub: dict) -> bool:
     billing["updated_at"] = datetime.now(timezone.utc)
 
     _users().update_one({"_id": user_id}, {"$set": {"billing": billing}})
+    plans.bind_pro_github(user_id)
     log.info("User %s: %s subscription %s is %s (%s).", user_id, sub["provider"],
              sub["subscription_id"], billing["status"], sub.get("provider_status"))
     return True
@@ -121,6 +122,10 @@ def public_billing(user: dict) -> dict:
         "plan": plans.plan_of(user),
         # Pro given by an admin, without paying.
         "granted": bool(user.get("pro_granted")),
+        # The GitHub account their Pro is tied to, and whether a different one is
+        # connected now (then Pro is paused until they connect that one again).
+        "pro_github_login": user.get("pro_github_login"),
+        "pro_on_other_github": plans.pro_on_other_github(user),
         "subscription": {
             "provider": b.get("provider"),
             "status": b.get("status"),

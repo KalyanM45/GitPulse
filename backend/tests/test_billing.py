@@ -66,7 +66,9 @@ def test_scheduled_sync_due_by_plan():
     assert plans.is_due(free)  # never synced
     synced(free["_id"], timedelta(hours=7))
     assert not plans.is_due(free)
-    synced(free["_id"], timedelta(hours=23, minutes=30))  # within the slack of a daily slot
+    synced(free["_id"], timedelta(hours=25))  # Free waits 48h
+    assert not plans.is_due(free)
+    synced(free["_id"], timedelta(hours=47, minutes=30))  # within the slack of a 48h slot
     assert plans.is_due(free)
 
     pro_id = make_connected_user("u2", "b@x.com", 2, "bob")
@@ -75,7 +77,7 @@ def test_scheduled_sync_due_by_plan():
     assert plans.is_due(users().find_one({"_id": pro_id}))
 
 
-# ── Sync now: once a day on Free ──────────────────────────────────────────────
+# ── Sync now: once every 48h on Free ──────────────────────────────────────────────
 
 def test_free_user_sync_now_is_limited(client, setup):
     uid = make_connected_user("u1", "a@x.com", 1, "alice")
@@ -87,6 +89,8 @@ def test_free_user_sync_now_is_limited(client, setup):
     assert me["billing"]["plan"] == "free" and me["billing"]["manual_sync_available_in"] > 0
 
     synced(uid, timedelta(hours=25))
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 429
+    synced(uid, timedelta(hours=49))
     assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
     assert len(setup) == 1
 
@@ -264,3 +268,62 @@ def test_unconfigured_gateway_is_listed_as_coming_soon(client, monkeypatch):
     assert providers["razorpay"]["available"] is True
     r = client.post("/api/billing/checkout", json={"provider": "stripe"}, headers=h("u1", "a@x.com"))
     assert r.status_code == 400 and r.json()["detail"]["code"] == "provider_unavailable"
+
+
+# ── Pro belongs to one person and one GitHub account ─────────────────────────
+
+def _connect_as(client, monkeypatch, uid, email, gh_id, login):
+    from app.routes import auth as auth_routes
+    monkeypatch.setattr(auth_routes, "fetch_viewer",
+                        lambda token: ({"id": gh_id, "login": login, "avatar_url": "a"}, {"repo", "read:user"}))
+    r = client.post("/api/github/connect", json={"access_token": "gho_token_123456"}, headers=h(uid, email))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_pro_stays_with_its_github_account(client, monkeypatch, setup):
+    from app import access
+    _connect_as(client, monkeypatch, "u1", "a@x.com", 1, "alice")
+    access.set_plan("a@x.com", "pro", "admin@x.com")
+    assert client.get("/api/billing", headers=h("u1", "a@x.com")).json()["plan"] == "pro"
+
+    # Someone else connecting the same GitHub account doesn't get Pro.
+    me_b = _connect_as(client, monkeypatch, "u2", "b@x.com", 1, "alice")
+    assert me_b["billing"]["plan"] == "free"
+
+    # The Pro user switching to another GitHub account loses it there...
+    me = _connect_as(client, monkeypatch, "u1", "a@x.com", 2, "alice-alt")
+    assert me["billing"]["plan"] == "free" and me["billing"]["pro_on_other_github"]
+    assert me["billing"]["pro_github_login"] == "alice"
+    # ...and gets it back on the original one.
+    assert _connect_as(client, monkeypatch, "u1", "a@x.com", 1, "alice")["billing"]["plan"] == "pro"
+
+
+def test_pro_given_before_github_is_tied_to_the_first_connected(client, monkeypatch, setup):
+    from app import access
+    client.get("/api/auth/me", headers=h("u1", "a@x.com"))  # signs up, no GitHub yet
+    access.set_plan("a@x.com", "pro", "admin@x.com")
+    assert _connect_as(client, monkeypatch, "u1", "a@x.com", 5, "first")["billing"]["plan"] == "pro"
+    assert _connect_as(client, monkeypatch, "u1", "a@x.com", 6, "second")["billing"]["plan"] == "free"
+
+
+def test_paid_pro_is_tied_to_the_connected_github(client, monkeypatch, setup):
+    from app.billing import service
+    _connect_as(client, monkeypatch, "u1", "a@x.com", 1, "alice")
+    uid = users().find_one({"email": "a@x.com"})["_id"]
+    service.apply_subscription(uid, {"provider": "stripe", "subscription_id": "s1", "status": "active"})
+    assert users().find_one({"_id": uid})["pro_github_id"] == 1
+    assert _connect_as(client, monkeypatch, "u1", "a@x.com", 2, "other")["billing"]["plan"] == "free"
+
+
+def test_shared_account_free_user_still_limited(client, monkeypatch, setup):
+    from app import access
+    _connect_as(client, monkeypatch, "u1", "a@x.com", 1, "alice")
+    access.set_plan("a@x.com", "pro", "admin@x.com")
+    _connect_as(client, monkeypatch, "u2", "b@x.com", 1, "alice")
+    data_id = users().find_one({"email": "b@x.com"})["github"]["data_id"]
+    synced(data_id, timedelta(hours=1))
+    database_jobs = __import__("app.database", fromlist=["x"]).get_db()["sync_jobs"]
+    database_jobs.update_many({}, {"$set": {"status": "done"}})
+    assert client.post("/api/github/sync", headers=h("u2", "b@x.com")).status_code == 429
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202

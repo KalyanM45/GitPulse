@@ -7,7 +7,7 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import access, database
+from .. import access, config, database
 from ..auth import users
 from ..auth.crypto import EncryptionUnavailable
 from ..auth.deps import require_user
@@ -80,6 +80,9 @@ def connect_github(body: ConnectBody, user: dict = Depends(require_user)):
     except EncryptionUnavailable:
         raise HTTPException(500, {"code": "server_misconfigured", "message": "The server can't store GitHub tokens yet (TOKEN_ENCRYPTION_KEY is missing)."})
 
+    # Pro given or paid for before GitHub was connected is tied to this account.
+    plans.bind_pro_github(user["_id"])
+    user = database.get_db()["users"].find_one({"_id": user["_id"]}) or user
     tenant = tenant_for(user)
     # The legacy account's existing history is usable straight away, before the
     # (possibly long) first sync finishes.
@@ -108,7 +111,8 @@ def start_sync(user: dict = Depends(require_user)):
         hours = max(1, round(wait.total_seconds() / 3600))
         raise HTTPException(429, {
             "code": "sync_limit",
-            "message": f"On the Free plan you can sync once a day. Try again in about {hours}h, or upgrade to Pro.",
+            "message": f"On the Free plan you can sync once every {config.FREE_SYNC_INTERVAL_HOURS} hours. "
+                       f"Try again in about {hours}h, or upgrade to Pro.",
         })
     if not sync_runner.start_job(tenant):
         raise HTTPException(409, {"code": "sync_running", "message": "A sync is already running."})
@@ -122,5 +126,7 @@ def sync_progress(user: dict = Depends(require_user)):
 
 @router.post("/api/github/disconnect")
 def disconnect_github(user: dict = Depends(require_user)):
+    # Their Pro stays with this GitHub account, not whichever they connect next.
+    plans.bind_pro_github(user["_id"])
     disconnect(user)
     return {"status": "ok"}

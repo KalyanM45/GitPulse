@@ -1,22 +1,26 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Github, Inbox, ShieldCheck, Sparkles, UserMinus, UserPlus, X } from "lucide-react";
+import { Check, ChevronRight, Github, Inbox, KeyRound, ShieldCheck, Sparkles, UserMinus, UserPlus, X } from "lucide-react";
 import Image from "next/image";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
+import { Dialog, DialogContent, Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, EmptyState, Input, PageHeading, Skeleton } from "@/components/ui/primitives";
-import { adminApi, authMessage, type AccessRequest, type Member } from "@/lib/auth";
+import { adminApi, authApi, authMessage, type AccessRequest, type Member } from "@/lib/auth";
 import { relativeTime } from "@/lib/format";
 
 type RequestFilter = "pending" | "approved" | "rejected" | "all";
 
+/** Who the profile pop-up is showing: a member, or someone who asked to join. */
+type Selected = { email: string; request?: AccessRequest } | null;
+
 export default function AdminPage() {
   const { appUser } = useAuth();
+  const [selected, setSelected] = useState<Selected>(null);
 
   if (!appUser?.is_admin) {
     return (
@@ -34,15 +38,16 @@ export default function AdminPage() {
         title="Access"
         description="GitPulse is invite-only. Approve requests, invite people directly, or remove access."
       />
-      <Requests />
-      <Members />
+      <Requests onOpen={(r) => setSelected({ email: r.email, request: r })} />
+      <Members onOpen={(m) => setSelected({ email: m.email })} />
+      <ProfileDialog selected={selected} onClose={() => setSelected(null)} />
     </div>
   );
 }
 
 // ── Requests ─────────────────────────────────────────────────────────────────
 
-function Requests() {
+function Requests({ onOpen }: { onOpen: (r: AccessRequest) => void }) {
   const [filter, setFilter] = useState<RequestFilter>("pending");
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({
@@ -95,6 +100,7 @@ function Requests() {
                 r={r}
                 busy={decide.isPending && decide.variables?.id === r.id}
                 onDecide={(approve) => decide.mutate({ id: r.id, approve })}
+                onOpen={() => onOpen(r)}
               />
             ))}
           </ul>
@@ -108,14 +114,16 @@ function RequestRow({
   r,
   busy,
   onDecide,
+  onOpen,
 }: {
   r: AccessRequest;
   busy: boolean;
   onDecide: (approve: boolean) => void;
+  onOpen: () => void;
 }) {
   return (
     <li className="flex flex-wrap items-start justify-between gap-4 py-4">
-      <div className="min-w-0 space-y-1">
+      <RowButton onClick={onOpen} label={`Details for ${r.email}`} className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[14px] font-medium text-ink">{r.name || r.email}</span>
           {r.name && <span className="text-[13px] text-ink-3">{r.email}</span>}
@@ -125,19 +133,14 @@ function RequestRow({
         </div>
         <div className="flex flex-wrap items-center gap-3 text-[12.5px] text-ink-3">
           {r.github && (
-            <a
-              href={`https://github.com/${r.github}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-indigo-lift hover:text-white"
-            >
+            <span className="inline-flex items-center gap-1 text-indigo-lift">
               <Github className="size-3.5" />@{r.github}
-            </a>
+            </span>
           )}
           <span>requested {relativeTime(r.created_at)}</span>
         </div>
-        {r.note && <p className="max-w-2xl pt-1 text-[13px] leading-relaxed text-ink-2">“{r.note}”</p>}
-      </div>
+        {r.note && <p className="line-clamp-2 max-w-2xl pt-1 text-[13px] leading-relaxed text-ink-2">“{r.note}”</p>}
+      </RowButton>
       {r.status !== "approved" && (
         <div className="flex shrink-0 gap-2">
           {r.status === "pending" && (
@@ -156,21 +159,13 @@ function RequestRow({
 
 // ── Members ──────────────────────────────────────────────────────────────────
 
-function Members() {
-  const qc = useQueryClient();
-  const { data, isLoading } = useQuery({ queryKey: ["admin", "members"], queryFn: adminApi.members });
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState("");
+function useMembers() {
+  return useQuery({ queryKey: ["admin", "members"], queryFn: adminApi.members });
+}
 
-  const invite = useMutation({
-    mutationFn: (e: string) => adminApi.invite(e),
-    onSuccess: () => {
-      setEmail("");
-      setError("");
-      qc.invalidateQueries({ queryKey: ["admin"] });
-    },
-    onError: (e) => setError(authMessage(e)),
-  });
+/** Make Pro / Make Free and Remove, shared by the member rows and the pop-up. */
+function useMemberActions(setError: (msg: string) => void) {
+  const qc = useQueryClient();
   const revoke = useMutation({
     mutationFn: (e: string) => adminApi.revoke(e),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
@@ -181,7 +176,28 @@ function Members() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "members"] }),
     onError: (e) => setError(authMessage(e)),
   });
+  return { revoke, setPlan };
+}
 
+// Admins are always Pro; a paying member stays Pro whatever is set here.
+const canChangePlan = (m: Member) => m.role !== "admin" && !m.paid;
+
+function Members({ onOpen }: { onOpen: (m: Member) => void }) {
+  const qc = useQueryClient();
+  const { data, isLoading } = useMembers();
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const { revoke, setPlan } = useMemberActions(setError);
+
+  const invite = useMutation({
+    mutationFn: (e: string) => adminApi.invite(e),
+    onSuccess: () => {
+      setEmail("");
+      setError("");
+      qc.invalidateQueries({ queryKey: ["admin"] });
+    },
+    onError: (e) => setError(authMessage(e)),
+  });
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (email.trim()) invite.mutate(email.trim());
@@ -222,6 +238,7 @@ function Members() {
                 }}
                 planBusy={setPlan.isPending && setPlan.variables?.email === m.email}
                 onSetPlan={(plan) => setPlan.mutate({ email: m.email, plan })}
+                onOpen={() => onOpen(m)}
               />
             ))}
           </ul>
@@ -237,28 +254,23 @@ function MemberRow({
   onRevoke,
   planBusy,
   onSetPlan,
+  onOpen,
 }: {
   m: Member;
   busy: boolean;
   onRevoke: () => void;
   planBusy: boolean;
   onSetPlan: (plan: "free" | "pro") => void;
+  onOpen: () => void;
 }) {
-  // Admins are always Pro; a paying member stays Pro whatever is set here.
-  const canChangePlan = m.role !== "admin" && !m.paid;
   return (
     <li className="flex flex-wrap items-center justify-between gap-4 py-3">
-      <div className="flex min-w-0 items-center gap-3">
-        {m.avatar_url ? (
-          <Image src={m.avatar_url} alt="" width={32} height={32} unoptimized className="size-8 rounded-full ring-1 ring-hairline" />
-        ) : (
-          <span className="flex size-8 items-center justify-center rounded-full border border-hairline bg-glass text-[12px] font-medium text-ink-3 uppercase">
-            {m.email[0]}
-          </span>
-        )}
+      <RowButton onClick={onOpen} label={`Details for ${m.email}`} className="flex items-center gap-3">
+        <Avatar m={m} />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-[13.5px] font-medium text-ink">{m.email}</span>
+            <span className="truncate text-[13.5px] font-medium text-ink">{m.name || m.email}</span>
+            {m.name && <span className="truncate text-[12.5px] text-ink-3">{m.email}</span>}
             {m.role === "admin" && <Badge tone="brand">admin</Badge>}
             {m.plan && <PlanBadge m={m} />}
           </div>
@@ -272,9 +284,9 @@ function MemberRow({
             {m.shares_github_with?.length ? ` · shares GitHub with ${m.shares_github_with.join(", ")}` : ""}
           </div>
         </div>
-      </div>
+      </RowButton>
       <div className="flex items-center gap-1">
-        {canChangePlan &&
+        {canChangePlan(m) &&
           (m.granted ? (
             <Button variant="ghost" size="sm" onClick={() => onSetPlan("free")} loading={planBusy}>
               Make Free
@@ -294,7 +306,284 @@ function MemberRow({
   );
 }
 
+/** The clickable part of a row: opens the profile pop-up. */
+function RowButton({
+  onClick,
+  label,
+  className,
+  children,
+}: {
+  onClick: () => void;
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className={
+        "group -m-2 flex min-w-0 flex-1 cursor-pointer items-start rounded-xl p-2 text-left transition-colors " +
+        "hover:bg-glass focus-visible:outline-2 focus-visible:outline-indigo-lift"
+      }
+    >
+      <div className={"min-w-0 flex-1 " + (className ?? "")}>{children}</div>
+      <ChevronRight className="mt-1 ml-2 size-4 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
+    </button>
+  );
+}
+
+function Avatar({ m, size = 32 }: { m: Member; size?: number }) {
+  return m.avatar_url ? (
+    <Image
+      src={m.avatar_url}
+      alt=""
+      width={size}
+      height={size}
+      unoptimized
+      style={{ width: size, height: size }}
+      className="shrink-0 rounded-full ring-1 ring-hairline"
+    />
+  ) : (
+    <span
+      style={{ width: size, height: size }}
+      className="flex shrink-0 items-center justify-center rounded-full border border-hairline bg-glass text-[12px] font-medium text-ink-3 uppercase"
+    >
+      {(m.name || m.email)[0]}
+    </span>
+  );
+}
+
+// ── Profile pop-up ───────────────────────────────────────────────────────────
+
+function ProfileDialog({ selected, onClose }: { selected: Selected; onClose: () => void }) {
+  return (
+    <Dialog open={selected !== null} onOpenChange={(open) => !open && onClose()}>
+      {selected && <Profile selected={selected} onClose={onClose} />}
+    </Dialog>
+  );
+}
+
+function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { data: members } = useMembers();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const { revoke, setPlan } = useMemberActions(setError);
+
+  const m = members?.find((x) => x.email === selected.email.toLowerCase()) ?? null;
+  const request = m?.request ?? selected.request ?? null;
+  const name = m?.name || request?.name || "";
+
+  const decide = useMutation({
+    mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
+      approve ? adminApi.approve(id) : adminApi.reject(id),
+    onSuccess: (_, { approve }) => {
+      setError("");
+      setNotice(approve ? "Approved. They can sign in now." : "Request rejected.");
+      qc.invalidateQueries({ queryKey: ["admin"] });
+    },
+    onError: (e) => setError(authMessage(e)),
+  });
+  const reset = useMutation({
+    mutationFn: () => authApi.sendPasswordReset(selected.email),
+    onSuccess: () => {
+      setError("");
+      setNotice(`Password reset email sent to ${selected.email}.`);
+    },
+    onError: (e) => setError(authMessage(e)),
+  });
+
+  const pendingRequest = request?.status === "pending" || request?.status === "rejected" ? request : null;
+  const removable = m?.role === "invited";
+
+  return (
+    <DialogContent title={name || selected.email} description={name ? selected.email : undefined}>
+      <div className="max-h-[70vh] space-y-5 overflow-y-auto px-6 py-5">
+        <div className="flex items-center gap-3">
+          {m && <Avatar m={m} size={44} />}
+          <div className="flex flex-wrap items-center gap-2">
+            {m?.role === "admin" && <Badge tone="brand">admin</Badge>}
+            {m?.plan && <PlanBadge m={m} />}
+            {!m && request && (
+              <Badge tone={request.status === "rejected" ? "negative" : "neutral"}>request {request.status}</Badge>
+            )}
+            {m && !m.signed_up && <Badge tone="neutral">hasn&apos;t signed up</Badge>}
+          </div>
+        </div>
+
+        <dl className="grid grid-cols-[8.5rem_1fr] gap-x-4 gap-y-2.5 text-[13px]">
+          <Detail label="Email">{selected.email}</Detail>
+          {name && <Detail label="Name">{name}</Detail>}
+          {m && <Detail label="Joined">{m.joined_at ? formatDate(m.joined_at) : "Hasn't signed up yet"}</Detail>}
+          {m?.signed_up && <Detail label="Last seen">{m.last_seen_at ? relativeTime(m.last_seen_at) : "—"}</Detail>}
+          {m && (
+            <Detail label="GitHub">
+              {m.github_login ? <GitHubLink login={m.github_login} /> : m.signed_up ? "Not connected" : "—"}
+            </Detail>
+          )}
+          {!m && request?.github && (
+            <Detail label="GitHub (given)">
+              <GitHubLink login={request.github} />
+            </Detail>
+          )}
+          {m?.pro_github_login && (m.plan === "pro" || m.pro_on_other_github) && (
+            <Detail label="Pro tied to">
+              <GitHubLink login={m.pro_github_login} />
+              {m.pro_on_other_github && (
+                <span className="text-warning"> · paused: another GitHub account is connected</span>
+              )}
+            </Detail>
+          )}
+          {m?.shares_github_with?.length ? (
+            <Detail label="Shares GitHub with">{m.shares_github_with.join(", ")}</Detail>
+          ) : null}
+          {m?.subscription && <Detail label="Subscription">{subscriptionText(m).replace(/^ · /, "")}</Detail>}
+          {m?.invited_at && (
+            <Detail label="Access given">
+              {formatDate(m.invited_at)}
+              {m.invited_by ? ` by ${m.invited_by}` : ""}
+            </Detail>
+          )}
+          {m?.role === "config" && <Detail label="Access">Listed in the server settings</Detail>}
+          {request && (
+            <Detail label="Requested">
+              {request.created_at ? formatDate(request.created_at) : "—"}
+              {request.decided_at ? ` · ${request.status} ${formatDate(request.decided_at)}` : ""}
+            </Detail>
+          )}
+        </dl>
+
+        {request && (
+          <div className="space-y-1.5">
+            <div className="text-[12px] font-medium tracking-wide text-ink-3 uppercase">Their message</div>
+            <p className="rounded-xl border border-hairline bg-glass px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink-2">
+              {request.note || <span className="text-ink-3">No message.</span>}
+            </p>
+          </div>
+        )}
+
+        {m?.signed_up && (
+          <p className="text-[12px] leading-relaxed text-ink-3">
+            Passwords are stored by Firebase only as one-way hashes, so nobody, admins included, can see a current
+            password. A reset email lets them choose a new one.
+          </p>
+        )}
+
+        <FormAlert>{error}</FormAlert>
+        {notice && <FormAlert tone="info">{notice}</FormAlert>}
+
+        <div className="flex flex-wrap justify-end gap-2 border-t border-hairline pt-4">
+          {pendingRequest && (
+            <>
+              {pendingRequest.status === "pending" && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => decide.mutate({ id: pendingRequest.id, approve: false })}
+                  disabled={decide.isPending}
+                  className="gap-1.5"
+                >
+                  <X className="size-3.5" /> Reject
+                </Button>
+              )}
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => decide.mutate({ id: pendingRequest.id, approve: true })}
+                loading={decide.isPending}
+                className="gap-1.5"
+              >
+                {!decide.isPending && <Check className="size-3.5" />} Approve
+              </Button>
+            </>
+          )}
+          {m?.signed_up && (
+            <Button variant="ghost" size="sm" onClick={() => reset.mutate()} loading={reset.isPending} className="gap-1.5">
+              {!reset.isPending && <KeyRound className="size-3.5" />} Send password reset
+            </Button>
+          )}
+          {m && canChangePlan(m) && m.granted && m.pro_on_other_github && m.github_login && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPlan.mutate({ email: m.email, plan: "pro" })}
+              loading={setPlan.isPending}
+            >
+              Move Pro to @{m.github_login}
+            </Button>
+          )}
+          {m && canChangePlan(m) &&
+            (m.granted ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setPlan.mutate({ email: m.email, plan: "free" })}
+                loading={setPlan.isPending}
+              >
+                Make Free
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setPlan.mutate({ email: m.email, plan: "pro" })}
+                loading={setPlan.isPending}
+                className="gap-1.5"
+              >
+                {!setPlan.isPending && <Sparkles className="size-3.5" />} Make Pro
+              </Button>
+            ))}
+          {removable && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                if (window.confirm(`Remove access for ${m.email}?`)) {
+                  revoke.mutate(m.email, { onSuccess: onClose });
+                }
+              }}
+              loading={revoke.isPending}
+              className="gap-1.5 text-negative hover:text-negative"
+            >
+              {!revoke.isPending && <UserMinus className="size-3.5" />} Remove
+            </Button>
+          )}
+        </div>
+      </div>
+    </DialogContent>
+  );
+}
+
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-ink-3">{label}</dt>
+      <dd className="min-w-0 break-words text-ink-2">{children}</dd>
+    </>
+  );
+}
+
+function GitHubLink({ login }: { login: string }) {
+  return (
+    <a
+      href={`https://github.com/${login}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 text-indigo-lift hover:text-white"
+    >
+      <Github className="size-3.5" />@{login}
+    </a>
+  );
+}
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
 function PlanBadge({ m }: { m: Member }) {
+  if (m.pro_on_other_github) return <Badge tone="warning">Pro · paused</Badge>;
   if (m.plan === "free") return <Badge tone="neutral">Free</Badge>;
   if (m.subscription?.status === "past_due") return <Badge tone="warning">Pro · payment due</Badge>;
   if (m.paid) return <Badge tone="positive">Pro · paid</Badge>;

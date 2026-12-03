@@ -198,7 +198,13 @@ def _set_grant(email: str, admin_email: str | None) -> None:
     if admin_email:
         grant = {"pro_granted": True, "pro_granted_by": admin_email, "pro_granted_at": _now()}
         db["pro_grants"].update_one({"_id": email}, {"$set": {k[4:]: v for k, v in grant.items()}}, upsert=True)
-        db["users"].update_many({"email": email}, {"$set": grant})
+        # Tied to the GitHub account connected now (giving Pro again is how an
+        # admin moves it to another one); without one, to the next they connect.
+        for u in db["users"].find({"email": email}, {"github": 1}):
+            gh = u.get("github") or {}
+            tie = ({"$set": {**grant, "pro_github_id": gh["id"], "pro_github_login": gh.get("login")}}
+                   if gh.get("id") else {"$set": grant, "$unset": {"pro_github_id": "", "pro_github_login": ""}})
+            db["users"].update_one({"_id": u["_id"]}, tie)
     else:
         db["pro_grants"].delete_one({"_id": email})
         db["users"].update_many({"email": email},
@@ -238,12 +244,17 @@ def list_members() -> list[dict]:
         rows.setdefault(inv["_id"], {"email": inv["_id"], "role": "invited", "invited_at": _iso(inv.get("invited_at"))})
 
     grants = {g["_id"] for g in db["pro_grants"].find({"_id": {"$in": list(rows)}}, {"_id": 1})}
+    invites = {i["_id"]: i for i in db["invites"].find({"_id": {"$in": list(rows)}})}
+    requests = {}
+    for r in db["access_requests"].find({"email": {"$in": list(rows)}}).sort("created_at", 1):
+        requests[r["email"]] = r  # the latest one wins
     users = {
         u["email"]: u
         for u in db["users"].find(
             {"email": {"$in": list(rows)}},
-            {"email": 1, "github.login": 1, "github.avatar_url": 1, "github.data_id": 1, "last_seen_at": 1,
-             "created_at": 1, "billing": 1, "pro_granted": 1},
+            {"email": 1, "name": 1, "github.id": 1, "github.login": 1, "github.avatar_url": 1, "github.data_id": 1,
+             "last_seen_at": 1, "created_at": 1, "billing": 1, "pro_granted": 1, "pro_granted_at": 1,
+             "pro_github_id": 1, "pro_github_login": 1},
         )
     }
     out = []
@@ -256,6 +267,13 @@ def list_members() -> list[dict]:
         out.append({
             **row,
             "signed_up": bool(u),
+            "name": u.get("name") or (requests.get(email) or {}).get("name") or "",
+            "joined_at": _iso(u.get("created_at")),
+            "invited_by": (invites.get(email) or {}).get("invited_by"),
+            # What they wrote when asking to join, if they asked.
+            "request": _public_request(requests[email]) if email in requests else None,
+            "pro_github_login": u.get("pro_github_login"),
+            "pro_on_other_github": plans.pro_on_other_github(u) if u else False,
             "github_login": gh.get("login"),
             "avatar_url": gh.get("avatar_url"),
             "last_seen_at": _iso(u.get("last_seen_at")),
