@@ -4,9 +4,12 @@ Scheduled syncs, without the web server.
 On AWS Lambda the sync worker (lambda_handler.worker) runs these on EventBridge
 schedules (template.yaml):
 
-    dispatch()               every 6h: start a background sync for each user whose
-                             plan says one is due (Pro every 6h, Free daily)
-    sync_followers_for_pro() hourly: followers only, for Pro users
+    dispatch()               every 6h: start a background sync for each GitHub
+                             account that is due one (Pro every 6h, Free daily)
+    sync_followers_for_pro() hourly: followers only, for accounts with a Pro user
+
+Several users may share one GitHub account's data; it's synced once for all of
+them, as often as the best plan among them allows.
 
 Locally, `python -m app.cron` (from backend/) or scripts/sync.py runs main(): a
 full sync of every connected user, one after another, in this process. Needs
@@ -22,7 +25,7 @@ from typing import Callable
 
 from . import metrics
 from .billing import plans
-from .github_account import iter_connected_users, iter_tenants, mark_token_revoked
+from .github_account import iter_accounts, iter_tenants, mark_token_revoked
 from .indexes import ensure_indexes
 from .services import sync_runner
 from .services.follower_service import sync_followers
@@ -84,10 +87,10 @@ def dispatch() -> dict:
     """
     ensure_indexes()
     started = skipped = running = 0
-    for user, tenant in iter_connected_users():
-        if not plans.is_due(user):
+    for users, tenants in iter_accounts():
+        if not any(plans.is_due(u) for u in users):
             skipped += 1
-        elif sync_runner.start_job(tenant):
+        elif sync_runner.start_job(tenants[0]):
             started += 1
         else:
             running += 1
@@ -96,11 +99,13 @@ def dispatch() -> dict:
 
 
 def sync_followers_for_pro(remaining_ms: Callable[[], int] = lambda: 10**9) -> dict:
-    """Followers only (a minute or so per user), for Pro users, until time runs low."""
+    """Followers only (a minute or so per account), for accounts with a Pro user,
+    until time runs low."""
     done = failed = 0
-    for user, tenant in iter_connected_users():
-        if not plans.is_pro(user):
+    for users, tenants in iter_accounts():
+        if not any(plans.is_pro(u) for u in users):
             continue
+        tenant = tenants[0]
         if remaining_ms() < 90_000:
             log.warning("Follower sync stopped early: out of time with %d done.", done)
             break
@@ -111,14 +116,14 @@ def sync_followers_for_pro(remaining_ms: Callable[[], int] = lambda: 10**9) -> d
                 done += 1
             except Exception as e:
                 if is_unauthorized(e):
-                    mark_token_revoked(tenant.user_id)
+                    mark_token_revoked(tenant.token_owner)
                     metrics.emit(SyncReconnectNeeded=1)
                     log.warning("GitHub rejected @%s's token; they need to reconnect.", tenant.github_login)
                 else:
                     failed += 1
                     metrics.emit(SyncFailed=1)
                     log.exception("Follower sync failed for @%s.", tenant.github_login)
-    log.info("Follower sync: %d users done, %d failed.", done, failed)
+    log.info("Follower sync: %d accounts done, %d failed.", done, failed)
     return {"done": done, "failed": failed}
 
 

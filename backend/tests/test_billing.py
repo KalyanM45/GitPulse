@@ -249,7 +249,7 @@ def test_worker_invoked_instead_of_a_thread(monkeypatch):
     uid = make_connected_user("u1", "a@x.com", 1, "alice")
     sent = []
     monkeypatch.setattr(sync_runner, "SYNC_WORKER_FUNCTION", "gitpulse-worker")
-    monkeypatch.setattr(sync_runner, "_invoke_worker", lambda user_id: sent.append(user_id))
+    monkeypatch.setattr(sync_runner, "_invoke_worker", lambda t: sent.append(t.user_id))
     from app.github_account import tenant_for
     assert sync_runner.start_job(tenant_for(users().find_one({"_id": uid})))
     assert sent == [uid]

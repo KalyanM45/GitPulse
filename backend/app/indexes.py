@@ -80,11 +80,7 @@ def ensure_indexes() -> None:
     db["contributions"].create_index([O, ("year", 1)], unique=True)
 
     # ── Users and jobs ──
-    db["users"].create_index("firebase_uid", unique=True, sparse=True)
-    # One GitPulse account per GitHub account.
-    db["users"].create_index(
-        "github.id", unique=True, partialFilterExpression={"github.id": {"$exists": True}}
-    )
+    ensure_user_indexes()
     db["sync_jobs"].create_index("status")
 
     # ── Invite-only program ──
@@ -93,3 +89,19 @@ def ensure_indexes() -> None:
     db["rate_limits"].create_index("expires_at", expireAfterSeconds=0)
 
     log.info("Indexes ensured.")
+
+
+def ensure_user_indexes() -> None:
+    """Users, and the GitHub account registry they share data through."""
+    from .github_account import register_existing_accounts
+
+    users = get_db()["users"]
+    users.create_index("firebase_uid", unique=True, sparse=True)
+    # Several users may now connect one GitHub account (they share its data), so
+    # the old one-user-per-GitHub-account index goes.
+    old = users.index_information().get("github.id_1")
+    if old and old.get("unique"):
+        users.drop_index("github.id_1")
+    users.create_index("github.id")
+    users.create_index("github.data_id")
+    register_existing_accounts()

@@ -149,11 +149,14 @@ def test_admin_gives_and_takes_back_pro(client, monkeypatch):
     client.post("/api/admin/invites", json={"email": pal}, headers=h(ADMIN))
     url = f"/api/admin/members/{pal}/plan"
 
-    # Not signed up yet: nothing to change.
-    assert client.put(url, json={"plan": "pro"}, headers=h(ADMIN)).status_code == 404
-    assert client.get("/api/auth/me", headers=h(pal)).json()["billing"]["plan"] == "free"
+    # Strangers can't be given a plan.
+    assert client.put("/api/admin/members/nobody@example.com/plan", json={"plan": "pro"},
+                      headers=h(ADMIN)).status_code == 404
 
+    # Given Pro before signing up: they have it from their first sign-in.
     assert client.put(url, json={"plan": "pro"}, headers=h(ADMIN)).status_code == 200
+    members = {m["email"]: m for m in client.get("/api/admin/members", headers=h(ADMIN)).json()}
+    assert members[pal]["plan"] == "pro" and members[pal]["granted"] and not members[pal]["signed_up"]
     billing = client.get("/api/billing", headers=h(pal)).json()
     assert billing["plan"] == "pro" and billing["granted"] is True
     members = {m["email"]: m for m in client.get("/api/admin/members", headers=h(ADMIN)).json()}
@@ -166,3 +169,14 @@ def test_admin_gives_and_takes_back_pro(client, monkeypatch):
     assert client.put(url, json={"plan": "pro"}, headers=h(pal)).status_code == 403
     assert client.put(f"/api/admin/members/{ADMIN}/plan", json={"plan": "free"}, headers=h(ADMIN)).status_code == 400
     assert client.put(url, json={"plan": "gold"}, headers=h(ADMIN)).status_code == 422
+
+
+def test_removing_a_member_takes_back_their_pro(client, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "BILLING_ENABLED", True)
+    pal = "pal@example.com"
+    client.post("/api/admin/invites", json={"email": pal}, headers=h(ADMIN))
+    client.put(f"/api/admin/members/{pal}/plan", json={"plan": "pro"}, headers=h(ADMIN))
+    assert client.delete(f"/api/admin/invites/{pal}", headers=h(ADMIN)).status_code in (200, 204)
+    client.post("/api/admin/invites", json={"email": pal}, headers=h(ADMIN))
+    assert client.get("/api/billing", headers=h(pal)).json()["plan"] == "free"

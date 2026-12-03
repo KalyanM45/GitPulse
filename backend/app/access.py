@@ -186,22 +186,42 @@ def revoke(email: str) -> None:
         raise AccessError(400, "cannot_revoke_admin", "Admins can't be removed here (see ADMIN_EMAILS).")
     _db()["invites"].delete_one({"_id": email})
     _db()["access_requests"].update_many({"email": email}, {"$set": {"status": "rejected", "decided_at": _now()}})
+    # Removing someone also takes back any Pro an admin gave them.
+    _set_grant(email, None)
+
+
+def _set_grant(email: str, admin_email: str | None) -> None:
+    """Record (admin_email) or clear (None) a free Pro grant. Kept by email in
+    `pro_grants` too, so it also works for people who haven't signed up yet:
+    users.get_or_create applies it when they do."""
+    db = _db()
+    if admin_email:
+        grant = {"pro_granted": True, "pro_granted_by": admin_email, "pro_granted_at": _now()}
+        db["pro_grants"].update_one({"_id": email}, {"$set": {k[4:]: v for k, v in grant.items()}}, upsert=True)
+        db["users"].update_many({"email": email}, {"$set": grant})
+    else:
+        db["pro_grants"].delete_one({"_id": email})
+        db["users"].update_many({"email": email},
+                                {"$unset": {"pro_granted": "", "pro_granted_by": "", "pro_granted_at": ""}})
+
+
+def pending_grant(email: str) -> dict | None:
+    """The user fields of a Pro grant made before this person signed up."""
+    g = _db()["pro_grants"].find_one({"_id": email}) if email else None
+    if not g:
+        return None
+    return {"pro_granted": True, "pro_granted_by": g.get("granted_by"), "pro_granted_at": g.get("granted_at")}
 
 
 def set_plan(email: str, plan: str, admin_email: str) -> None:
-    """Give a member Pro without paying, or take that back. A paid subscription
-    keeps granting Pro either way; admins are always Pro."""
-    email = (email or "").strip().lower()
+    """Give a member Pro without paying, or take that back; before or after they
+    sign up. A paid subscription keeps granting Pro either way; admins are always Pro."""
+    email = normalize_email(email)
     if is_admin(email):
         raise AccessError(400, "admin_always_pro", "Admins are always Pro.")
-    users = _db()["users"]
-    if not users.find_one({"email": email}, {"_id": 1}):
-        raise AccessError(404, "not_signed_up", "They haven't signed up yet.")
-    if plan == "pro":
-        users.update_one({"email": email},
-                         {"$set": {"pro_granted": True, "pro_granted_by": admin_email, "pro_granted_at": _now()}})
-    else:
-        users.update_one({"email": email}, {"$unset": {"pro_granted": "", "pro_granted_by": "", "pro_granted_at": ""}})
+    if not has_access(email) and not _db()["users"].find_one({"email": email}, {"_id": 1}):
+        raise AccessError(404, "not_a_member", "They aren't a member. Invite them first.")
+    _set_grant(email, admin_email if plan == "pro" else None)
 
 
 def list_members() -> list[dict]:
@@ -217,17 +237,19 @@ def list_members() -> list[dict]:
     for inv in db["invites"].find():
         rows.setdefault(inv["_id"], {"email": inv["_id"], "role": "invited", "invited_at": _iso(inv.get("invited_at"))})
 
+    grants = {g["_id"] for g in db["pro_grants"].find({"_id": {"$in": list(rows)}}, {"_id": 1})}
     users = {
         u["email"]: u
         for u in db["users"].find(
             {"email": {"$in": list(rows)}},
-            {"email": 1, "github.login": 1, "github.avatar_url": 1, "last_seen_at": 1, "created_at": 1, "billing": 1,
-             "pro_granted": 1},
+            {"email": 1, "github.login": 1, "github.avatar_url": 1, "github.data_id": 1, "last_seen_at": 1,
+             "created_at": 1, "billing": 1, "pro_granted": 1},
         )
     }
     out = []
     for email, row in rows.items():
         u = users.get(email) or {}
+        granted = bool(u.get("pro_granted")) or email in grants
         gh = u.get("github") or {}
         b = u.get("billing") or {}
         paid = bool(b) and plans.billing_grants_pro(b)
@@ -237,11 +259,15 @@ def list_members() -> list[dict]:
             "github_login": gh.get("login"),
             "avatar_url": gh.get("avatar_url"),
             "last_seen_at": _iso(u.get("last_seen_at")),
-            # None until they sign up. "paid" means a subscription grants Pro (as
-            # opposed to admins, or everyone while billing is switched off).
-            "plan": plans.plan_of(u) if u else None,
+            # The plan they have, or will have once they sign up. "paid" means a
+            # subscription grants Pro (as opposed to admins, a grant, or everyone
+            # while billing is switched off).
+            "plan": plans.plan_of({**u, "email": email, "pro_granted": granted}),
             "paid": paid,
-            "granted": bool(u.get("pro_granted")),
+            "granted": granted,
+            # Everyone else connected to the same GitHub account (they share its data).
+            "shares_github_with": [],
+            "_data_id": (gh.get("data_id") or u.get("_id")) if gh else None,
             "subscription": {
                 "provider": b.get("provider"),
                 "status": b.get("status"),
@@ -249,5 +275,13 @@ def list_members() -> list[dict]:
                 "current_period_end": _iso(b.get("current_period_end")),
             } if b else None,
         })
+    by_data: dict = {}
+    for r in out:
+        if r["_data_id"]:
+            by_data.setdefault(r["_data_id"], []).append(r["email"])
+    for r in out:
+        d = r.pop("_data_id")
+        if d:
+            r["shares_github_with"] = [e for e in by_data[d] if e != r["email"]]
     order = {"admin": 0, "config": 1, "invited": 2}
     return sorted(out, key=lambda r: (order[r["role"]], r["email"]))

@@ -67,6 +67,12 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         );
       })}
+      {!base && appUser?.github.shared_with?.length ? (
+        <p className="mt-3 px-3 text-[11.5px] leading-relaxed text-ink-3">
+          @{appUser.github.login} is shared with {appUser.github.shared_with.join(", ")}. You see the same data and
+          syncs.
+        </p>
+      ) : null}
     </nav>
   );
 }

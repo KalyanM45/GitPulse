@@ -56,7 +56,8 @@ def run_full_sync(progress: Callable[[str], None] = lambda step: None) -> dict:
         return _run_full_sync(progress)
     except requests.HTTPError as e:
         if is_unauthorized(e):
-            mark_token_revoked(current().user_id)
+            t = current()
+            mark_token_revoked(t.token_owner or t.user_id)
         raise
 
 
@@ -101,8 +102,10 @@ def _iso(dt):
     return dt.isoformat()
 
 
-def job_status(user_id) -> dict | None:
-    doc = _jobs().find_one({"_id": user_id})
+def job_status(account) -> dict | None:
+    """The sync job of a GitHub account's data (github_account.account_id): shared
+    by everyone connected to it."""
+    doc = _jobs().find_one({"_id": account})
     if not doc:
         return None
     return {
@@ -120,7 +123,8 @@ def job_status(user_id) -> dict | None:
 
 
 def start_job(tenant: Tenant) -> bool:
-    """Start a background sync. False if one is already running for this user."""
+    """Start a background sync of the tenant's GitHub account. False if one is
+    already running for it (started by anyone sharing the account)."""
     now = datetime.now(timezone.utc)
     try:
         _jobs().find_one_and_update(
@@ -147,38 +151,47 @@ def start_job(tenant: Tenant) -> bool:
 
     if SYNC_WORKER_FUNCTION:
         try:
-            _invoke_worker(tenant.user_id)
+            _invoke_worker(tenant)
         except Exception:
             log.exception("Couldn't hand the sync for %s to the worker", tenant.github_login)
             _finish(tenant.user_id, failed=True, message="Couldn't start the sync. Please try again.")
             return True  # a job was started (and failed); the app reads its status
     else:
-        threading.Thread(target=_run, args=(tenant,), name=f"sync-{tenant.github_login}", daemon=True).start()
+        threading.Thread(target=run_job, args=(tenant.user_id, tenant.token_owner),
+                         name=f"sync-{tenant.github_login}", daemon=True).start()
     return True
 
 
-def _invoke_worker(user_id) -> None:
+def _invoke_worker(tenant: Tenant) -> None:
     """Queue the sync on the worker Lambda and return at once (InvocationType=Event)."""
     import boto3  # in the Lambda runtime; not needed anywhere else
 
+    payload = {"task": "sync_user", "user_id": str(tenant.user_id)}
+    if tenant.token_owner:
+        payload["token_owner"] = str(tenant.token_owner)
     boto3.client("lambda").invoke(
         FunctionName=SYNC_WORKER_FUNCTION,
         InvocationType="Event",
-        Payload=json.dumps({"task": "sync_user", "user_id": str(user_id)}).encode(),
+        Payload=json.dumps(payload).encode(),
     )
 
 
-def run_job(user_id) -> None:
-    """Worker entry point: run the job start_job claimed for this user."""
-    from ..github_account import tenant_for
+def run_job(account, prefer=None) -> None:
+    """Worker entry point: run the job start_job claimed for this GitHub account.
 
-    user = database.get_db()["users"].find_one({"_id": user_id})
-    tenant = tenant_for(user) if user else None
-    if tenant is None:
-        _finish(user_id, failed=True, message="GitHub access was revoked. Reconnect your GitHub account.",
+    Any usable token of anyone sharing the account will do, the one of whoever
+    started it first. If GitHub rejects a token, that person is asked to reconnect
+    and the next token is tried, so one revoked token doesn't stall everyone.
+    """
+    from ..github_account import tenants_for_account
+
+    tenants = sorted(tenants_for_account(account), key=lambda t: t.token_owner != prefer)
+    for i, tenant in enumerate(tenants):
+        if _run(tenant, last_try=i == len(tenants) - 1) != "unauthorized":
+            return
+    if not tenants:
+        _finish(account, failed=True, message="GitHub access was revoked. Reconnect your GitHub account.",
                 code="github_reconnect_required")
-        return
-    _run(tenant)
 
 
 def _finish(user_id, failed: bool, message: str | None = None, code: str | None = None, result=None) -> None:
@@ -195,7 +208,9 @@ def _finish(user_id, failed: bool, message: str | None = None, code: str | None 
     )
 
 
-def _run(tenant: Tenant) -> None:
+def _run(tenant: Tenant, last_try: bool = True) -> str:
+    """Run the sync; "ok", "failed" or "unauthorized". An unauthorized run that
+    isn't the last try leaves the job running for the next token."""
     jobs = _jobs()
 
     def progress(step: str) -> None:
@@ -208,6 +223,7 @@ def _run(tenant: Tenant) -> None:
             _finish(tenant.user_id, failed=False, result=result)
             metrics.emit(SyncSucceeded=1, SyncDurationSeconds=round(time.monotonic() - started, 1))
             log.info("Sync finished for %s", tenant.github_login)
+            return "ok"
         except Exception as e:
             message = "Something went wrong while syncing. Please try again."
             code = None
@@ -215,10 +231,13 @@ def _run(tenant: Tenant) -> None:
                 message = "GitHub access was revoked. Reconnect your GitHub account."
                 code = "github_reconnect_required"
                 metrics.emit(SyncReconnectNeeded=1)
-                log.warning("GitHub rejected %s's token; they need to reconnect.", tenant.github_login)
+                log.warning("GitHub rejected a token for %s; its owner needs to reconnect.", tenant.github_login)
+                if not last_try:
+                    return "unauthorized"
             else:
                 if isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code == 403:
                     message = "GitHub's rate limit was hit. The sync will work again within an hour."
                 metrics.emit(SyncFailed=1)
                 log.exception("Sync failed for %s", tenant.github_login)
             _finish(tenant.user_id, failed=True, message=message, code=code)
+            return "unauthorized" if code else "failed"

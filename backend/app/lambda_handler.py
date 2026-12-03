@@ -5,7 +5,8 @@
 
 The worker takes one of these events:
 
-    {"task": "sync_user", "user_id": "<id>"}   sent by the API (sync_runner.start_job)
+    {"task": "sync_user", "user_id": "<id>"}   sent by the API (sync_runner.start_job);
+                                               user_id is the GitHub account's data id
     {"task": "sync_all"}                       EventBridge, every 6 hours
     {"task": "sync_followers"}                 EventBridge, hourly
 """
@@ -42,7 +43,7 @@ def worker(event: dict, context) -> dict:
         if user_id is None:
             log.error("sync_user event without a valid user_id: %s", event)
             return {"ok": False}
-        sync_runner.run_job(user_id)
+        sync_runner.run_job(user_id, to_object_id(event.get("token_owner")))
         return {"ok": True}
 
     if task == "sync_all":

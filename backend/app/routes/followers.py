@@ -37,7 +37,7 @@ def sync_status():
 def trigger_sync():
     """Sync in this request. Local use and scripts; the app itself starts a
     background job (POST /api/github/sync), which also works on Lambda."""
-    user = database.get_db()["users"].find_one({"_id": current().user_id})
+    user = database.get_db()["users"].find_one({"_id": current().token_owner})
     if user and plans.manual_sync_wait(user) is not None:
         raise HTTPException(429, {"code": "sync_limit",
                                   "message": "On the Free plan you can sync once a day. Upgrade to Pro to sync any time."})

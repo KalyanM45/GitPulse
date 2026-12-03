@@ -19,6 +19,8 @@ from app.main import app
 from app.routes import auth as auth_routes
 from app.services import sync_runner
 
+_real_run = sync_runner._run
+
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
@@ -44,7 +46,7 @@ def setup(monkeypatch):
     monkeypatch.setattr(firebase, "_jwks", FakeJwks())
     database._client = mongomock.MongoClient()
     started = []
-    monkeypatch.setattr(sync_runner, "_run", lambda t: started.append(t))
+    monkeypatch.setattr(sync_runner, "_run", lambda t, last_try=True: started.append(t))
     yield started
     database._client = None
 
@@ -149,13 +151,89 @@ def test_connect_requires_repo_scope(client, monkeypatch):
     assert r.status_code == 400 and r.json()["detail"]["code"] == "github_scope_missing"
 
 
-def test_github_account_cannot_be_shared(client, monkeypatch):
+def _connect(client, uid, email, token="gho_secret_token_123"):
+    return client.post("/api/github/connect", json={"access_token": token}, headers=h(uid, email))
+
+
+def test_two_users_share_one_github_account(client, monkeypatch, setup):
     stub_viewer(monkeypatch)
-    client.post("/api/github/connect", json={"access_token": "gho_secret_token_123"},
-                headers=h("uid-a", "a@x.com"))
-    r = client.post("/api/github/connect", json={"access_token": "gho_other_token_456"},
-                    headers=h("uid-b", "b@x.com"))
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "github_in_use"
+    assert _connect(client, "uid-a", "a@x.com").status_code == 200
+    assert len(setup) == 1  # first connection: synced
+    users = database.get_db()["users"]
+    a = users.find_one({"firebase_uid": "uid-a"})
+    data_id = a["github"]["data_id"]
+    database.get_db()["repo_snapshots"].insert_one({"owner_id": data_id, "name": "shared-repo"})
+
+    # While a's first sync runs, b connects: no second sync, same job.
+    r = _connect(client, "uid-b", "b@x.com", "gho_other_token_456")
+    assert r.status_code == 200 and len(setup) == 1
+    assert r.json()["sync"]["status"] == "running"
+    b = users.find_one({"firebase_uid": "uid-b"})
+    assert b["github"]["data_id"] == data_id
+    assert crypto.decrypt(b["github"]["token_enc"]) == "gho_other_token_456"  # their own token
+
+    for uid, email in (("uid-a", "a@x.com"), ("uid-b", "b@x.com")):
+        repos = client.get("/api/repos", headers=h(uid, email)).json()["data"]
+        assert [x["name"] for x in repos] == ["shared-repo"]
+    assert client.post("/api/github/sync", headers=h("uid-b", "b@x.com")).status_code == 409
+    me_a = client.get("/api/auth/me", headers=h("uid-a", "a@x.com")).json()
+    assert me_a["github"]["shared_with"] == ["b@x.com"]
+
+    # One disconnecting leaves the other's view (and the data) intact.
+    client.delete("/api/github/connect", headers=h("uid-a", "a@x.com"))
+    assert [x["name"] for x in client.get("/api/repos", headers=h("uid-b", "b@x.com")).json()["data"]] == ["shared-repo"]
+    # Reconnecting finds the same data again.
+    _connect(client, "uid-a", "a@x.com")
+    assert users.find_one({"firebase_uid": "uid-a"})["github"]["data_id"] == data_id
+
+
+def test_connecting_to_a_freshly_synced_account_does_not_sync_again(client, monkeypatch, setup):
+    stub_viewer(monkeypatch)
+    _connect(client, "uid-a", "a@x.com")
+    job = database.get_db()["sync_jobs"]
+    job.update_many({}, {"$set": {"status": "succeeded"}})
+    data_id = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github"]["data_id"]
+    database.get_db()["meta"].insert_one({"_id": f"sync:{data_id}", "last_sync_at": __import__("datetime").datetime.now()})
+    _connect(client, "uid-b", "b@x.com", "gho_other_token_456")
+    assert len(setup) == 1
+    assert client.get("/api/auth/me", headers=h("uid-b", "b@x.com")).json()["last_synced_at"]
+
+
+def test_legacy_connection_keeps_its_data_when_shared(client, monkeypatch, setup):
+    """Connected before data ids existed: data is under the first user's id."""
+    a = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    database.get_db()["repo_snapshots"].insert_one({"owner_id": a, "name": "old-repo"})
+    stub_viewer(monkeypatch)
+    _connect(client, "uid-b", "b@x.com")
+    assert [x["name"] for x in client.get("/api/repos", headers=h("uid-b", "b@x.com")).json()["data"]] == ["old-repo"]
+    assert [x["name"] for x in client.get("/api/repos", headers=h("uid-a", "a@x.com")).json()["data"]] == ["old-repo"]
+
+
+def test_switching_github_accounts_does_not_mix_data(client, monkeypatch, setup):
+    stub_viewer(monkeypatch, gh_id=1, login="alice")
+    _connect(client, "uid-a", "a@x.com")
+    first = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github"]["data_id"]
+    stub_viewer(monkeypatch, gh_id=2, login="alice-work")
+    _connect(client, "uid-a", "a@x.com")
+    second = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github"]["data_id"]
+    assert first != second
+
+
+def test_registry_backfill_is_idempotent():
+    a = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    github_account.register_existing_accounts()
+    github_account.register_existing_accounts()
+    db = database.get_db()
+    assert db["github_accounts"].find_one({"_id": 42})["data_id"] == a
+    assert db["users"].find_one({"_id": a})["github"]["data_id"] == a
+
+
+def test_old_unique_github_index_is_dropped():
+    from app.indexes import ensure_user_indexes
+    users = database.get_db()["users"]
+    users.create_index("github.id", unique=True, partialFilterExpression={"github.id": {"$exists": True}})
+    ensure_user_indexes()
+    assert not users.index_information()["github.id_1"].get("unique")
 
 
 def test_only_one_sync_job_at_a_time(client, monkeypatch, setup):
@@ -241,3 +319,58 @@ def test_sync_button_reports_reconnect_and_data_routes_follow(client, monkeypatc
     r = client.get("/api/repos", headers=h("uid-a", "a@x.com"))
     assert r.status_code == 409 and r.json()["detail"]["code"] == "github_reconnect_required"
     assert client.get("/api/auth/me", headers=h("uid-a", "a@x.com")).json()["github"]["needs_reconnect"] is True
+
+
+def test_revoked_token_falls_back_to_another_shared_token(monkeypatch):
+    a = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    b = make_connected_user("uid-b", "b@x.com", 42, "alice")
+    github_account.register_existing_accounts()
+    tried = []
+
+    def fake(progress):
+        tok = tenant.current().github_token
+        tried.append(tok)
+        if tok == "tok-alice" and len(tried) == 1:
+            raise _unauthorized()
+        return {"ok": True}
+
+    monkeypatch.setattr(sync_runner, "_run", _real_run)
+    monkeypatch.setattr(sync_runner, "_run_full_sync", fake)
+    database.get_db()["sync_jobs"].insert_one({"_id": a, "status": "running"})
+    sync_runner.run_job(a, prefer=a)
+    assert len(tried) == 2
+    users = database.get_db()["users"]
+    assert users.find_one({"_id": a})["github"].get("token_revoked_at")
+    assert not users.find_one({"_id": b})["github"].get("token_revoked_at")
+    assert sync_runner.job_status(a)["status"] == "done"
+
+
+def test_cron_syncs_a_shared_account_once(monkeypatch, setup):
+    from app import cron
+    monkeypatch.setattr(cron, "ensure_indexes", lambda: None)
+    make_connected_user("uid-a", "a@x.com", 42, "alice")
+    make_connected_user("uid-b", "b@x.com", 42, "alice")
+    github_account.register_existing_accounts()
+    assert cron.dispatch()["started"] == 1
+    assert len(setup) == 1
+
+
+def test_reconnecting_after_a_failed_sync_retries_it(client, monkeypatch, setup):
+    stub_viewer(monkeypatch)
+    _connect(client, "uid-a", "a@x.com")
+    data_id = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github"]["data_id"]
+    import datetime as dt
+    database.get_db()["meta"].insert_one({"_id": f"sync:{data_id}", "last_sync_at": dt.datetime.now()})
+    database.get_db()["sync_jobs"].update_one({"_id": data_id}, {"$set": {
+        "status": "failed", "error_code": "github_reconnect_required"}})
+    _connect(client, "uid-a", "a@x.com")
+    assert len(setup) == 2
+
+
+def test_removed_members_are_not_synced(monkeypatch, setup):
+    from app import access, cron
+    monkeypatch.setattr(cron, "ensure_indexes", lambda: None)
+    monkeypatch.setattr(access, "ACCESS_MODE", "invite")
+    make_connected_user("uid-a", "gone@x.com", 1, "alice")
+    assert cron.dispatch()["started"] == 0
+    assert setup == []

@@ -121,6 +121,8 @@ export interface GitHubConnection {
   avatar_url?: string;
   missing_scopes?: string[];
   needs_reconnect?: boolean;
+  /** Other GitPulse users connected to the same GitHub account: they see the same data. */
+  shared_with?: string[];
 }
 
 export interface SyncJob {
@@ -238,12 +240,14 @@ export interface Member {
   github_login: string | null;
   avatar_url: string | null;
   last_seen_at: string | null;
-  /** null until they sign up */
+  /** The plan they have, or will have when they sign up */
   plan: "free" | "pro" | null;
   /** Pro because of a subscription (not because they're an admin, or billing is off) */
   paid: boolean;
   /** Pro given by an admin on the Access page */
   granted: boolean;
+  /** Other members connected to the same GitHub account (they share its data) */
+  shares_github_with: string[];
   subscription: {
     provider: "stripe" | "razorpay";
     status: string;

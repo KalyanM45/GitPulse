@@ -31,7 +31,7 @@ def _run_follower_sync():
                 log.info("Scheduled follower sync for @%s: %s", tenant.github_login, result)
             except Exception as e:
                 if is_unauthorized(e):
-                    mark_token_revoked(tenant.user_id)
+                    mark_token_revoked(tenant.token_owner)
                     log.warning("GitHub rejected @%s's token; they need to reconnect.", tenant.github_login)
                 else:
                     log.exception("Scheduled follower sync failed for @%s.", tenant.github_login)

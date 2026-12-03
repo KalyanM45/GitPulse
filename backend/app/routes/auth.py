@@ -16,6 +16,7 @@ from ..billing.service import public_billing
 from ..config import GITHUB_SCOPES
 from ..github_account import (
     ConnectError,
+    account_id,
     adopt_legacy_data,
     connect,
     disconnect,
@@ -29,7 +30,7 @@ router = APIRouter(tags=["auth"])
 
 
 def _last_synced_at(user: dict) -> str | None:
-    doc = database.get_db()["meta"].find_one({"_id": f"sync:{user['_id']}"}, {"last_sync_at": 1})
+    doc = database.get_db()["meta"].find_one({"_id": f"sync:{account_id(user)}"}, {"last_sync_at": 1})
     at = (doc or {}).get("last_sync_at")
     return at.isoformat() if at else None
 
@@ -38,7 +39,7 @@ def _me(user: dict) -> dict:
     return {
         **users.public_user(user),
         "github": public_github(user),
-        "sync": sync_runner.job_status(user["_id"]),
+        "sync": sync_runner.job_status(account_id(user)),
         # Set once any sync has completed: the dashboard has something to show.
         "last_synced_at": _last_synced_at(user),
         "is_admin": access.is_admin(user.get("email", "")),
@@ -83,7 +84,12 @@ def connect_github(body: ConnectBody, user: dict = Depends(require_user)):
     # The legacy account's existing history is usable straight away, before the
     # (possibly long) first sync finishes.
     adopt_legacy_data(tenant)
-    sync_runner.start_job(tenant)
+    # Someone else connected to this GitHub account may have synced it recently:
+    # then its data is shown as is, and the regular schedule keeps it fresh. A
+    # failed last sync (say, a revoked token, now replaced) is retried at once.
+    job = sync_runner.job_status(tenant.user_id)
+    if plans.is_due(user) or (job and job["status"] == "failed"):
+        sync_runner.start_job(tenant)
     return _me(user)
 
 
@@ -106,12 +112,12 @@ def start_sync(user: dict = Depends(require_user)):
         })
     if not sync_runner.start_job(tenant):
         raise HTTPException(409, {"code": "sync_running", "message": "A sync is already running."})
-    return sync_runner.job_status(user["_id"])
+    return sync_runner.job_status(account_id(user))
 
 
 @router.get("/api/github/sync")
 def sync_progress(user: dict = Depends(require_user)):
-    return sync_runner.job_status(user["_id"]) or {"status": "idle"}
+    return sync_runner.job_status(account_id(user)) or {"status": "idle"}
 
 
 @router.post("/api/github/disconnect")

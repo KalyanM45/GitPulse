@@ -12,6 +12,7 @@ everyone is: the app then behaves exactly as it did before plans existed.
 from datetime import datetime, timedelta, timezone
 
 from .. import access, config, database
+from ..github_account import account_id
 
 # Statuses (normalized, see service.py) under which a subscription grants Pro.
 # past_due keeps Pro while the gateway retries a failed renewal.
@@ -63,7 +64,7 @@ def last_synced_at(user_id) -> datetime | None:
 
 def is_due(user: dict, now: datetime | None = None) -> bool:
     """Is a scheduled full sync due for this user?"""
-    last = last_synced_at(user["_id"])
+    last = last_synced_at(account_id(user))
     if last is None:
         return True
     return (now or datetime.now(timezone.utc)) - last >= sync_interval(user) - _SLACK
@@ -73,7 +74,7 @@ def manual_sync_wait(user: dict, now: datetime | None = None) -> timedelta | Non
     """How long a Free user must wait before "Sync now" works again; None = now."""
     if is_pro(user):
         return None
-    last = last_synced_at(user["_id"])
+    last = last_synced_at(account_id(user))
     if last is None:
         return None
     wait = sync_interval(user) - ((now or datetime.now(timezone.utc)) - last)

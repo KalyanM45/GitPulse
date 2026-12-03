@@ -245,7 +245,7 @@ function MemberRow({
   onSetPlan: (plan: "free" | "pro") => void;
 }) {
   // Admins are always Pro; a paying member stays Pro whatever is set here.
-  const canChangePlan = m.role !== "admin" && m.signed_up && !m.paid;
+  const canChangePlan = m.role !== "admin" && !m.paid;
   return (
     <li className="flex flex-wrap items-center justify-between gap-4 py-3">
       <div className="flex min-w-0 items-center gap-3">
@@ -269,6 +269,7 @@ function MemberRow({
                 ? `@${m.github_login} · last seen ${relativeTime(m.last_seen_at)}`
                 : `Signed up, GitHub not connected · last seen ${relativeTime(m.last_seen_at)}`}
             {subscriptionText(m)}
+            {m.shares_github_with?.length ? ` · shares GitHub with ${m.shares_github_with.join(", ")}` : ""}
           </div>
         </div>
       </div>

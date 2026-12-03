@@ -1,9 +1,19 @@
-"""A user's connection to their GitHub account."""
+"""A user's connection to their GitHub account.
+
+Several GitPulse users may connect the same GitHub account, each by signing in to
+GitHub themselves (the popup proves they control it; nobody can attach to an
+account through someone else's sign-in). They then share one copy of its data,
+stored under the account's data id, and one sync keeps it fresh for all of them.
+The `github_accounts` registry maps each GitHub account to its data id, so the
+data stays put while people connect and disconnect.
+"""
 
 import logging
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Iterator
 
+from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
 from . import database
@@ -30,14 +40,54 @@ def _users():
     return database.get_db()["users"]
 
 
+def _accounts():
+    return database.get_db()["github_accounts"]
+
+
+def account_id(user: dict) -> ObjectId:
+    """The id this user's GitHub data is stored under (owner_id), shared with
+    everyone connected to the same GitHub account. A user who never connected
+    GitHub has none of their own, so their user id stands in (nothing is stored
+    under it)."""
+    return (user.get("github") or {}).get("data_id") or user["_id"]
+
+
+def _data_id_for(github_id: int, login: str, user: dict) -> ObjectId:
+    """The data id of a GitHub account, registering the account on first use."""
+    doc = _accounts().find_one({"_id": github_id})
+    if doc:
+        return doc["data_id"]
+    # Not registered yet: data from before the registry lives under the id of the
+    # first user who connected this account. A brand-new account gets a fresh id
+    # (not this user's: they may have had another GitHub account's data under it).
+    first = _users().find_one({"github.id": github_id}, sort=[("created_at", 1), ("_id", 1)])
+    data_id = account_id(first) if first else ObjectId()
+    try:
+        _accounts().insert_one({"_id": github_id, "data_id": data_id, "login": login,
+                                "created_at": datetime.now(timezone.utc)})
+    except DuplicateKeyError:  # registered in parallel
+        return _accounts().find_one({"_id": github_id})["data_id"]
+    return data_id
+
+
+def register_existing_accounts() -> None:
+    """Fill the registry from connections made before it existed, and record each
+    connection's data id on the user. Idempotent."""
+    query = {"github.id": {"$exists": True}, "github.data_id": {"$exists": False}}
+    for user in _users().find(query, sort=[("created_at", 1), ("_id", 1)]):
+        gh = user["github"]
+        try:
+            _accounts().insert_one({"_id": gh["id"], "data_id": user["_id"], "login": gh.get("login"),
+                                    "created_at": datetime.now(timezone.utc)})
+        except DuplicateKeyError:
+            pass
+        data_id = _accounts().find_one({"_id": gh["id"]})["data_id"]
+        _users().update_one({"_id": user["_id"], "github.id": gh["id"]}, {"$set": {"github.data_id": data_id}})
+
+
 def connect(user: dict, viewer: dict, scopes: set[str], token: str) -> dict:
-    """Store an (already verified) GitHub token for this user."""
-    other = _users().find_one({"github.id": viewer["id"], "_id": {"$ne": user["_id"]}}, {"_id": 1})
-    if other:
-        raise ConnectError(
-            409, "github_in_use",
-            f"@{viewer['login']} is already connected to another GitPulse account.",
-        )
+    """Store an (already verified) GitHub token for this user, linked to the
+    GitHub account's shared data."""
     github = {
         "id": viewer["id"],
         "login": viewer["login"],
@@ -46,19 +96,26 @@ def connect(user: dict, viewer: dict, scopes: set[str], token: str) -> dict:
         "token_enc": encrypt(token),
         "scopes": sorted(scopes),
         "connected_at": datetime.now(timezone.utc),
+        "data_id": _data_id_for(viewer["id"], viewer["login"], user),
     }
     try:
         _users().update_one({"_id": user["_id"]}, {"$set": {"github": github}})
     except DuplicateKeyError:
-        raise ConnectError(
-            409, "github_in_use",
-            f"@{viewer['login']} is already connected to another GitPulse account.",
-        )
+        # The database still has the old one-user-per-GitHub-account index.
+        from .indexes import ensure_user_indexes
+
+        ensure_user_indexes()
+        _users().update_one({"_id": user["_id"]}, {"$set": {"github": github}})
     return {**user, "github": github}
 
 
 def disconnect(user: dict) -> None:
-    # The synced history stays, so reconnecting the same account picks up where it left off.
+    # The synced history stays (others may share it), and reconnecting the same
+    # GitHub account picks up where it left off: the registry remembers where its
+    # data is (make sure of that for a connection made before the registry).
+    gh = user.get("github") or {}
+    if gh.get("id") and not gh.get("data_id"):
+        _data_id_for(gh["id"], gh.get("login"), user)
     _users().update_one({"_id": user["_id"]}, {"$unset": {"github": ""}})
 
 
@@ -67,11 +124,13 @@ def tenant_for(user: dict) -> Tenant | None:
     token = decrypt(gh["token_enc"]) if gh.get("token_enc") else None
     if not token:
         return None
-    return Tenant(user_id=user["_id"], github_id=gh["id"], github_login=gh["login"], github_token=token)
+    return Tenant(user_id=account_id(user), github_id=gh["id"], github_login=gh["login"],
+                  github_token=token, token_owner=user["_id"])
 
 
 def mark_token_revoked(user_id) -> None:
     """GitHub rejected this user's token (401): revoked, expired or replaced.
+    Pass the token's owner (Tenant.token_owner), not the data id.
 
     Flagged so the app asks them to reconnect and scheduled syncs stop retrying a
     token that can't work. Connecting again rewrites `github`, clearing the flag.
@@ -82,19 +141,44 @@ def mark_token_revoked(user_id) -> None:
     )
 
 
+_USABLE = {"github.token_enc": {"$exists": True}, "github.token_revoked_at": {"$exists": False}}
+
+
 def iter_connected_users() -> Iterator[tuple[dict, Tenant]]:
     """Every user with a usable GitHub connection, with their tenant."""
-    query = {"github.token_enc": {"$exists": True}, "github.token_revoked_at": {"$exists": False}}
-    for user in _users().find(query):
+    for user in _users().find(_USABLE):
         t = tenant_for(user)
         if t:
             yield user, t
 
 
+def iter_accounts() -> Iterator[tuple[list[dict], list[Tenant]]]:
+    """Every GitHub account a current member has a usable connection to: its
+    users, and a tenant per usable token (any of them can sync the shared data).
+    People who were removed keep their connection but aren't synced for."""
+    from .access import has_access
+
+    groups: dict[ObjectId, tuple[list[dict], list[Tenant]]] = defaultdict(lambda: ([], []))
+    for user, t in iter_connected_users():
+        if not has_access(user.get("email", "")):
+            continue
+        users, tenants = groups[t.user_id]
+        users.append(user)
+        tenants.append(t)
+    yield from groups.values()
+
+
+def tenants_for_account(data_id: ObjectId) -> list[Tenant]:
+    """A tenant per usable token for one GitHub account's data."""
+    query = {**_USABLE, "$or": [{"github.data_id": data_id},
+                                {"_id": data_id, "github.data_id": {"$exists": False}}]}
+    return [t for t in map(tenant_for, _users().find(query)) if t]
+
+
 def iter_tenants() -> Iterator[Tenant]:
-    """Every user with a usable GitHub connection — for scheduled syncs."""
-    for _, t in iter_connected_users():
-        yield t
+    """One tenant per GitHub account, for scheduled syncs: shared data is synced once."""
+    for _, tenants in iter_accounts():
+        yield tenants[0]
 
 
 def public_github(user: dict) -> dict:
@@ -108,6 +192,12 @@ def public_github(user: dict) -> dict:
         "name": gh.get("name"),
         "avatar_url": gh.get("avatar_url"),
         "missing_scopes": missing,
+        # Other GitPulse users connected to this GitHub account: they see the same data.
+        "shared_with": [
+            u.get("name") or u.get("email")
+            for u in _users().find({"github.data_id": account_id(user), "_id": {"$ne": user["_id"]}},
+                                   {"name": 1, "email": 1})
+        ] if gh.get("data_id") or gh.get("id") else [],
         # Token unreadable (encryption key changed) or rejected by GitHub: must reconnect.
         "needs_reconnect": bool(gh.get("token_revoked_at")) or decrypt(gh.get("token_enc", "")) is None,
     }

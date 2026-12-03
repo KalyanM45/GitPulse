@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from .. import database
+from .. import access, database
 
 # Writing last_seen_at on every request would turn every read into a write.
 _SEEN_RESOLUTION = timedelta(hours=1)
@@ -42,6 +42,8 @@ def get_or_create(claims: dict) -> dict:
                     "name": name,
                     "created_at": now,
                     "last_seen_at": now,
+                    # Pro an admin gave them before they signed up.
+                    **(access.pending_grant(email) or {}),
                 }
             )
         except DuplicateKeyError:

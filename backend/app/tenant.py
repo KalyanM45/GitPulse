@@ -1,6 +1,8 @@
-"""Per-user data isolation.
+"""Per-account data isolation.
 
-Every piece of GitHub data belongs to one GitPulse user (`owner_id`). Rather than
+Every piece of GitHub data belongs to one GitHub account, stored under that
+account's data id (`owner_id`; see github_account.account_id). Several GitPulse
+users who each connected the same GitHub account share it. Rather than
 trusting every query in every service to remember that filter — one forgotten
 `{"owner_id": ...}` would show one user another user's followers — the services get
 their collections through `tenant_db()`, which adds it to every read and write.
@@ -23,6 +25,8 @@ from .database import get_db
 
 @dataclass(frozen=True)
 class Tenant:
+    # The GitHub account's data id: every document's owner_id. Shared by all users
+    # connected to that GitHub account (the first one's user id, for older data).
     user_id: ObjectId
     github_id: int
     github_login: str
@@ -30,6 +34,8 @@ class Tenant:
     # Set only for the public demo: the repositories it may show. None = no
     # restriction. When set, private repos are invisible to every query below.
     public_repos: frozenset[str] | None = None
+    # The user whose GitHub token this is (flagged if GitHub rejects it).
+    token_owner: ObjectId | None = None
 
 
 # Extra filters applied while `public_repos` is set, per collection.
