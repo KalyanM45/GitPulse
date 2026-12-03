@@ -111,7 +111,7 @@ Parameters:
     Default: 48
   ProSyncIntervalHours:
     Type: Number
-    Default: 6
+    Default: 3
 
   # ── CloudWatch ──
   LogRetentionDays:
@@ -233,8 +233,10 @@ Resources:
           Type: Schedule
           Properties:
             Description: Start each user's full sync when their plan says it's due
-            # 05:30, 11:30, 17:30, 23:30 UTC (11:00, 17:00, 23:00, 05:00 IST)
-            Schedule: cron(30 5,11,17,23 * * ? *)
+            # Every 3 hours: 02:30, 05:30, ... 23:30 UTC (08:00, 11:00, 14:00, 17:00,
+            # 20:00, 23:00, 02:00, 05:00 IST). Each run syncs the accounts that are due
+            # (Pro every 3h, Free every 48h) and stops syncs that stopped progressing.
+            Schedule: cron(30 2/3 * * ? *)
             Input: '{"task": "sync_all"}'
         FollowerSync:
           Type: Schedule

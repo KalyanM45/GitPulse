@@ -41,7 +41,7 @@ def users():
 
 def synced(user_id, ago: timedelta):
     database.get_db()["meta"].update_one({"_id": f"sync:{user_id}"},
-                                        {"$set": {"last_sync_at": NOW - ago}}, upsert=True)
+                                        {"$set": {"last_sync_at": NOW - ago, "last_full_sync_at": NOW - ago}}, upsert=True)
 
 
 # ── Plans ─────────────────────────────────────────────────────────────────────
@@ -336,3 +336,15 @@ def test_shared_account_free_user_still_limited(client, monkeypatch, setup):
     database_jobs.update_many({}, {"$set": {"status": "done"}})
     assert client.post("/api/github/sync", headers=h("u2", "b@x.com")).status_code == 429
     assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+
+
+def test_follower_only_sync_does_not_delay_the_full_sync():
+    pro_id = make_connected_user("u2", "b@x.com", 2, "bob")
+    users().update_one({"_id": pro_id}, {"$set": {"billing": {"status": "active"}}})
+    # Full sync 2.5h ago (due on a 3h plan, with the 1h slack), follower sync just now.
+    database.get_db()["meta"].update_one(
+        {"_id": f"sync:{pro_id}"},
+        {"$set": {"last_full_sync_at": NOW - timedelta(hours=2, minutes=30), "last_sync_at": NOW}}, upsert=True)
+    assert plans.is_due(users().find_one({"_id": pro_id}))
+    synced(pro_id, timedelta(hours=1))
+    assert not plans.is_due(users().find_one({"_id": pro_id}))

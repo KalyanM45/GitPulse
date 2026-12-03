@@ -31,7 +31,7 @@ def status() -> dict:
     return {"last_sync_at": at.isoformat() if isinstance(at, datetime) else None}
 
 
-def mark_synced() -> str:
+def mark_synced(full: bool = False) -> str:
     """Record that a sync just finished. Returns the timestamp as `status()` reports it.
 
     Read back rather than returned from the value written, because the two do not
@@ -43,10 +43,12 @@ def mark_synced() -> str:
     timestamp returned here so that its next poll of /api/sync-status sees no
     change. A near-miss would look like a second sync and trigger a pointless
     refetch of everything.
+
+    `full` marks a complete sync (every step). The scheduler decides when the next
+    full sync is due from that alone: the hourly follower-only sync also moves
+    last_sync_at, and counting it would keep a Pro account from ever being due.
     """
-    _col().update_one(
-        {"_id": _doc_id()},
-        {"$set": {"last_sync_at": datetime.now(timezone.utc)}},
-        upsert=True,
-    )
+    now = datetime.now(timezone.utc)
+    fields = {"last_sync_at": now, **({"last_full_sync_at": now} if full else {})}
+    _col().update_one({"_id": _doc_id()}, {"$set": fields}, upsert=True)
     return status()["last_sync_at"]

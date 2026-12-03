@@ -1,13 +1,23 @@
 import re
 import time
+from contextvars import ContextVar
+from typing import Callable
 
 import requests
 
 from ..tenant import current
 
+# Called before every GitHub request while a sync job runs (sync_runner), so the
+# job can show it is still making progress. None outside a job.
+on_request: ContextVar[Callable[[], None] | None] = ContextVar("gitpulse_on_github_request", default=None)
+
 
 def _headers(token: str | None = None) -> dict:
-    """Headers for the current user's GitHub token (or an explicit one)."""
+    """Headers for the current user's GitHub token (or an explicit one). Every
+    GitHub request builds these, so this is also where progress is reported."""
+    hook = on_request.get()
+    if hook:
+        hook()
     return {
         "Accept": "application/vnd.github+json",
         "Authorization": f"Bearer {token or current().github_token}",

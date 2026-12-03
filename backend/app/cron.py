@@ -4,8 +4,9 @@ Scheduled syncs, without the web server.
 On AWS Lambda the sync worker (lambda_handler.worker) runs these on EventBridge
 schedules (template.yaml):
 
-    dispatch()               every 6h: start a background sync for each GitHub
-                             account that is due one (Pro every 6h, Free every 48h)
+    dispatch()               every 3h: start a background sync for each GitHub
+                             account that is due one (Pro every 3h, Free every 48h),
+                             after stopping jobs that made no progress for 10 min
     sync_followers_for_pro() hourly: followers only, for accounts with a Pro user
 
 Several users may share one GitHub account's data; it's synced once for all of
@@ -29,7 +30,7 @@ from .github_account import iter_accounts, iter_tenants, mark_token_revoked
 from .indexes import ensure_indexes
 from .services import sync_runner
 from .services.follower_service import sync_followers
-from .services.sync_runner import is_unauthorized, run_full_sync
+from .services.sync_runner import is_unauthorized, reap_stalled_jobs, run_full_sync
 from .services.sync_state import mark_synced
 from .tenant import use
 
@@ -86,6 +87,7 @@ def dispatch() -> dict:
     whose sync is already running (they pressed Sync) is skipped.
     """
     ensure_indexes()
+    reap_stalled_jobs()  # stuck jobs show as failed, and their accounts can start again
     started = skipped = running = 0
     for users, tenants in iter_accounts():
         if not any(plans.is_due(u) for u in users):

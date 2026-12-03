@@ -29,8 +29,13 @@ def get_profile(refresh: bool = Query(False)):
 
 @router.get("/sync-status")
 def sync_status():
-    """Last time a sync completed. Polled by open tabs — keep it trivial."""
-    return sync_state.status()
+    """Last time a sync completed, and the account's sync job (running, or how the
+    last one ended), so every open tab can show a sync in progress, including a
+    scheduled one. Polled by open tabs: keep it small."""
+    t = current()
+    # The public demo shows no job: its errors are nobody else's business.
+    job = sync_runner.job_status(t.user_id) if t.public_repos is None else None
+    return {**sync_state.status(), "job": job}
 
 
 @router.post("/sync")

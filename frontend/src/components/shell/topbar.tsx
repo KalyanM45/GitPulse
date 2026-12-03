@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Check, LogIn, LogOut, Menu, RefreshCw, TriangleAlert } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useBasePath } from "@/lib/paths";
 import { Button } from "@/components/ui/button";
@@ -15,8 +15,10 @@ import { relativeTime } from "@/lib/format";
 import { useProfile, useSync, useSyncWatcher } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
-/** Toast — success and failure both land here. Never fake a success. */
-function Toast({ tone, children }: { tone: "ok" | "err"; children: React.ReactNode }) {
+type ToastTone = "ok" | "err" | "info";
+
+/** Toast — success, failure and "a sync started" all land here. Never fake a success. */
+function Toast({ tone, children }: { tone: ToastTone; children: React.ReactNode }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 16, scale: 0.96 }}
@@ -29,11 +31,15 @@ function Toast({ tone, children }: { tone: "ok" | "err"; children: React.ReactNo
         "rounded-xl border px-4 py-2.5 text-[13px] shadow-2xl backdrop-blur-2xl",
         tone === "ok"
           ? "border-positive/25 bg-positive/10 text-positive"
-          : "border-negative/25 bg-negative/10 text-negative",
+          : tone === "info"
+            ? "border-indigo-2/30 bg-indigo-2/15 text-indigo-lift"
+            : "border-negative/25 bg-negative/10 text-negative",
       )}
     >
       {tone === "ok" ? (
         <Check className="size-4 shrink-0" />
+      ) : tone === "info" ? (
+        <RefreshCw className="size-4 shrink-0 animate-spin [animation-duration:1.6s]" />
       ) : (
         <TriangleAlert className="size-4 shrink-0" />
       )}
@@ -50,16 +56,45 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const isDemo = useBasePath() === "/demo";
   // Mounted here because the Topbar is on every page of the app, so the watcher
   // runs wherever the user happens to be sitting.
-  useSyncWatcher();
-  const [toast, setToast] = useState<{ tone: "ok" | "err"; msg: string } | null>(null);
+  const syncStatus = useSyncWatcher();
+  const [toast, setToast] = useState<{ tone: ToastTone; msg: string } | null>(null);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4200);
+    const t = setTimeout(() => setToast(null), toast.tone === "err" ? 7000 : 4200);
     return () => clearTimeout(t);
   }, [toast]);
 
+  // A sync running for this account, whoever started it: this tab's Sync button,
+  // another tab or person sharing the account, or the schedule.
+  const job = isDemo ? null : syncStatus?.job;
+  const running = sync.isPending || job?.status === "running";
+  const stepLabel = job?.status === "running" ? job.steps?.find((s) => s.id === job.step)?.label : undefined;
+
+  // Announce syncs this tab didn't start (the Sync button reports its own).
+  const prevStatus = useRef<string | undefined>(undefined);
+  const ownSyncUntil = useRef(0);
+  useEffect(() => {
+    if (sync.isPending) ownSyncUntil.current = Date.now() + 15_000;
+  }, [sync.isPending]);
+  const jobStatus = syncStatus === undefined ? undefined : (job?.status ?? "none");
+  useEffect(() => {
+    if (jobStatus === undefined) return; // not loaded yet
+    const prev = prevStatus.current;
+    prevStatus.current = jobStatus;
+    if (prev === undefined || prev === jobStatus) return; // first reading is the baseline
+    if (sync.isPending || Date.now() < ownSyncUntil.current) return;
+    if (jobStatus === "running") {
+      setToast({ tone: "info", msg: "Sync started: pulling the latest data from GitHub…" });
+    } else if (prev === "running" && jobStatus === "done") {
+      setToast({ tone: "ok", msg: "Sync finished: your data is up to date." });
+    } else if (prev === "running" && jobStatus === "failed") {
+      setToast({ tone: "err", msg: job?.error || "The sync didn't finish." });
+    }
+  }, [jobStatus, job?.error, sync.isPending]);
+
   const runSync = () => {
+    setToast({ tone: "info", msg: "Sync started: pulling the latest data from GitHub…" });
     sync.mutate(undefined, {
       onSuccess: (r) => {
         const bits = [`${r.total_followers.toLocaleString()} followers`];
@@ -100,13 +135,18 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                 variant="secondary"
                 size="sm"
                 onClick={runSync}
-                loading={sync.isPending}
+                loading={running}
                 className="gap-2"
               >
-                {!sync.isPending && <RefreshCw className="size-3.5" />}
-                {sync.isPending ? "Syncing…" : "Sync"}
+                {!running && <RefreshCw className="size-3.5" />}
+                {running ? "Syncing…" : "Sync"}
               </Button>
             </Tooltip>
+            {running && stepLabel && (
+              <span className="hidden text-[12px] text-ink-3 md:inline" aria-live="polite">
+                {stepLabel}
+              </span>
+            )}
 
               </>
             )}
@@ -160,6 +200,10 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             )}
           </div>
         </div>
+        {/* Thin racing line under the bar while a sync runs, from any source. */}
+        {!isDemo && running && (
+          <div className="sync-line" role="progressbar" aria-label={`Syncing${stepLabel ? `: ${stepLabel}` : ""}`} />
+        )}
       </header>
 
       <AnimatePresence>

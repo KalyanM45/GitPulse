@@ -117,4 +117,4 @@ STRIPE_PRICE_LABEL = os.getenv("STRIPE_PRICE_LABEL") or "$9 / 6 months"
 # How often each plan's data is fully re-synced by the scheduled worker, and the
 # least time between manual "Sync now" presses on Free.
 FREE_SYNC_INTERVAL_HOURS = int(os.getenv("FREE_SYNC_INTERVAL_HOURS", "48"))
-PRO_SYNC_INTERVAL_HOURS = int(os.getenv("PRO_SYNC_INTERVAL_HOURS", "6"))
+PRO_SYNC_INTERVAL_HOURS = int(os.getenv("PRO_SYNC_INTERVAL_HOURS", "3"))

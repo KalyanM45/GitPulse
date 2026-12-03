@@ -213,6 +213,46 @@ body {
   }
 }
 
+/* Sync progress line: a bright segment racing along a faint track. */
+@keyframes sync-race {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@keyframes sync-glow {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+
+.sync-line {
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  background: rgba(99, 102, 241, 0.18);
+  animation: sync-glow 1.6s ease-in-out infinite;
+}
+.sync-line::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, #818cf8 35%, #38bdf8 65%, transparent);
+  box-shadow: 0 0 10px 1px rgba(56, 189, 248, 0.6);
+  animation: sync-race 1.15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
 @keyframes pulse-ring {
   0% {
     transform: scale(0.9);
@@ -272,6 +312,13 @@ body {
   .shimmer::after {
     animation: none;
   }
+  /* Still show that a sync runs: a steady full-width line instead of motion. */
+  .sync-line {
+    background: rgba(99, 102, 241, 0.6);
+  }
+  .sync-line::after {
+    display: none;
+  }
 }
 
 html[data-motion="off"] *,
@@ -284,4 +331,10 @@ html[data-motion="off"] *::after {
 }
 html[data-motion="off"] .shimmer::after {
   animation: none;
+}
+html[data-motion="off"] .sync-line {
+  background: rgba(99, 102, 241, 0.6);
+}
+html[data-motion="off"] .sync-line::after {
+  display: none;
 }

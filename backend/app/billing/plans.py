@@ -2,7 +2,10 @@
 
             scheduled full sync      hourly follower sync   "Sync now"
     Free    every 48h (default)      no                     once per 48h
-    Pro     every 6h  (default)      yes                    any time
+    Pro     every 3h  (default)      yes                    any time
+
+The scheduler runs every 3 hours and starts a full sync for each account that is
+due one, judged by its last *full* sync (follower-only syncs don't count).
 
 Admins are always Pro, and so is anyone an admin has given Pro to (pro_granted,
 set on the Access page). With billing switched off (BILLING_ENABLED=false)
@@ -85,8 +88,9 @@ def sync_interval(user: dict) -> timedelta:
 
 
 def last_synced_at(user_id) -> datetime | None:
-    doc = database.get_db()["meta"].find_one({"_id": f"sync:{user_id}"}, {"last_sync_at": 1})
-    return _aware((doc or {}).get("last_sync_at"))
+    """When this account's data last had a complete (full) sync."""
+    doc = database.get_db()["meta"].find_one({"_id": f"sync:{user_id}"}, {"last_full_sync_at": 1})
+    return _aware((doc or {}).get("last_full_sync_at"))
 
 
 def is_due(user: dict, now: datetime | None = None) -> bool:

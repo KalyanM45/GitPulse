@@ -159,7 +159,9 @@ export function useSyncWatcher() {
   const { data } = useQuery({
     queryKey: keys.syncStatus,
     queryFn: ({ signal }) => api.syncStatus(signal),
-    refetchInterval: 2 * 60_000,
+    // Often while a sync runs (the progress bar follows it), every minute otherwise:
+    // soon enough to notice a scheduled sync starting.
+    refetchInterval: (q) => (q.state.data?.job?.status === "running" ? 4000 : 60_000),
     refetchIntervalInBackground: false,
     staleTime: 0,
   });
@@ -178,12 +180,14 @@ export function useSyncWatcher() {
       invalidateData(qc);
     }
   }, [at, qc]);
+  return data;
 }
 
 /** Full sync. On success, everything on screen is stale — drop it all. */
 export function useSync() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ["sync"],
     mutationFn: api.sync,
     onSuccess: (result) => {
       // Adopt this sync's own timestamp before refetching, so the watcher's next

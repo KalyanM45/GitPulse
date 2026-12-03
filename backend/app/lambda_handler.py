@@ -7,7 +7,7 @@ The worker takes one of these events:
 
     {"task": "sync_user", "user_id": "<id>"}   sent by the API (sync_runner.start_job);
                                                user_id is the GitHub account's data id
-    {"task": "sync_all"}                       EventBridge, every 6 hours
+    {"task": "sync_all"}                       EventBridge, every 3 hours
     {"task": "sync_followers"}                 EventBridge, hourly
 """
 

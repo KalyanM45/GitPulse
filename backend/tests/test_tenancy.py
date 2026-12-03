@@ -193,7 +193,7 @@ def test_connecting_to_a_freshly_synced_account_does_not_sync_again(client, monk
     job = database.get_db()["sync_jobs"]
     job.update_many({}, {"$set": {"status": "succeeded"}})
     data_id = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github"]["data_id"]
-    database.get_db()["meta"].insert_one({"_id": f"sync:{data_id}", "last_sync_at": __import__("datetime").datetime.now()})
+    database.get_db()["meta"].insert_one({"_id": f"sync:{data_id}", "last_sync_at": __import__("datetime").datetime.now(), "last_full_sync_at": __import__("datetime").datetime.now()})
     _connect(client, "uid-b", "b@x.com", "gho_other_token_456")
     assert len(setup) == 1
     assert client.get("/api/auth/me", headers=h("uid-b", "b@x.com")).json()["last_synced_at"]
@@ -362,7 +362,7 @@ def test_reconnecting_after_a_failed_sync_retries_it(client, monkeypatch, setup)
     _connect(client, "uid-a", "a@x.com")
     data_id = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github"]["data_id"]
     import datetime as dt
-    database.get_db()["meta"].insert_one({"_id": f"sync:{data_id}", "last_sync_at": dt.datetime.now()})
+    database.get_db()["meta"].insert_one({"_id": f"sync:{data_id}", "last_sync_at": dt.datetime.now(), "last_full_sync_at": dt.datetime.now()})
     database.get_db()["sync_jobs"].update_one({"_id": data_id}, {"$set": {
         "status": "failed", "error_code": "github_reconnect_required"}})
     _connect(client, "uid-a", "a@x.com")
@@ -423,3 +423,70 @@ def test_connection_from_before_linking_counts_as_linked(client, monkeypatch, se
     r = client.post("/api/github/connect", json={"access_token": "gho_other_token_456", "confirmed": True},
                     headers=h("uid-a", "a@x.com"))
     assert r.status_code == 409
+
+
+# ── Stuck syncs ──────────────────────────────────────────────────────────────
+
+def _job(data_id, **fields):
+    database.get_db()["sync_jobs"].update_one({"_id": data_id}, {"$set": fields}, upsert=True)
+    return database.get_db()["sync_jobs"].find_one({"_id": data_id})
+
+
+def test_sync_without_progress_is_stopped_but_a_long_moving_one_is_not(client, monkeypatch, setup):
+    import datetime as dt
+    stub_viewer(monkeypatch)
+    _connect(client, "uid-a", "a@x.com")
+    data_id = database.get_db()["users"].find_one({"firebase_uid": "uid-a"})["github"]["data_id"]
+    now = dt.datetime.now(dt.timezone.utc)
+
+    # Running for 40 minutes, but made progress a minute ago: left alone.
+    _job(data_id, status="running", started_at=now - dt.timedelta(minutes=40),
+         progress_at=now - dt.timedelta(minutes=1))
+    st = client.get("/api/sync-status", headers=h("uid-a", "a@x.com")).json()
+    assert st["job"]["status"] == "running"
+    assert client.post("/api/github/sync", headers=h("uid-a", "a@x.com")).status_code == 409
+
+    # No progress for 11 minutes: stopped, reported, and a new sync may start.
+    _job(data_id, progress_at=now - dt.timedelta(minutes=11))
+    st = client.get("/api/sync-status", headers=h("uid-a", "a@x.com")).json()
+    assert st["job"]["status"] == "failed" and st["job"]["error_code"] == "sync_stalled"
+    assert client.post("/api/github/sync", headers=h("uid-a", "a@x.com")).status_code == 202
+
+
+def test_github_requests_count_as_progress(monkeypatch, setup):
+    import datetime as dt
+    from app.services import github_service
+    _id = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": _id}))
+    old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=9)
+    _job(t.user_id, status="running", started_at=old, progress_at=old)
+
+    def fake_sync(progress):
+        with tenant.use(t):
+            github_service._headers()  # what every GitHub request does
+        return {"total_followers": 0}
+
+    monkeypatch.setattr(sync_runner, "run_full_sync", fake_sync)
+    seen = []
+    monkeypatch.setattr(sync_runner, "_finish",
+                        lambda *a, **k: seen.append(database.get_db()["sync_jobs"].find_one({"_id": t.user_id})))
+    _real_run(t)
+    progressed = seen[0]["progress_at"].replace(tzinfo=dt.timezone.utc)
+    assert progressed > old + dt.timedelta(minutes=8)
+
+
+def test_stopped_run_waking_up_does_not_overwrite_a_newer_job(monkeypatch, setup):
+    import datetime as dt
+    _id = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": _id}))
+    first = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
+
+    def slow_sync(progress):
+        # Meanwhile it was stopped as stalled and a new job started.
+        _job(t.user_id, status="running", started_at=first + dt.timedelta(hours=1))
+        return {"total_followers": 0}
+
+    _job(t.user_id, status="running", started_at=first, progress_at=first)
+    monkeypatch.setattr(sync_runner, "run_full_sync", slow_sync)
+    _real_run(t)
+    assert database.get_db()["sync_jobs"].find_one({"_id": t.user_id})["status"] == "running"

@@ -25,7 +25,7 @@ from pymongo.errors import DuplicateKeyError
 from .. import database, metrics
 from ..config import SYNC_WORKER_FUNCTION
 from ..tenant import Tenant, current, use
-from . import contributions_service, follower_service, following_service
+from . import contributions_service, follower_service, following_service, github_service
 from . import profile_service, repo_service, sync_state
 
 log = logging.getLogger(__name__)
@@ -38,9 +38,38 @@ STEPS = [
     ("contributions", "Contributions"),
 ]
 
-# A job still marked running after this long died with its process (a restart or a
-# deploy); a new one may start.
-_STALE_AFTER = timedelta(minutes=30)
+# A running job reports progress on every step and every GitHub request (written
+# at most every _HEARTBEAT_EVERY). One that has reported nothing for _NO_PROGRESS_LIMIT
+# is stuck or dead (its process was stopped, it hit Lambda's 15 minutes, GitHub stopped
+# answering): it is marked failed and a new one may start. A long sync of a large
+# account is fine for as long as it keeps moving; only silence stops it.
+_NO_PROGRESS_LIMIT = timedelta(minutes=10)
+_HEARTBEAT_EVERY = timedelta(seconds=20)
+STALLED_MESSAGE = ("The sync stopped making progress, so it was stopped. "
+                   "It runs again at the next scheduled sync, or press Sync to retry now.")
+
+
+def _stalled(now: datetime) -> dict:
+    """Filter: running jobs with no progress for _NO_PROGRESS_LIMIT."""
+    cutoff = now - _NO_PROGRESS_LIMIT
+    return {"status": "running", "$or": [
+        {"progress_at": {"$lt": cutoff}},
+        {"progress_at": {"$exists": False}, "started_at": {"$lt": cutoff}},
+    ]}
+
+
+def reap_stalled_jobs(account=None) -> int:
+    """Mark jobs that stopped making progress as failed (one account's, or all)."""
+    now = datetime.now(timezone.utc)
+    flt = _stalled(now) if account is None else {"_id": account, **_stalled(now)}
+    n = _jobs().update_many(flt, {"$set": {
+        "status": "failed", "step": None, "error": STALLED_MESSAGE, "error_code": "sync_stalled",
+        "result": None, "finished_at": now,
+    }}).modified_count
+    if n:
+        metrics.emit(SyncStalled=n)
+        log.warning("Stopped %d sync job(s) that made no progress for %s.", n, _NO_PROGRESS_LIMIT)
+    return n
 
 
 def is_unauthorized(e: Exception) -> bool:
@@ -78,7 +107,7 @@ def _run_full_sync(progress: Callable[[str], None]) -> dict:
     contrib = contributions_service.sync_contributions()
 
     # Stamped last, so it only moves when every step above actually finished.
-    synced_at = sync_state.mark_synced()
+    synced_at = sync_state.mark_synced(full=True)
     return {
         **followers,
         "synced_at": synced_at,
@@ -105,6 +134,7 @@ def _iso(dt):
 def job_status(account) -> dict | None:
     """The sync job of a GitHub account's data (github_account.account_id): shared
     by everyone connected to it."""
+    reap_stalled_jobs(account)
     doc = _jobs().find_one({"_id": account})
     if not doc:
         return None
@@ -130,13 +160,14 @@ def start_job(tenant: Tenant) -> bool:
         _jobs().find_one_and_update(
             {
                 "_id": tenant.user_id,
-                "$or": [{"status": {"$ne": "running"}}, {"started_at": {"$lt": now - _STALE_AFTER}}],
+                "$or": [{"status": {"$ne": "running"}}, _stalled(now)],
             },
             {
                 "$set": {
                     "status": "running",
                     "step": STEPS[0][0],
                     "started_at": now,
+                    "progress_at": now,
                     "finished_at": None,
                     "error": None,
                     "error_code": None,
@@ -194,9 +225,12 @@ def run_job(account, prefer=None) -> None:
                 code="github_reconnect_required")
 
 
-def _finish(user_id, failed: bool, message: str | None = None, code: str | None = None, result=None) -> None:
+def _finish(user_id, failed: bool, message: str | None = None, code: str | None = None, result=None,
+            started_at=None) -> None:
+    # With started_at: only if that run is still the job's current one (a run that
+    # was stopped as stalled, then woke up, mustn't overwrite a newer job).
     _jobs().update_one(
-        {"_id": user_id},
+        {"_id": user_id, **({"started_at": started_at} if started_at else {})},
         {"$set": {
             "status": "failed" if failed else "done",
             "step": None,
@@ -212,15 +246,36 @@ def _run(tenant: Tenant, last_try: bool = True) -> str:
     """Run the sync; "ok", "failed" or "unauthorized". An unauthorized run that
     isn't the last try leaves the job running for the next token."""
     jobs = _jobs()
+    doc = jobs.find_one({"_id": tenant.user_id}, {"started_at": 1}) or {}
+    run_started_at = doc.get("started_at")
+    mine = {"_id": tenant.user_id, "status": "running",
+            **({"started_at": run_started_at} if run_started_at else {})}
+    last_beat = [datetime.min.replace(tzinfo=timezone.utc)]
 
     def progress(step: str) -> None:
-        jobs.update_one({"_id": tenant.user_id}, {"$set": {"step": step}})
+        now = datetime.now(timezone.utc)
+        last_beat[0] = now
+        jobs.update_one(mine, {"$set": {"step": step, "progress_at": now}})
+
+    def heartbeat() -> None:
+        now = datetime.now(timezone.utc)
+        if now - last_beat[0] >= _HEARTBEAT_EVERY:
+            last_beat[0] = now
+            jobs.update_one(mine, {"$set": {"progress_at": now}})
 
     started = time.monotonic()
+    hook = github_service.on_request.set(heartbeat)
+    try:
+        return _run_tracked(tenant, progress, started, last_try, run_started_at)
+    finally:
+        github_service.on_request.reset(hook)
+
+
+def _run_tracked(tenant: Tenant, progress, started: float, last_try: bool, run_started_at) -> str:
     with use(tenant):
         try:
             result = run_full_sync(progress)
-            _finish(tenant.user_id, failed=False, result=result)
+            _finish(tenant.user_id, failed=False, result=result, started_at=run_started_at)
             metrics.emit(SyncSucceeded=1, SyncDurationSeconds=round(time.monotonic() - started, 1))
             log.info("Sync finished for %s", tenant.github_login)
             return "ok"
@@ -239,5 +294,5 @@ def _run(tenant: Tenant, last_try: bool = True) -> str:
                     message = "GitHub's rate limit was hit. The sync will work again within an hour."
                 metrics.emit(SyncFailed=1)
                 log.exception("Sync failed for %s", tenant.github_login)
-            _finish(tenant.user_id, failed=True, message=message, code=code)
+            _finish(tenant.user_id, failed=True, message=message, code=code, started_at=run_started_at)
             return "unauthorized" if code else "failed"

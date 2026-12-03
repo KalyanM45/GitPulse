@@ -140,7 +140,7 @@ sequenceDiagram
     S->>W: sync_all, 5 & 11 AM, 5 & 11 PM IST
     W->>D: Ensure indexes
     W->>D: Every user with a connected GitHub account
-    loop each user whose plan says a sync is due (Free 48h, Pro 6h)
+    loop each user whose plan says a sync is due (Free 48h, Pro 3h)
         W->>W: Start a job, invoke a worker run for that user
     end
     Note over W: Each per-user run, up to 15 minutes:

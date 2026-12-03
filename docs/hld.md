@@ -101,7 +101,7 @@ flowchart TB
     subgraph AWS
         api[API Lambda<br/>FastAPI · Function URL]
         worker[Sync worker Lambda<br/>15 min per run]
-        eb[EventBridge schedules<br/>every 6h · hourly]
+        eb[EventBridge schedules<br/>every 3h · hourly]
         cw[CloudWatch<br/>logs · metrics · alarms]
     end
     subgraph "MongoDB Atlas"

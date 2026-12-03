@@ -199,6 +199,9 @@ export interface ContributionsSummary {
 export interface SyncStatus {
   /** ISO timestamp of the last completed sync, from any source. null before the first. */
   last_sync_at: string | null;
+  /** The account's sync job: running now (from any source, schedule included), or how
+   * the last one ended. Absent in the demo and before the first sync. */
+  job?: import("./auth").SyncJob | null;
 }
 
 export interface SyncResult {

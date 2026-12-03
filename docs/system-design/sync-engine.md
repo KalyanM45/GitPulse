@@ -54,7 +54,7 @@ flowchart LR
 |---|---|---|
 | Right after connecting GitHub | A background job (`sync_jobs` tracks progress): the API invokes the sync-worker Lambda asynchronously, or starts a thread when run locally | One job per user at a time, enforced atomically; a job stuck for 30 min is treated as dead |
 | "Sync" button | The same background job; the browser polls its progress | Free plan: once per `FREE_SYNC_INTERVAL_HOURS` (429 `sync_limit` otherwise); Pro: any time |
-| Every 6 hours | EventBridge → worker `sync_all`: starts a job for each user whose plan says one is due | Free every 48h, Pro every 6h (configurable) |
+| Every 3 hours | EventBridge → worker `sync_all`: stops stalled jobs, then starts a job for each account whose last *full* sync is old enough for its plan | Free every 48h, Pro every 3h (configurable) |
 | Hourly | EventBridge → worker `sync_followers`: followers only, Pro users | Locally: the in-process scheduler (`ENABLE_SCHEDULER`) |
 
 Every finished sync writes `SyncSucceeded` / `SyncFailed` / `SyncReconnectNeeded`
@@ -73,3 +73,24 @@ Planned improvements for larger user counts:
    last sync; fetch traffic once a day.
 3. **Several syncs per worker at once**, since they're I/O-bound.
 4. **Star snapshots only on change**, to slow storage growth.
+
+## Stalled syncs
+
+A job counts as alive while it makes progress, not for a fixed time: every step and
+every GitHub request stamps `sync_jobs.progress_at` (written at most every 20 s). A
+running job with no progress for 10 minutes (its process stopped, it hit Lambda's
+15-minute limit, GitHub stopped answering) is marked `failed` with
+`error_code: "sync_stalled"`, and the account can sync again. A long sync of a large
+account is never cut off while it keeps moving. Stalled jobs are caught whenever a
+job's status is read (every open tab polls it) and at the start of each scheduled run.
+A run that was stopped and later wakes up can't overwrite a newer job.
+
+## Seeing a sync in the app
+
+`GET /api/sync-status` returns the account's job alongside `last_sync_at`. Open tabs
+poll it every minute, every 4 seconds while a job runs. While one runs (whoever
+started it, the schedule included), the top bar shows a thin animated line, the
+current step, and pop-ups when it starts, finishes or fails.
+
+The scheduler decides what is due from `last_full_sync_at`, which only a complete
+sync writes; the hourly follower sync moves `last_sync_at` only.
