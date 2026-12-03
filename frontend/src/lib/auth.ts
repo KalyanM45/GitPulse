@@ -234,6 +234,16 @@ export interface Member {
   github_login: string | null;
   avatar_url: string | null;
   last_seen_at: string | null;
+  /** null until they sign up */
+  plan: "free" | "pro" | null;
+  /** Pro because of a subscription (not because they're an admin, or billing is off) */
+  paid: boolean;
+  subscription: {
+    provider: "stripe" | "razorpay";
+    status: string;
+    cancel_at_period_end: boolean;
+    current_period_end: string | null;
+  } | null;
 }
 
 export const accessApi = {

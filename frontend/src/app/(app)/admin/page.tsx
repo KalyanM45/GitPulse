@@ -239,6 +239,7 @@ function MemberRow({ m, busy, onRevoke }: { m: Member; busy: boolean; onRevoke: 
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-[13.5px] font-medium text-ink">{m.email}</span>
             {m.role === "admin" && <Badge tone="brand">admin</Badge>}
+            {m.plan && <PlanBadge m={m} />}
           </div>
           <div className="text-[12.5px] text-ink-3">
             {!m.signed_up
@@ -246,6 +247,7 @@ function MemberRow({ m, busy, onRevoke }: { m: Member; busy: boolean; onRevoke: 
               : m.github_login
                 ? `@${m.github_login} · last seen ${relativeTime(m.last_seen_at)}`
                 : `Signed up, GitHub not connected · last seen ${relativeTime(m.last_seen_at)}`}
+            {subscriptionText(m)}
           </div>
         </div>
       </div>
@@ -256,6 +258,25 @@ function MemberRow({ m, busy, onRevoke }: { m: Member; busy: boolean; onRevoke: 
       )}
     </li>
   );
+}
+
+function PlanBadge({ m }: { m: Member }) {
+  if (m.plan === "free") return <Badge tone="neutral">Free</Badge>;
+  if (m.subscription?.status === "past_due") return <Badge tone="warning">Pro · payment due</Badge>;
+  return <Badge tone={m.paid ? "positive" : "brand"}>{m.paid ? "Pro · paid" : "Pro"}</Badge>;
+}
+
+function subscriptionText(m: Member): string {
+  const s = m.subscription;
+  if (!s) return "";
+  const via = s.provider === "stripe" ? "Stripe" : "Razorpay";
+  const end = s.current_period_end ? new Date(s.current_period_end).toLocaleDateString() : null;
+  if (s.status === "canceled" || s.cancel_at_period_end) {
+    return end && new Date(s.current_period_end!) > new Date()
+      ? ` · ${via}, cancelled, Pro until ${end}`
+      : ` · ${via}, cancelled`;
+  }
+  return end ? ` · ${via}, renews ${end}` : ` · ${via}`;
 }
 
 function ListSkeleton() {

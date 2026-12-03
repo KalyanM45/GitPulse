@@ -189,7 +189,9 @@ def revoke(email: str) -> None:
 
 
 def list_members() -> list[dict]:
-    """Everyone with access, with whether they've signed up and connected GitHub."""
+    """Everyone with access: signed up or not, GitHub connected or not, and plan."""
+    from .billing import plans  # billing.plans imports this module
+
     db = _db()
     rows: dict[str, dict] = {}
     for e in ADMIN_EMAILS:
@@ -203,19 +205,31 @@ def list_members() -> list[dict]:
         u["email"]: u
         for u in db["users"].find(
             {"email": {"$in": list(rows)}},
-            {"email": 1, "github.login": 1, "github.avatar_url": 1, "last_seen_at": 1, "created_at": 1},
+            {"email": 1, "github.login": 1, "github.avatar_url": 1, "last_seen_at": 1, "created_at": 1, "billing": 1},
         )
     }
     out = []
     for email, row in rows.items():
         u = users.get(email) or {}
         gh = u.get("github") or {}
+        b = u.get("billing") or {}
+        paid = bool(b) and plans.billing_grants_pro(b)
         out.append({
             **row,
             "signed_up": bool(u),
             "github_login": gh.get("login"),
             "avatar_url": gh.get("avatar_url"),
             "last_seen_at": _iso(u.get("last_seen_at")),
+            # None until they sign up. "paid" means a subscription grants Pro (as
+            # opposed to admins, or everyone while billing is switched off).
+            "plan": plans.plan_of(u) if u else None,
+            "paid": paid,
+            "subscription": {
+                "provider": b.get("provider"),
+                "status": b.get("status"),
+                "cancel_at_period_end": bool(b.get("cancel_at_period_end")),
+                "current_period_end": _iso(b.get("current_period_end")),
+            } if b else None,
         })
     order = {"admin": 0, "config": 1, "invited": 2}
     return sorted(out, key=lambda r: (order[r["role"]], r["email"]))
