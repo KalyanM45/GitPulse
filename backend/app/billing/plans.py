@@ -15,10 +15,12 @@ UTC day.
 Free's dates are calendar dates, so after a 31st (and at the end of February) the
 gap is three days rather than two: 30th → 2nd.
 
-Admins are always Pro Max, and so is everyone while billing is switched off
-(BILLING_ENABLED=false): the app then behaves as it did before plans existed. An
-admin can also give someone Pro or Pro Max without paying (pro_granted, with the
-tier in granted_plan; set on the Access page).
+Admins are always Pro Max. Everyone else starts on Free. An admin can give
+someone Pro or Pro Max without paying (pro_granted, with the tier in
+granted_plan; set on the Members page). With billing switched off
+(BILLING_ENABLED=false) that is the only way to a paid plan: the plans and their
+limits still apply, but nothing can be bought, and the app says paid plans are
+coming soon, with an address to ask for one (CONTACT_EMAIL).
 
 A paid or given plan belongs to one person *and* one GitHub account: the GitHub
 account they had connected when they got it (or the first one they connect after).
@@ -110,7 +112,9 @@ def pro_on_other_github(user: dict) -> bool:
 
 
 def plan_of(user: dict) -> str:
-    if not config.BILLING_ENABLED or access.is_admin(user.get("email", "")):
+    # Plans apply whether or not billing is on: with it off, nobody can pay, and
+    # Pro or Pro Max comes only from an admin (granted on the Members page).
+    if access.is_admin(user.get("email", "")):
         return PRO_MAX
     if pro_on_other_github(user):
         return FREE

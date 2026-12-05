@@ -20,7 +20,7 @@ import { Badge, Skeleton } from "@/components/ui/primitives";
 import { Tooltip } from "@/components/ui/overlays";
 import { ACCENT } from "@/lib/chart-palette";
 import { comma, compact, daysSince, durationLabel, formatDate, parseApiDate, relativeTime } from "@/lib/format";
-import type { Attention, AttentionItem, ContributionsByRepo, RepoHygiene, RepoLink } from "@/lib/types";
+import type { Attention, AttentionItem, RepoHygiene, RepoLink } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /* ── Needs your reply ─────────────────────────────────────────────────────── */
@@ -291,91 +291,5 @@ function HygieneRow({ label, detail, repos }: { label: string; detail: string; r
         </div>
       )}
     </li>
-  );
-}
-
-/* ── Where your work went ─────────────────────────────────────────────────── */
-
-const WORK_ROWS = 8;
-
-export function WorkByRepoPanel({ data, loading }: { data: ContributionsByRepo | undefined; loading?: boolean }) {
-  const [all, setAll] = useState(false);
-  const repos = data?.repos ?? [];
-  const shown = all ? repos : repos.slice(0, WORK_ROWS);
-  const max = Math.max(1, ...repos.map((r) => r.total));
-  const outsidePct = data && data.total ? Math.round((data.outside_total / data.total) * 100) : 0;
-
-  return (
-    <Panel>
-      <PanelHeader
-        title="Where your work went"
-        description={
-          data && data.total
-            ? `Last 12 months, by repository. ${outsidePct}% went to repositories you don't own.`
-            : "Last 12 months of commits, pull requests, issues and reviews, by repository"
-        }
-      />
-      {loading ? (
-        <div className="space-y-3 px-6 pb-6">
-          {Array.from({ length: 5 }, (_, i) => (
-            <Skeleton key={i} className="h-9" />
-          ))}
-        </div>
-      ) : !repos.length ? (
-        <p className="px-6 pb-6 text-[13px] text-ink-3">This fills in after the next sync.</p>
-      ) : (
-        <>
-          <ul className="space-y-3.5 px-6 pb-6">
-            {shown.map((r) => (
-              <li key={r.name} className="space-y-1.5">
-                <div className="flex items-center justify-between gap-3 text-[13px]">
-                  <a
-                    href={r.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex min-w-0 items-center gap-2 text-ink-2 hover:text-ink"
-                  >
-                    <span className="truncate">{r.name}</span>
-                    {!r.own && (
-                      <Badge tone="neutral" className="px-1.5 py-0 text-[10px]">
-                        {r.owner}
-                      </Badge>
-                    )}
-                  </a>
-                  <Tooltip
-                    content={[
-                      r.commits && `${comma(r.commits)} commits`,
-                      r.prs && `${comma(r.prs)} pull requests`,
-                      r.issues && `${comma(r.issues)} issues`,
-                      r.reviews && `${comma(r.reviews)} reviews`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  >
-                    <span className="tnum shrink-0 cursor-default text-ink">{compact(r.total)}</span>
-                  </Tooltip>
-                </div>
-                <div className="h-1.5 rounded-full bg-white/[0.05]">
-                  <div
-                    className="h-full rounded-full transition-[width] duration-700"
-                    style={{ width: `${(r.total / max) * 100}%`, background: ACCENT, minWidth: 6 }}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
-          {repos.length > WORK_ROWS && (
-            <button
-              type="button"
-              onClick={() => setAll((v) => !v)}
-              className="flex w-full items-center justify-center gap-1.5 border-t border-hairline py-3 text-[12.5px] font-medium text-ink-3 transition-colors hover:text-ink"
-            >
-              {all ? "Show fewer" : `Show all ${repos.length}`}
-              <ChevronDown className={cn("size-3.5 transition-transform", all && "rotate-180")} />
-            </button>
-          )}
-        </>
-      )}
-    </Panel>
   );
 }

@@ -79,6 +79,7 @@ def ensure_indexes() -> None:
 
     db["contributions"].create_index([O, ("year", 1)], unique=True)
     db["contribution_repos"].create_index([O, ("kind", 1)], unique=True)
+    db["profile_views"].create_index([O, ("date", 1)], unique=True)
     db["attention_items"].create_index([O, ("waiting_since", 1)])
 
     # ── Users and jobs ──

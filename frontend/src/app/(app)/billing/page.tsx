@@ -19,7 +19,8 @@ import {
   type Plan,
   type RazorpaySuccess,
 } from "@/lib/auth";
-import { localTime, PLAN_NAMES, PLAN_TAGLINES, planFeatures } from "@/lib/plans";
+import { PLAN_NAMES, PLAN_TAGLINES, planFeatures } from "@/lib/plans";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const BILLING_KEY = ["billing"] as const;
@@ -88,7 +89,7 @@ function BillingContent() {
     );
   }
 
-  if (!data.enabled) return <PlansComingSoon />;
+  if (!data.enabled) return <PlansComingSoon plan={data.plan} contact={data.contact_email} />;
 
   return (
     <div className="space-y-8">
@@ -308,7 +309,7 @@ function SyncSchedule({ billing }: { billing: Billing }) {
       <dl className="grid gap-4 px-6 pb-6 sm:grid-cols-3">
         <div>
           <dt className="text-[12px] text-ink-3">Next automatic sync</dt>
-          <dd className="tnum mt-1 text-[14px] font-medium text-ink">{localTime(s.next_scheduled_at)}</dd>
+          <dd className="tnum mt-1 text-[14px] font-medium text-ink">{formatDateTime(s.next_scheduled_at)}</dd>
         </div>
         <div>
           <dt className="text-[12px] text-ink-3">Automatic schedule</dt>
@@ -379,7 +380,7 @@ function Subscription({
   onError: (msg: string) => void;
 }) {
   const sub = billing.subscription!;
-  const end = sub.current_period_end ? new Date(sub.current_period_end).toLocaleDateString() : null;
+  const end = sub.current_period_end ? formatDate(sub.current_period_end) : null;
   const [confirming, setConfirming] = useState(false);
   const name = PLAN_NAMES[sub.plan ?? "pro"];
 
@@ -443,13 +444,25 @@ function Subscription({
 }
 
 /** Billing switched off: the plans are announced, and everyone has everything meanwhile. */
-function PlansComingSoon() {
+function PlansComingSoon({ plan, contact }: { plan: Plan; contact: string | null }) {
   return (
     <div className="space-y-8">
       <PageHeading title="Plans" description="Paid plans are coming soon." />
       <FormAlert tone="info">
-        Until they launch, every account has everything: automatic syncs every 2 hours, unlimited &quot;Sync
-        now&quot; and follower changes checked every hour. Nothing to pay.
+        You&apos;re on {PLAN_NAMES[plan]}.{" "}
+        {plan === "free" ? "Your data refreshes automatically every 48 hours. " : ""}
+        Pro and Pro Max are still in development
+        {contact ? (
+          <>
+            . Need fresher data now? Request early access at{" "}
+            <a href={`mailto:${contact}?subject=${encodeURIComponent("GitPulse early access request")}`} className="underline">
+              {contact}
+            </a>
+            .
+          </>
+        ) : (
+          "."
+        )}
       </FormAlert>
       <div className="grid gap-4 md:grid-cols-3">
         {PLAN_ORDER.map((p) => (

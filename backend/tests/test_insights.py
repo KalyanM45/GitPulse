@@ -128,12 +128,19 @@ def test_streaks_and_rhythm(db):
             "2026-12-01": 1, "2026-12-02": 4, "2026-12-03": 0, "2026-12-04": 9}  # Dec 4 is in the future
     d["contributions"].insert_one({"year": 2026, "weeks": [{"contributionDays": [
         {"date": k, "contributionCount": v} for k, v in days.items()]}]})
-    r = ins.get_insights(7)["rhythm"]
+    r = ins.get_insights(0)["rhythm"]  # every recorded day
     assert r["current_streak"] == 2  # today has nothing yet; Dec 1-2 still count
     assert r["longest_streak"] == 3 and r["longest_start"] == "2026-11-20"
     assert r["contributions"] == 11 and r["active_days"] == 5
     assert r["best_day"] == {"date": "2026-12-02", "count": 4}
     assert r["weekday_avg"][3] == 4.0  # Wednesday (0 = Sunday): only Dec 2
+
+    # The 7-day range (Nov 27 - Dec 3) counts only its own days.
+    r = ins.get_insights(7)["rhythm"]
+    assert r["current_streak"] == 2
+    assert r["longest_streak"] == 2 and r["longest_start"] == "2026-12-01"
+    assert r["contributions"] == 5 and r["active_days"] == 2
+    assert r["best_day"] == {"date": "2026-12-02", "count": 4}
 
 
 def test_sources_combine_repositories(db):

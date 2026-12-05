@@ -268,6 +268,8 @@ export interface Billing {
     can_manage_payment: boolean;
   } | null;
   providers: PaymentProvider[];
+  /** Where to ask for a paid plan while they aren't on sale (billing off), or null */
+  contact_email: string | null;
   plans: Record<Plan, PlanLimits>;
   sync: {
     /** When this user's plan next syncs on its own (UTC, ISO) */
@@ -343,7 +345,7 @@ export interface Member {
   last_seen_at: string | null;
   /** The plan they have, or will have when they sign up */
   plan: Plan | null;
-  /** On a paid plan because of a subscription (not because they're an admin, or billing is off) */
+  /** On a paid plan because of a subscription (not because they're an admin or were given one) */
   paid: boolean;
   /** Pro given by an admin on the Access page */
   granted: boolean;
@@ -487,7 +489,7 @@ export interface AdminOverview {
   };
   plans: {
     free: number;
-    /** On a paid plan (either tier) through a subscription / an admin's grant / admins and billing off */
+    /** On a paid plan (either tier) through a subscription / an admin's grant / being an admin */
     pro_paid: number;
     pro_granted: number;
     pro_other: number;

@@ -60,9 +60,13 @@ def h(uid, email):
     return {"Authorization": f"Bearer {token_for(uid, email)}"}
 
 
-def make_connected_user(uid: str, email: str, gh_id: int, login: str) -> ObjectId:
+def make_connected_user(uid: str, email: str, gh_id: int, login: str, plan: str = "free") -> ObjectId:
+    """A user with GitHub connected, on Free unless given a plan (the tests here
+    that press "Sync now" give Pro Max: Free has none)."""
     users = database.get_db()["users"]
+    grant = {} if plan == "free" else {"pro_granted": True, "granted_plan": plan}
     _id = users.insert_one({
+        **grant,
         "firebase_uid": uid, "email": email, "name": "", "created_at": None,
         "github": {"id": gh_id, "login": login, "token_enc": crypto.encrypt(f"tok-{login}"),
                    "scopes": ["read:user", "repo"]},
@@ -70,11 +74,16 @@ def make_connected_user(uid: str, email: str, gh_id: int, login: str) -> ObjectI
     return _id
 
 
+def _grant(uid: str, plan: str = "pro_max") -> None:
+    database.get_db()["users"].update_one({"firebase_uid": uid},
+                                          {"$set": {"pro_granted": True, "granted_plan": plan}})
+
+
 # ── Isolation ──────────────────────────────────────────────────────────────
 
 def test_users_only_see_their_own_data(client):
-    a = make_connected_user("uid-a", "a@x.com", 1, "alice")
-    b = make_connected_user("uid-b", "b@x.com", 2, "bob")
+    a = make_connected_user("uid-a", "a@x.com", 1, "alice", plan="pro_max")
+    b = make_connected_user("uid-b", "b@x.com", 2, "bob", plan="pro_max")
     repos = database.get_db()["repo_snapshots"]
     repos.insert_one({"owner_id": a, "name": "alice-repo", "stars": 5})
     repos.insert_one({"owner_id": b, "name": "bob-repo", "stars": 9})
@@ -91,8 +100,8 @@ def test_users_only_see_their_own_data(client):
 
 
 def test_aggregations_are_scoped(client):
-    a = make_connected_user("uid-a", "a@x.com", 1, "alice")
-    b = make_connected_user("uid-b", "b@x.com", 2, "bob")
+    a = make_connected_user("uid-a", "a@x.com", 1, "alice", plan="pro_max")
+    b = make_connected_user("uid-b", "b@x.com", 2, "bob", plan="pro_max")
     repos = database.get_db()["repo_snapshots"]
     repos.insert_one({"owner_id": a, "name": "r1", "stars": 5, "is_private": False, "languages": {}})
     repos.insert_one({"owner_id": b, "name": "r2", "stars": 100, "is_private": False, "languages": {}})
@@ -175,6 +184,7 @@ def test_two_users_share_one_github_account(client, monkeypatch, setup):
     for uid, email in (("uid-a", "a@x.com"), ("uid-b", "b@x.com")):
         repos = client.get("/api/repos", headers=h(uid, email)).json()["data"]
         assert [x["name"] for x in repos] == ["shared-repo"]
+    _grant("uid-b")  # new people are Free, which has no "Sync now"
     assert client.post("/api/github/sync", headers=h("uid-b", "b@x.com")).status_code == 409
     me_a = client.get("/api/auth/me", headers=h("uid-a", "a@x.com")).json()
     assert me_a["github"]["shared_with"] == ["b@x.com"]
@@ -201,7 +211,7 @@ def test_connecting_to_a_freshly_synced_account_does_not_sync_again(client, monk
 
 def test_legacy_connection_keeps_its_data_when_shared(client, monkeypatch, setup):
     """Connected before data ids existed: data is under the first user's id."""
-    a = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    a = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     database.get_db()["repo_snapshots"].insert_one({"owner_id": a, "name": "old-repo"})
     stub_viewer(monkeypatch)
     _connect(client, "uid-b", "b@x.com")
@@ -222,7 +232,7 @@ def test_switching_github_accounts_does_not_mix_data(client, monkeypatch, setup)
 
 
 def test_registry_backfill_is_idempotent():
-    a = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    a = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     github_account.register_existing_accounts()
     github_account.register_existing_accounts()
     db = database.get_db()
@@ -239,7 +249,7 @@ def test_old_unique_github_index_is_dropped():
 
 
 def test_only_one_sync_job_at_a_time(client, monkeypatch, setup):
-    a = make_connected_user("uid-a", "a@x.com", 1, "alice")
+    a = make_connected_user("uid-a", "a@x.com", 1, "alice", plan="pro_max")
     assert client.post("/api/github/sync", headers=h("uid-a", "a@x.com")).status_code == 202
     assert client.post("/api/github/sync", headers=h("uid-a", "a@x.com")).status_code == 409
     assert len(setup) == 1
@@ -281,7 +291,7 @@ def _unauthorized():
 
 
 def test_rejected_token_asks_to_reconnect_and_is_skipped(client, monkeypatch):
-    _id = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    _id = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": _id}))
 
     def boom():
@@ -305,7 +315,7 @@ def test_rejected_token_asks_to_reconnect_and_is_skipped(client, monkeypatch):
 def test_cron_does_not_fail_for_a_rejected_token(monkeypatch):
     from app import cron
 
-    make_connected_user("uid-a", "a@x.com", 42, "alice")
+    make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     monkeypatch.setattr(cron, "ensure_indexes", lambda: None)
     monkeypatch.setattr(cron, "run_full_sync", lambda: (_ for _ in ()).throw(_unauthorized()))
     monkeypatch.setenv("MONGODB_URI", "mongodb://x")
@@ -313,7 +323,7 @@ def test_cron_does_not_fail_for_a_rejected_token(monkeypatch):
 
 
 def test_sync_button_reports_reconnect_and_data_routes_follow(client, monkeypatch):
-    make_connected_user("uid-a", "a@x.com", 42, "alice")
+    make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     monkeypatch.setattr(sync_runner, "_run_full_sync", lambda progress: (_ for _ in ()).throw(_unauthorized()))
 
     r = client.post("/api/sync", headers=h("uid-a", "a@x.com"))
@@ -324,8 +334,8 @@ def test_sync_button_reports_reconnect_and_data_routes_follow(client, monkeypatc
 
 
 def test_revoked_token_falls_back_to_another_shared_token(monkeypatch):
-    a = make_connected_user("uid-a", "a@x.com", 42, "alice")
-    b = make_connected_user("uid-b", "b@x.com", 42, "alice")
+    a = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
+    b = make_connected_user("uid-b", "b@x.com", 42, "alice", plan="pro_max")
     github_account.register_existing_accounts()
     tried = []
 
@@ -350,8 +360,8 @@ def test_revoked_token_falls_back_to_another_shared_token(monkeypatch):
 def test_cron_syncs_a_shared_account_once(monkeypatch, setup):
     from app import cron
     monkeypatch.setattr(cron, "ensure_indexes", lambda: None)
-    make_connected_user("uid-a", "a@x.com", 42, "alice")
-    make_connected_user("uid-b", "b@x.com", 42, "alice")
+    make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
+    make_connected_user("uid-b", "b@x.com", 42, "alice", plan="pro_max")
     github_account.register_existing_accounts()
     assert cron.dispatch()["started"] == 1
     assert len(setup) == 1
@@ -373,7 +383,7 @@ def test_removed_members_are_not_synced(monkeypatch, setup):
     from app import access, cron
     monkeypatch.setattr(cron, "ensure_indexes", lambda: None)
     monkeypatch.setattr(access, "ACCESS_MODE", "admins")  # dev copy: only admins are synced
-    make_connected_user("uid-a", "gone@x.com", 1, "alice")
+    make_connected_user("uid-a", "gone@x.com", 1, "alice", plan="pro_max")
     assert cron.dispatch()["started"] == 0
     assert setup == []
 
@@ -418,7 +428,7 @@ def test_linked_login_cannot_switch_github_account_even_after_disconnecting(clie
 
 
 def test_connection_from_before_linking_counts_as_linked(client, monkeypatch, setup):
-    make_connected_user("uid-a", "a@x.com", 42, "alice")
+    make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     stub_viewer(monkeypatch, gh_id=99, login="mallory")
     r = client.post("/api/github/connect", json={"access_token": "gho_other_token_456", "confirmed": True},
                     headers=h("uid-a", "a@x.com"))
@@ -444,6 +454,7 @@ def test_sync_without_progress_is_stopped_but_a_long_moving_one_is_not(client, m
          progress_at=now - dt.timedelta(minutes=1))
     st = client.get("/api/sync-status", headers=h("uid-a", "a@x.com")).json()
     assert st["job"]["status"] == "running"
+    _grant("uid-a")
     assert client.post("/api/github/sync", headers=h("uid-a", "a@x.com")).status_code == 409
 
     # No progress for 11 minutes: stopped, reported, and a new sync may start.
@@ -456,7 +467,7 @@ def test_sync_without_progress_is_stopped_but_a_long_moving_one_is_not(client, m
 def test_github_requests_count_as_progress(monkeypatch, setup):
     import datetime as dt
     from app.services import github_service
-    _id = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    _id = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": _id}))
     old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=9)
     _job(t.user_id, status="running", started_at=old, progress_at=old)
@@ -477,7 +488,7 @@ def test_github_requests_count_as_progress(monkeypatch, setup):
 
 def test_stopped_run_waking_up_does_not_overwrite_a_newer_job(monkeypatch, setup):
     import datetime as dt
-    _id = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    _id = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": _id}))
     first = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
 
@@ -493,7 +504,7 @@ def test_stopped_run_waking_up_does_not_overwrite_a_newer_job(monkeypatch, setup
 
 
 def test_sync_reports_which_repository_it_is_on(monkeypatch, setup):
-    _id = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    _id = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": _id}))
     seen = []
 
@@ -512,7 +523,7 @@ def test_sync_reports_which_repository_it_is_on(monkeypatch, setup):
 
 def test_forks_are_left_out_of_commit_totals(setup):
     from app.services import repo_service
-    _id = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    _id = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": _id}))
     with tenant.use(t):
         col = repo_service.get_db()["repo_snapshots"]
@@ -529,7 +540,7 @@ def test_one_off_401_does_not_ask_for_reconnect(client, monkeypatch):
     re-checked, the sync just fails, and nobody has to reconnect."""
     from app.services import github_service
 
-    make_connected_user("uid-a", "a@x.com", 42, "alice")
+    make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     monkeypatch.setattr(github_service, "token_rejected", lambda token: False)
     monkeypatch.setattr(sync_runner, "_run", _real_run)
     monkeypatch.setattr(sync_runner, "_run_full_sync", lambda progress: (_ for _ in ()).throw(_unauthorized()))
@@ -543,7 +554,7 @@ def test_one_off_401_does_not_ask_for_reconnect(client, monkeypatch):
 def test_unreachable_github_on_recheck_does_not_flag(monkeypatch):
     from app.services import github_service
 
-    uid = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    uid = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     monkeypatch.setattr(github_service, "token_rejected", lambda token: None)
     t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": uid}))
     assert github_account.mark_token_revoked(t, _unauthorized()) is False
@@ -551,7 +562,7 @@ def test_unreachable_github_on_recheck_does_not_flag(monkeypatch):
 
 
 def test_refused_token_is_flagged_with_a_reason(monkeypatch):
-    uid = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    uid = make_connected_user("uid-a", "a@x.com", 42, "alice", plan="pro_max")
     t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": uid}))
     assert github_account.mark_token_revoked(t, _unauthorized()) is True
     gh = database.get_db()["users"].find_one({"_id": uid})["github"]

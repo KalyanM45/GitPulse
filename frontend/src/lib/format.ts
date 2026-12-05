@@ -1,5 +1,3 @@
-const IST = "Asia/Kolkata";
-
 /**
  * The API stores UTC (`datetime.now(timezone.utc)`) but MongoDB hands back naive
  * datetimes — pymongo drops the tzinfo — so the JSON carries no `Z` and no offset:
@@ -41,14 +39,28 @@ export function bytes(n: number): string {
   return `${(n / 1024 ** 2).toFixed(1)} MB`;
 }
 
+/*
+ * Dates, one format everywhere:
+ *   a day        "Dec 5"            (this year)   "Dec 5, 2025"           (other years)
+ *   a moment     "Dec 5, 3:04 PM"                 "Dec 5, 2025, 3:04 PM"
+ *   a month      "Dec 2026"
+ *   recent       "2 hours ago" (relativeTime), with the exact moment on hover
+ * Moments are shown in the viewer's own time zone; calendar days (no time, such
+ * as "2026-11-27" from GitHub's contribution calendar) as the day they are.
+ */
+
+function sameYear(d: Date, timeZone?: string) {
+  const y = (x: Date) => x.toLocaleDateString("en-US", { year: "numeric", timeZone });
+  return y(d) === y(new Date());
+}
+
 export function formatDate(iso: string | null | undefined): string {
   const d = parseApiDate(iso);
   if (!d) return "—";
   return d.toLocaleDateString("en-US", {
-    timeZone: IST,
     day: "numeric",
     month: "short",
-    year: "numeric",
+    ...(sameYear(d) ? {} : { year: "numeric" }),
   });
 }
 
@@ -56,12 +68,20 @@ export function formatDateTime(iso: string | null | undefined): string {
   const d = parseApiDate(iso);
   if (!d) return "—";
   return d.toLocaleString("en-US", {
-    timeZone: IST,
     day: "numeric",
     month: "short",
+    ...(sameYear(d) ? {} : { year: "numeric" }),
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+/** "2026-03" or any date in that month as "Mar 2026". */
+export function monthLabel(v: string | null | undefined): string {
+  if (!v) return "—";
+  const d = new Date(`${v.slice(0, 7)}-01T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 export function relativeTime(iso: string | null | undefined): string {
@@ -124,9 +144,9 @@ export function languageColor(name: string): string {
   return FALLBACK_HUES[h % FALLBACK_HUES.length];
 }
 
-/** A calendar day ("2026-11-27", no time or zone) as "Nov 27" (or "Nov 27, 2026").
- * Read and shown in UTC so the day never shifts with the viewer's timezone. */
-export function dayLabel(day: string | null | undefined, withYear = false): string {
+/** A calendar day ("2026-11-27", no time or zone) as "Nov 27", or "Nov 27, 2025"
+ * outside this year. Read in UTC so the day never shifts with the viewer's zone. */
+export function dayLabel(day: string | null | undefined): string {
   if (!day) return "—";
   const d = new Date(`${day.slice(0, 10)}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return "—";
@@ -134,7 +154,7 @@ export function dayLabel(day: string | null | undefined, withYear = false): stri
     timeZone: "UTC",
     month: "short",
     day: "numeric",
-    ...(withYear ? { year: "numeric" } : {}),
+    ...(sameYear(d, "UTC") ? {} : { year: "numeric" }),
   });
 }
 

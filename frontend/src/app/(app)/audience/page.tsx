@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, ExternalLink, Handshake, PartyPopper, SearchX, UserRound, UserX, Users } from "lucide-react";
+import { ArrowLeftRight, ExternalLink, Handshake, PartyPopper, SearchX, UserMinus, UserRound, Users } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState, type ReactNode } from "react";
 import { HistoryDrawer } from "@/components/audience/history-drawer";
@@ -9,7 +9,7 @@ import { Column, DataTable, Pagination } from "@/components/ui/data-table";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
-import { comma, formatDate, relativeTime, sizedAvatar } from "@/lib/format";
+import { comma, formatDateTime, relativeTime, sizedAvatar } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import {
   isEvent,
@@ -33,16 +33,6 @@ const COPY: Record<AudienceView, { title: string; empty: string; emptyHint: stri
     empty: "Not following anyone",
     emptyHint: "Run a sync to pull the accounts you follow.",
   },
-  not_following_back: {
-    title: "Not following back",
-    empty: "Everyone follows you back",
-    emptyHint: "Every account you follow also follows you.",
-  },
-  fans: {
-    title: "Fans",
-    empty: "No one-way followers",
-    emptyHint: "You follow back everyone who follows you.",
-  },
   repeat: {
     title: "Back and forth",
     empty: "No back-and-forth yet",
@@ -59,8 +49,6 @@ const COPY: Record<AudienceView, { title: string; empty: string; emptyHint: stri
 const EXPLAIN: Record<AudienceView, string> = {
   followers: "Everyone following you now, newest first.",
   following: "Every account you follow.",
-  not_following_back: "Accounts you follow that don't follow you.",
-  fans: "People who follow you that you don't follow back.",
   repeat: "People who followed and unfollowed you more than once. Most changes first.",
   unfollowed: "People who unfollowed you and haven't come back.",
 };
@@ -187,7 +175,7 @@ export default function AudiencePage() {
       cell: (row) => {
         const iso = isEvent(row) ? row.event_at : isRepeat(row) ? row.last_at : row.captured_at;
         return (
-          <span className="text-[12.5px] text-ink-3" title={formatDate(iso)}>
+          <span className="text-[12.5px] text-ink-3" title={formatDateTime(iso)}>
             {relativeTime(iso)}
           </span>
         );
@@ -230,14 +218,14 @@ export default function AudiencePage() {
     <div className="space-y-8">
       <PageHeading
         title="Audience"
-        description="Who follows you, who you follow, who follows back, and who keeps coming and going."
+        description="Who follows you, who you follow, who left, and who keeps coming and going."
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Summary
           label="Followers"
           value={stats.data?.total_followers}
-          sub={stats.data ? `${comma(stats.data.fans)} you don't follow back` : undefined}
+          sub={stats.data ? `${comma(stats.data.total_followed_events)} new since tracking began` : undefined}
           icon={<Users className="size-3.5" />}
           active={view === "followers"}
           onClick={() => setView("followers")}
@@ -251,12 +239,12 @@ export default function AudiencePage() {
           onClick={() => setView("following")}
         />
         <Summary
-          label="Not following back"
-          value={stats.data?.not_following_back}
-          sub="You follow them, they don't follow you"
-          icon={<UserX className="size-3.5" />}
-          active={view === "not_following_back"}
-          onClick={() => setView("not_following_back")}
+          label="Lost followers"
+          value={stats.data?.total_unfollowed_events}
+          sub="Unfollowed you and haven't come back"
+          icon={<UserMinus className="size-3.5" />}
+          active={view === "unfollowed"}
+          onClick={() => setView("unfollowed")}
         />
         <Summary
           label="Back and forth"
@@ -283,12 +271,6 @@ export default function AudiencePage() {
               </TabsTrigger>
               <TabsTrigger value="following" count={profile.data?.following}>
                 Following
-              </TabsTrigger>
-              <TabsTrigger value="not_following_back" count={stats.data?.not_following_back}>
-                Not following back
-              </TabsTrigger>
-              <TabsTrigger value="fans" count={stats.data?.fans}>
-                Fans
               </TabsTrigger>
               <TabsTrigger value="repeat" count={stats.data?.repeat}>
                 Back and forth
@@ -329,7 +311,7 @@ export default function AudiencePage() {
             ) : (
               <EmptyState
                 icon={
-                  view === "unfollowed" || view === "not_following_back" ? (
+                  view === "unfollowed" ? (
                     <PartyPopper className="size-6" />
                   ) : view === "repeat" ? (
                     <ArrowLeftRight className="size-6" />

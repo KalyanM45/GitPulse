@@ -48,7 +48,7 @@ export default function MetricsPage() {
         </label>
         {data?.counting_since && (
           <span className="ml-auto text-[12px] text-ink-3">
-            All-time totals, counted since {dayLabel(data.counting_since, true)}
+            All-time totals, counted since {dayLabel(data.counting_since)}
           </span>
         )}
       </div>
@@ -162,7 +162,7 @@ function Plans({ data }: { data: AdminMetrics | undefined }) {
       <div className="px-6">
         {data ? <Bars rows={rows} total={data.accounts.total} /> : <Skeleton className="h-28 w-full" />}
         <p className="mt-4 text-[12px] text-ink-3">
-          Admins are always on Pro Max, and so is everyone while billing is switched off.
+          Everyone starts on Free. Admins are always on Pro Max; anyone else gets Pro or Pro Max when it's given on the Members page (or, once billing is on, bought).
         </p>
       </div>
     </Panel>
@@ -246,7 +246,7 @@ function People({ data }: { data: AdminMetrics | undefined }) {
                     {p.plan ? PLAN_LABEL[p.plan] : <span className="text-ink-3">No account</span>}
                   </td>
                   <td className="px-3 py-3 text-ink-3" title={formatDateTime(p.joined_at)}>
-                    {p.joined_at ? dayLabel(p.joined_at, true) : "—"}
+                    {p.joined_at ? dayLabel(p.joined_at) : "—"}
                   </td>
                   <td className="px-3 py-3 text-ink-2" title={formatDateTime(p.last_at)}>
                     {p.last_at ? relativeTime(p.last_at) : "Never"}

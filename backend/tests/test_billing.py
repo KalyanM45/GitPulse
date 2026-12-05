@@ -59,8 +59,12 @@ def test_who_is_pro(monkeypatch):
     assert not plans.is_pro({"email": "a@x.com", "billing": {"status": "canceled",
                                                              "current_period_end": NOW - timedelta(days=1)}})
     assert not plans.is_pro({"email": "a@x.com", "billing": {"status": "incomplete"}})
+    # Billing off: nothing can be bought, but plans still apply. New people are
+    # Free; only an admin's grant (or being an admin) gives a paid plan.
     monkeypatch.setattr(config, "BILLING_ENABLED", False)
-    assert plans.is_pro(free)
+    assert not plans.is_pro(free)
+    assert plans.plan_of({"email": "a@x.com", "pro_granted": True, "granted_plan": "pro_max"}) == plans.PRO_MAX
+    assert plans.plan_of({"email": "admin@example.com"}) == plans.PRO_MAX
 
 
 def at(y, mo, d, hh=0, mm=0):

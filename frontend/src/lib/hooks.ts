@@ -51,8 +51,6 @@ export const keys = {
 export type AudienceView =
   | "followers"
   | "following"
-  | "not_following_back"
-  | "fans"
   | "repeat"
   | "unfollowed";
 
@@ -123,7 +121,6 @@ export const useAudience = (view: AudienceView, args: ListArgs) =>
       if (view === "followers") return api.followers(args, signal);
       if (view === "following") return api.following(args, signal);
       if (view === "repeat") return api.repeat(args, signal);
-      if (view === "not_following_back" || view === "fans") return api.relationship(view, args, signal);
       return api.unfollowed(args, signal);
     },
     placeholderData: keepPreviousData,
@@ -132,11 +129,6 @@ export const useAudience = (view: AudienceView, args: ListArgs) =>
 export const useAttention = () =>
   useQuery({ queryKey: keys.attention, queryFn: ({ signal }) => api.attention(signal) });
 
-export const useContributionsByRepo = () =>
-  useQuery({
-    queryKey: keys.contributionsByRepo,
-    queryFn: ({ signal }) => api.contributionsByRepo(signal),
-  });
 
 export const useRepos = (args: RepoListArgs) =>
   useQuery({

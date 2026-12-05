@@ -10,7 +10,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as RTooltip,
 import { TipBox, axisProps } from "@/components/dashboard/charts";
 import type { AdminInsights, AdminMetrics } from "@/lib/auth";
 import { ACCENT, CHART_INK } from "@/lib/chart-palette";
-import { comma, dayLabel, minutesLabel } from "@/lib/format";
+import { comma, dayLabel, minutesLabel, monthLabel } from "@/lib/format";
 
 export type DailyMetric = "people" | "minutes" | "sessions";
 
@@ -46,7 +46,7 @@ export function DailyChart({ data, metric }: { data: AdminInsights["daily"]; met
               const p = payload[0].payload as AdminInsights["daily"][number];
               return (
                 <TipBox
-                  title={dayLabel(p.day, true)}
+                  title={dayLabel(p.day)}
                   rows={[
                     { label: "People active", value: comma(p.people), color: metric === "people" ? ACCENT : undefined },
                     { label: "Time spent", value: minutesLabel(p.minutes), color: metric === "minutes" ? ACCENT : undefined },
@@ -65,13 +65,6 @@ export function DailyChart({ data, metric }: { data: AdminInsights["daily"]; met
 
 export type MonthlyMetric = "people" | "minutes" | "new_accounts";
 
-function monthLabel(m: string, withYear = false) {
-  return new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-US", {
-    month: "short",
-    year: withYear ? "numeric" : "2-digit",
-    timeZone: "UTC",
-  });
-}
 
 /** Month by month, one measure at a time (they don't share a scale). */
 export function MonthlyChart({ data, metric }: { data: AdminMetrics["monthly"]; metric: MonthlyMetric }) {
@@ -90,7 +83,7 @@ export function MonthlyChart({ data, metric }: { data: AdminMetrics["monthly"]; 
               const p = payload[0].payload as AdminMetrics["monthly"][number];
               return (
                 <TipBox
-                  title={monthLabel(p.month, true)}
+                  title={monthLabel(p.month)}
                   rows={[
                     { label: "People active", value: comma(p.people), color: metric === "people" ? ACCENT : undefined },
                     { label: "Time spent", value: minutesLabel(p.minutes), color: metric === "minutes" ? ACCENT : undefined },

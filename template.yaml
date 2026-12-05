@@ -36,6 +36,10 @@ Parameters:
     Description: open (prod; anyone with a verified email) or admins (dev; only AdminEmails get in)
   AdminEmails:
     Type: String
+  ContactEmail:
+    Type: String
+    Default: ""
+    Description: Shown on the Upgrade dialog for asking for a paid plan while billing is off. Empty = the first of AdminEmails.
   # Unused since sign-up opened to everyone (no invites, no request emails).
   # Kept so existing samconfig overrides still deploy; safe to drop from both.
   AllowedEmails:
@@ -165,6 +169,7 @@ Globals:
         CORS_ORIGINS: !Ref CorsOrigins
         ACCESS_MODE: !Ref AccessMode
         ADMIN_EMAILS: !Ref AdminEmails
+        CONTACT_EMAIL: !Ref ContactEmail
         GITHUB_USERNAME: !Ref GithubUsername
         DEMO_GITHUB_LOGIN: !Ref DemoGithubLogin
         DEMO_HIDE_PRIVATE_REPOS: !Ref DemoHidePrivateRepos

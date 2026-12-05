@@ -214,6 +214,16 @@ def fetch_repo_popular_paths(full_name: str) -> list:
     return resp.json() or []
 
 
+def fetch_profile_readme(login: str) -> str | None:
+    """The profile README (github.com/<login>/<login>), or None without one."""
+    resp = _get(f"https://api.github.com/repos/{login}/{login}/readme",
+                headers={**_headers(), "Accept": "application/vnd.github.raw+json"}, timeout=15)
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    return resp.text
+
+
 def fetch_user_created_year() -> int:
     resp = _post(
         "https://api.github.com/graphql",

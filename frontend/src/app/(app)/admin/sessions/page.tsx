@@ -84,7 +84,7 @@ function SessionsTab() {
         </label>
         {data?.tracking_since && (
           <span className="ml-auto text-[12px] text-ink-3">
-            Time spent is tracked since {dayLabel(data.tracking_since, true)}
+            Time spent is tracked since {dayLabel(data.tracking_since)}
           </span>
         )}
       </div>
@@ -295,7 +295,7 @@ function DailyTable({ data }: { data: AdminInsights["daily"] }) {
         <tbody className="tabular-nums text-ink-2">
           {rows.map((d) => (
             <tr key={d.day} className="border-t border-hairline">
-              <td className="py-1.5">{dayLabel(d.day, true)}</td>
+              <td className="py-1.5">{dayLabel(d.day)}</td>
               <td className="py-1.5 text-right">{comma(d.people)}</td>
               <td className="py-1.5 text-right">{minutesLabel(d.minutes)}</td>
               <td className="py-1.5 text-right">{comma(d.sessions)}</td>

@@ -17,7 +17,7 @@ import {
 } from "recharts";
 import { Skeleton } from "@/components/ui/primitives";
 import { ACCENT, CHART_INK, RAMP_6, SERIES } from "@/lib/chart-palette";
-import { bytes, comma, compact, parseApiDate } from "@/lib/format";
+import { bytes, comma, compact, dayLabel, monthLabel, parseApiDate } from "@/lib/format";
 import type { ContributionYearSummary, StarPoint } from "@/lib/types";
 
 export const SURFACE = "#0B0F14";
@@ -308,10 +308,7 @@ function StarHistoryChart({ points }: { points: StarPoint[] }) {
   );
   const span = data.length ? data[data.length - 1].t - data[0].t : 0;
   const tick = (t: number) =>
-    new Date(t).toLocaleDateString("en-US", {
-      timeZone: "UTC",
-      ...(span > 300 * DAY_MS ? { month: "short", year: "2-digit" } : { month: "short", day: "numeric" }),
-    });
+    span > 300 * DAY_MS ? monthLabel(new Date(t).toISOString()) : dayLabel(new Date(t).toISOString());
 
   return (
     <div className="h-48">
@@ -346,9 +343,7 @@ function StarHistoryChart({ points }: { points: StarPoint[] }) {
               const p = payload[0].payload as StarPoint & { t: number };
               return (
                 <TipBox
-                  title={new Date(p.t).toLocaleDateString("en-US", {
-                    timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
-                  })}
+                  title={dayLabel(new Date(p.t).toISOString())}
                   rows={[{ label: "Stars", value: comma(p.stars) }]}
                 />
               );

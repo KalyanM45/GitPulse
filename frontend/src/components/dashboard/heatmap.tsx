@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { Tooltip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
 import { HEAT as FILL } from "@/lib/chart-palette";
+import { dayLabel } from "@/lib/format";
 import type { ContributionWeek } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -105,12 +106,7 @@ export function ContributionHeatmap({
                             {day.contributionCount}
                           </span>{" "}
                           {day.contributionCount === 1 ? "contribution" : "contributions"} ·{" "}
-                          {new Date(day.date).toLocaleDateString("en-US", {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                            timeZone: "UTC",
-                          })}
+                          {dayLabel(day.date)}
                         </span>
                       }
                     >

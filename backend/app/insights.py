@@ -35,6 +35,7 @@ COLLECTIONS = {
     "follower_events": "Follows and unfollows",
     "contributions": "Contribution calendar",
     "contribution_repos": "Contributions per repository, last 12 months",
+    "profile_views": "Profile views, read daily from the README counter",
     "attention_items": "Issues and pull requests waiting for a reply",
     "meta": "Last sync times",
     "rate_limits": "API rate-limit counters",

@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/overlays";
 import { Badge, Input, SearchInput, Skeleton } from "@/components/ui/primitives";
 import { adminApi, authApi, authMessage, type Member, type Plan } from "@/lib/auth";
-import { relativeTime, sizedAvatar } from "@/lib/format";
+import { formatDate, relativeTime, sizedAvatar } from "@/lib/format";
 import { PLAN_NAMES } from "@/lib/plans";
 
 /** Whose profile the pop-up is showing. */
@@ -427,10 +427,6 @@ function GitHubLink({ login }: { login: string }) {
   );
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-}
-
 function PlanBadge({ m }: { m: Member }) {
   if (m.pro_on_other_github) return <Badge tone="warning">Paid plan · paused</Badge>;
   if (!m.plan || m.plan === "free") return <Badge tone="neutral">Free</Badge>;
@@ -468,7 +464,7 @@ function subscriptionText(m: Member): string {
   const s = m.subscription;
   if (!s) return "";
   const via = s.provider === "stripe" ? "Stripe" : "Razorpay";
-  const end = s.current_period_end ? new Date(s.current_period_end).toLocaleDateString() : null;
+  const end = s.current_period_end ? formatDate(s.current_period_end) : null;
   if (s.status === "canceled" || s.cancel_at_period_end) {
     return end && new Date(s.current_period_end!) > new Date()
       ? ` · ${via}, cancelled, paid plan until ${end}`

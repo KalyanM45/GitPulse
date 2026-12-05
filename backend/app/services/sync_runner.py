@@ -26,7 +26,7 @@ from .. import database, metrics
 from ..config import SYNC_WORKER_FUNCTION
 from ..tenant import Tenant, current, use
 from . import contributions_service, follower_service, following_service, github_service
-from . import profile_service, repo_health_service, repo_service, star_service, sync_state
+from . import profile_service, profile_views_service, repo_health_service, repo_service, star_service, sync_state
 
 log = logging.getLogger(__name__)
 
@@ -112,6 +112,7 @@ def _run_full_sync(progress: Callable[..., None]) -> dict:
         on_repo=lambda done, total, name: progress("repos", {"done": done, "total": total, "item": name}))
     progress("health")
     extras = _optional(repo_health_service.sync_health) | _optional(star_service.backfill_star_history)
+    extras |= _optional(profile_views_service.sync_profile_views)
     progress("contributions")
     contrib = contributions_service.sync_contributions()
 

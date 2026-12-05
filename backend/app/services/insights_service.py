@@ -293,7 +293,9 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
 
 # ── Contribution rhythm ────────────────────────────────────────────────────
 
-def _rhythm(db, today: date) -> dict:
+def _rhythm(db, today: date, start: date | None) -> dict:
+    """Streaks and working days within the range (from `start`; None = every
+    recorded year). The current streak is the live one, whatever the range."""
     counts: dict[date, int] = {}
     for doc in db["contributions"].find({}, {"weeks": 1}):
         for w in doc.get("weeks") or []:
@@ -302,21 +304,13 @@ def _rhythm(db, today: date) -> dict:
                 if d and d <= today:
                     counts[d] = day.get("contributionCount") or 0
     empty = {"current_streak": 0, "longest_streak": 0, "longest_start": None, "longest_end": None,
-             "active_days": 0, "contributions": 0, "weekday_avg": [0] * 7, "best_day": None,
+             "active_days": 0, "days": 0, "contributions": 0, "weekday_avg": [0] * 7, "best_day": None,
              "busiest_weekday": None}
     if not counts:
         return empty
 
     ordered = sorted(counts)
-    longest, run, run_start, best = 0, 0, None, (None, None)
-    for d in ordered:
-        if counts[d] > 0:
-            run_start = d if run == 0 else run_start
-            run += 1
-            if run > longest:
-                longest, best = run, (run_start, d)
-        else:
-            run = 0
+    run_start = None
 
     # A streak is still alive if today has nothing yet but yesterday did.
     current = 0
@@ -325,24 +319,75 @@ def _rhythm(db, today: date) -> dict:
         current += 1
         d -= timedelta(days=1)
 
-    year = [d for d in ordered if d > today - timedelta(days=365)]
+    window = [d for d in ordered if start is None or d >= start]
+    longest, best, run = 0, (None, None), 0
+    for d in window:
+        if counts[d] > 0:
+            run_start = d if run == 0 else run_start
+            run += 1
+            if run > longest:
+                longest, best = run, (run_start, d)
+        else:
+            run = 0
+
     sums, n = [0] * 7, [0] * 7
-    for d in year:
+    for d in window:
         wd = (d.weekday() + 1) % 7  # 0 = Sunday, as GitHub's calendar
         sums[wd] += counts[d]
         n[wd] += 1
     weekday_avg = [round(s / c, 2) if c else 0 for s, c in zip(sums, n)]
-    top = max(year, key=lambda d: counts[d], default=None)
+    top = max(window, key=lambda d: counts[d], default=None)
     return {
         "current_streak": current,
         "longest_streak": longest,
         "longest_start": best[0].isoformat() if best[0] else None,
         "longest_end": best[1].isoformat() if best[1] else None,
-        "active_days": sum(counts[d] > 0 for d in year),
-        "contributions": sum(counts[d] for d in year),
+        "active_days": sum(counts[d] > 0 for d in window),
+        "days": len(window),
+        "contributions": sum(counts[d] for d in window),
         "weekday_avg": weekday_avg,
         "busiest_weekday": max(range(7), key=lambda i: weekday_avg[i]) if any(weekday_avg) else None,
         "best_day": {"date": top.isoformat(), "count": counts[top]} if top and counts[top] else None,
+    }
+
+
+# ── Profile views ──────────────────────────────────────────────────────────
+
+def _profile_views(db, days: list[date], prev: list[date], bucket: int) -> dict:
+    """Views of the GitHub profile page, from the profile README's view counter
+    (read once a day by the sync; see profile_views_service). A day's figure is
+    what the counter gained since the read before; days without a read are null."""
+    from .profile_views_service import counter_status
+
+    status = counter_status()
+    rows = {r["date"]: r for r in db["profile_views"].find({}, {"_id": 0, "date": 1, "count": 1, "gained": 1})}
+    if not rows:
+        return {"enabled": status["enabled"], "source": status.get("source"), "total": None,
+                "gained": 0, "previous_gained": None, "series": [], "buckets": [], "tracking_since": None}
+    first = min(rows)
+    latest = rows[max(rows)]
+
+    def gained_on(d: date):
+        r = rows.get(d.isoformat())
+        return r.get("gained") if r else None
+
+    series = [{"date": d.isoformat(), "views": gained_on(d)} for d in days]
+    buckets = []
+    for chunk in _chunks(days, bucket):
+        vals = [v for v in (gained_on(d) for d in chunk) if v is not None]
+        buckets.append({"start": chunk[0].isoformat(), "end": chunk[-1].isoformat(),
+                        "views": sum(vals) if vals else None})
+    prev_vals = [gained_on(d) for d in prev]
+    prev_ok = bool(prev) and sum(v is not None for v in prev_vals) >= _MIN_COVERAGE * len(prev)
+    return {
+        "enabled": status["enabled"],
+        "source": status.get("source"),
+        "total": latest["count"],
+        "gained": sum(p["views"] or 0 for p in series),
+        "previous_gained": sum(v or 0 for v in prev_vals) if prev_ok else None,
+        "series": series,
+        "buckets": buckets,
+        "tracking_since": first,
     }
 
 
@@ -428,7 +473,8 @@ def get_insights(days: int = 30) -> dict:
         },
         "audience": _audience(db, span, prev, bucket, sync_days),
         "trending": trending[:30],
-        "rhythm": _rhythm(db, today),
+        "rhythm": _rhythm(db, today, start if days else None),
+        "profile_views": _profile_views(db, span, prev, bucket),
         "sources": _sources(repos),
         "last_sync": sync_days[-1].isoformat() if sync_days else None,
     }

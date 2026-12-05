@@ -20,6 +20,7 @@ import {
   Cell,
   ComposedChart,
   Line,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip as RTooltip,
   XAxis,
@@ -28,7 +29,7 @@ import {
 import { ACCENT, CHART_INK, SERIES } from "@/lib/chart-palette";
 import type { Insights, TrafficBucket } from "@/lib/types";
 import { Legend, SURFACE, TipBox, axisProps } from "./charts";
-import { comma, compact, dayLabel } from "@/lib/format";
+import { comma, compact, dayLabel, monthLabel } from "@/lib/format";
 
 const TOTAL = SERIES.commits; // indigo
 const UNIQUE = SERIES.reviews; // teal
@@ -37,16 +38,10 @@ const LOST = SERIES.issues; // amber
 
 const MARGIN = { top: 12, right: 16, left: 4, bottom: 0 };
 
-/** "Mar '26" on spans over ~10 months (day numbers mean little there), else "Mar 4". */
+/** "Mar 2026" on spans over ~10 months (day numbers mean little there), else "Mar 4". */
 function tickLabel(long: boolean) {
   return (v: string) =>
-    long
-      ? new Date(`${v.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-US", {
-          month: "short",
-          year: "2-digit",
-          timeZone: "UTC",
-        })
-      : dayLabel(v);
+    long ? monthLabel(v) : dayLabel(v);
 }
 
 function spanDays(first?: string, last?: string) {
@@ -69,8 +64,50 @@ function fromFirstRecorded<T>(rows: T[], recorded: (r: T) => boolean): T[] {
   return i <= 0 ? rows : rows.slice(i);
 }
 
+/** Stretches inside the chart with nothing recorded (no sync ran then, e.g. while
+ * the app was moving hosts). Each runs from the last recorded point before it to
+ * the first after (or the chart's end), so it can be shaded and bridged. */
+type Gap = { x1: string; x2: string; key: string };
+function findGaps<T>(rows: T[], recorded: (r: T) => boolean, x: (r: T) => string): Gap[] {
+  const out: Gap[] = [];
+  for (let i = 1; i < rows.length; i++) {
+    if (recorded(rows[i]) || !recorded(rows[i - 1])) continue;
+    let j = i;
+    while (j < rows.length && !recorded(rows[j])) j++;
+    out.push({ x1: x(rows[i - 1]), x2: x(rows[Math.min(j, rows.length - 1)]), key: `gap${out.length}` });
+    i = j;
+  }
+  return out;
+}
+
+/** Shading for the gaps. Recharts needs these as direct children, so it's a
+ * function returning elements rather than a component. */
+function gapAreas(gaps: Gap[]) {
+  return gaps.map((g) => (
+    <ReferenceArea
+      key={g.key}
+      x1={g.x1}
+      x2={g.x2}
+      fill="rgba(255,255,255,0.035)"
+      stroke="none"
+      ifOverflow="extendDomain"
+      label={{ value: "Not recorded", position: "insideTop", fill: CHART_INK.axis, fontSize: 10.5 }}
+    />
+  ));
+}
+
+/** Copy each gap's two edge values into its own key, so a dashed line can join them. */
+function withBridges<T extends Record<string, unknown>>(rows: T[], gaps: Gap[], field: string, x: (r: T) => string) {
+  if (!gaps.length) return rows;
+  return rows.map((r) => {
+    const extra: Record<string, unknown> = {};
+    for (const g of gaps) if (x(r) === g.x1 || (x(r) === g.x2 && r[field] != null)) extra[g.key] = r[field];
+    return { ...r, ...extra };
+  });
+}
+
 function bucketRange(start: string, end: string) {
-  return start === end ? dayLabel(start, true) : `${dayLabel(start)} – ${dayLabel(end, true)}`;
+  return start === end ? dayLabel(start) : `${dayLabel(start)} – ${dayLabel(end)}`;
 }
 
 export function bucketNoun(bucketDays: number) {
@@ -110,13 +147,15 @@ export function TrafficChart({
         }));
     return fromFirstRecorded(all, (r) => r.views !== null);
   }, [grouped, traffic.buckets, traffic.days]);
+  const gaps = useMemo(() => findGaps(rows, (r) => r.views !== null, (r) => r.start), [rows]);
+  const data = useMemo(() => withBridges(rows, gaps, metric, (r) => r.start), [rows, gaps, metric]);
   const long = spanDays(rows[0]?.start, rows[rows.length - 1]?.end) > 300;
 
   return (
     <>
       <div className="h-80 min-w-0 px-4">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={rows} margin={MARGIN}>
+          <ComposedChart data={data} margin={MARGIN}>
             <defs>
               <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={TOTAL} stopOpacity={0.3} />
@@ -126,13 +165,15 @@ export function TrafficChart({
             <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
             <XAxis {...xAxis("start", long)} />
             <YAxis {...yAxis} />
+            {gapAreas(gaps)}
             <RTooltip
               cursor={{ stroke: CHART_INK.axis, strokeDasharray: "3 3" }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const p = payload[0].payload as TrafficRow;
                 const title = bucketRange(p.start, p.end);
-                if (p[metric] === null) return <TipBox title={title} rows={[{ label: noun, value: "No data" }]} />;
+                if (p[metric] === null)
+                  return <TipBox title={title} rows={[{ label: noun, value: "Not recorded (no sync ran)" }]} />;
                 const partial = p.span > 1 && p.recorded_days < p.span;
                 return (
                   <TipBox
@@ -167,6 +208,21 @@ export function TrafficChart({
               activeDot={{ r: 4, fill: UNIQUE, stroke: SURFACE, strokeWidth: 2 }}
               animationDuration={700}
             />
+            {gaps.map((g) => (
+              <Line
+                key={g.key}
+                dataKey={g.key}
+                stroke={TOTAL}
+                strokeOpacity={0.55}
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
+                connectNulls
+                dot={false}
+                activeDot={false}
+                isAnimationActive={false}
+                legendType="none"
+              />
+            ))}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
@@ -176,6 +232,7 @@ export function TrafficChart({
           { label: metric === "views" ? "Unique visitors" : "Unique cloners", color: UNIQUE },
         ]}
       />
+      {gaps.length > 0 && <GapNote />}
     </>
   );
 }
@@ -214,7 +271,7 @@ export function TotalArea({
               const p = payload[0].payload as { date: string } & Record<string, number | null>;
               return (
                 <TipBox
-                  title={dayLabel(p.date, true)}
+                  title={dayLabel(p.date)}
                   rows={[{ label, value: p[field] === null ? "Not tracked yet" : comma(p[field]) }]}
                 />
               );
@@ -249,6 +306,7 @@ export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
   );
   const per = bucketNoun(audience.bucket_days);
   const long = spanDays(data[0]?.start, data[data.length - 1]?.end) > 300;
+  const gaps = useMemo(() => findGaps(data, (b) => b.gained != null, (b) => b.start), [data]);
   return (
     <>
       <div className="h-72 min-w-0 px-4">
@@ -257,6 +315,7 @@ export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
             <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
             <XAxis {...xAxis("start", long)} />
             <YAxis {...yAxis} tickFormatter={(v: number) => yTick(Math.abs(v))} />
+            {gapAreas(gaps)}
             <RTooltip
               cursor={{ fill: "rgba(255,255,255,0.035)" }}
               content={({ active, payload }) => {
@@ -289,6 +348,66 @@ export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
           { label: `Lost per ${per}`, color: LOST },
         ]}
       />
+      {gaps.length > 0 && <GapNote />}
+    </>
+  );
+}
+
+function GapNote() {
+  return (
+    <p className="px-6 pb-4 text-[11.5px] text-ink-3">
+      Shaded stretches weren&apos;t recorded: no sync ran then, and GitHub only keeps the last 14 days, so they
+      can&apos;t be filled in later.
+    </p>
+  );
+}
+
+/* ── Profile views per day or week ─────────────────────────────────────────── */
+
+export function ProfileViewBars({ views, bucketDays }: { views: Insights["profile_views"]; bucketDays: number }) {
+  const data = useMemo(
+    () =>
+      fromFirstRecorded(
+        bucketDays > 1 && views.buckets.length
+          ? views.buckets
+          : views.series.map((d) => ({ start: d.date, end: d.date, views: d.views })),
+        (b) => b.views != null,
+      ),
+    [views, bucketDays],
+  );
+  const gaps = useMemo(() => findGaps(data, (b) => b.views != null, (b) => b.start), [data]);
+  const long = spanDays(data[0]?.start, data[data.length - 1]?.end) > 300;
+  return (
+    <>
+      <div className="h-64 min-w-0 px-4">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} barCategoryGap="20%" margin={MARGIN}>
+            <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
+            <XAxis {...xAxis("start", long)} />
+            <YAxis {...yAxis} />
+            {gapAreas(gaps)}
+            <RTooltip
+              cursor={{ fill: "rgba(255,255,255,0.035)" }}
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const b = payload[0].payload as (typeof data)[number];
+                return (
+                  <TipBox
+                    title={bucketRange(b.start, b.end)}
+                    rows={[
+                      b.views == null
+                        ? { label: "Not recorded", value: "no sync ran" }
+                        : { label: "Profile views", value: comma(b.views), color: ACCENT },
+                    ]}
+                  />
+                );
+              }}
+            />
+            <Bar dataKey="views" fill={ACCENT} radius={[4, 4, 0, 0]} maxBarSize={18} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      {gaps.length > 0 && <GapNote />}
     </>
   );
 }

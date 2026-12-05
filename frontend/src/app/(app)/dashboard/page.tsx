@@ -2,32 +2,35 @@
 
 import {
   BookMarked,
-  Download,
   Eye,
-  GitFork,
+  GitCommitHorizontal,
   GitPullRequest,
   MessageSquare,
   Star,
+  UserRound,
   Users,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { AttentionPanel, HygienePanel, OpenWorkStrip, WorkByRepoPanel } from "@/components/dashboard/health";
+import { AttentionPanel, HygienePanel, OpenWorkStrip } from "@/components/dashboard/health";
 import { ContributionHeatmap } from "@/components/dashboard/heatmap";
-import { RangeTabs, RhythmPanel, SourcesPanels, TrendsPanels } from "@/components/dashboard/insights";
+import {
+  HighlightsPanel,
+  RangeTabs,
+  RhythmPanel,
+  SourcesPanels,
+  TrendsPanels,
+  rangeName,
+  signed,
+} from "@/components/dashboard/insights";
 import { KpiGrid, type Kpi } from "@/components/dashboard/kpi";
 import { TopRepos } from "@/components/dashboard/top-repos";
 import { LastSynced } from "@/components/shell/topbar";
 import { Panel, PanelHeader } from "@/components/ui/card";
-import {
-  Dropdown,
-  DropdownContent,
-  DropdownItem,
-  DropdownTrigger,
-} from "@/components/ui/overlays";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { PageHeading, Skeleton } from "@/components/ui/primitives";
 import { comma, dayLabel } from "@/lib/format";
 import { useBasePath } from "@/lib/paths";
@@ -36,8 +39,6 @@ import {
   useAttention,
   useContributionYear,
   useContributions,
-  useContributionsByRepo,
-  useFollowerStats,
   useInsights,
   useReposOverview,
 } from "@/lib/hooks";
@@ -57,18 +58,24 @@ const LanguageDonut = dynamic(
 export default function DashboardPage() {
   // "" on the real dashboard, "/demo" in the demo: keeps links in the same section.
   const base = useBasePath();
-  const stats = useFollowerStats();
   const repos = useReposOverview();
   const attention = useAttention();
-  const work = useContributionsByRepo();
   const contrib = useContributions();
+  // One range for the whole page: every figure and chart that can follow it does.
+  // (Referrers and popular pages can't: GitHub keeps only 14 days of them.)
   const [range, setRange] = useState<InsightRange>(30);
   const insights = useInsights(range);
+  const ins = insights.data;
+  const within = rangeName(range);
 
   // Default to the most recent year we actually have data for — not `new Date()`,
   // which would 404 in January before the first sync of the year.
   const availableYears = useMemo(
-    () => (contrib.data?.years ?? []).map((y) => y.year).sort((a, b) => b - a),
+    () =>
+      (contrib.data?.years ?? [])
+        .filter((y, i, all) => y.total_contributions > 0 || all.length === 1)
+        .map((y) => y.year)
+        .sort((a, b) => b - a),
     [contrib.data],
   );
   const [year, setYear] = useState<number | null>(null);
@@ -77,36 +84,50 @@ export default function DashboardPage() {
   const yearData = useContributionYear(activeYear);
 
   const t = attention.data?.totals;
-  // Eight cards in two even rows: reach first, then what needs doing.
+  const pv = ins?.profile_views;
+  // Eight cards in two even rows: reach over the chosen range, then what needs doing now.
   const kpis: Kpi[] = [
     {
       label: "Followers",
-      value: stats.data?.total_followers,
+      value: ins?.audience.total,
       icon: Users,
-      sub: stats.data ? `${comma(stats.data.mutual)} you follow back` : undefined,
+      sub: ins
+        ? ins.audience.tracking_since
+          ? `${signed(ins.audience.net)} ${within}`
+          : "Changes tracked from your first sync"
+        : undefined,
     },
     {
       label: "Stars",
-      value: repos.data?.total_stars,
+      value: ins?.stars.total ?? repos.data?.total_stars,
       icon: Star,
-      sub: repos.data ? `across ${comma(repos.data.total_repos)} repositories` : undefined,
+      sub: ins ? `+${comma(ins.stars.gained)} ${within}` : undefined,
     },
     {
       label: "Repository views",
-      value: repos.data?.total_views,
+      value: ins?.traffic.views,
       icon: Eye,
-      // Accumulated history, not GitHub's 14 days: say what the window is.
-      sub: repos.data
-        ? `${comma(repos.data.total_views_unique)} unique · ${repos.data.traffic_days_recorded} days recorded`
+      sub: ins
+        ? ins.traffic.views_change != null
+          ? `${ins.traffic.views_change >= 0 ? "+" : "−"}${Math.abs(Math.round(ins.traffic.views_change * 100))}% vs the ${range} days before`
+          : `${comma(ins.traffic.clones)} clones ${within}`
         : undefined,
     },
     {
-      label: "Repositories",
-      value: repos.data?.total_repos,
-      icon: BookMarked,
-      sub: repos.data
-        ? `${comma(repos.data.public_repos)} public · ${comma(repos.data.private_repos)} private`
+      label: "Profile views",
+      value: pv?.tracking_since ? pv.gained : undefined,
+      icon: UserRound,
+      sub: pv
+        ? pv.tracking_since
+          ? `${within}${pv.total != null ? ` · ${comma(pv.total)} all time` : ""}`
+          : "Add a view counter to your README"
         : undefined,
+    },
+    {
+      label: "Contributions",
+      value: ins?.rhythm.contributions,
+      icon: GitCommitHorizontal,
+      sub: ins ? `on ${comma(ins.rhythm.active_days)} days ${within}` : undefined,
     },
     {
       label: "Needs your reply",
@@ -122,16 +143,12 @@ export default function DashboardPage() {
       sub: t ? (t.bot_prs_open ? `${comma(t.bot_prs_open)} from bots` : `${comma(t.open_issues)} open issues`) : undefined,
     },
     {
-      label: "Release downloads",
-      value: t?.release_downloads,
-      icon: Download,
-      sub: t ? `${comma(t.releases)} releases` : undefined,
-    },
-    {
-      label: "Forks",
-      value: repos.data?.total_forks,
-      icon: GitFork,
-      sub: repos.data ? `${comma(repos.data.total_watchers)} watching` : undefined,
+      label: "Repositories",
+      value: repos.data?.total_repos,
+      icon: BookMarked,
+      sub: repos.data
+        ? `${comma(repos.data.public_repos)} public · ${comma(repos.data.private_repos)} private`
+        : undefined,
     },
   ];
 
@@ -141,13 +158,20 @@ export default function DashboardPage() {
     <div className="space-y-14">
       <PageHeading
         title="Overview"
-        description="Your reach, what needs you, and where your work goes. All from the last sync."
-        action={<LastSynced at={repos.data?.synced_at} />}
+        description={
+          <>
+            {r ? `${dayLabel(r.start)} – ${dayLabel(r.end)}` : "Your reach and what needs you"}
+            <span className="mx-2 text-ink-3">·</span>
+            <LastSynced at={repos.data?.synced_at} />
+          </>
+        }
+        action={<RangeTabs value={range} onChange={setRange} />}
       />
 
-      <Section title="Snapshot" description="Where things stand as of the last sync">
-        <KpiGrid fourUp kpis={kpis} loading={stats.isLoading || repos.isLoading || attention.isLoading} />
-      </Section>
+      <div className="space-y-6">
+        <KpiGrid fourUp kpis={kpis} loading={insights.isLoading || repos.isLoading || attention.isLoading} />
+        <HighlightsPanel data={ins} loading={insights.isLoading} />
+      </div>
 
       <Section title="Needs attention" description="What is waiting on you, and what could use a tidy-up">
         <OpenWorkStrip data={attention.data} loading={attention.isLoading} />
@@ -157,11 +181,7 @@ export default function DashboardPage() {
         </div>
       </Section>
 
-      <Section
-        title="Trends"
-        description={r ? `${dayLabel(r.start, true)} – ${dayLabel(r.end, true)}` : "How things moved over time"}
-        action={<RangeTabs value={range} onChange={setRange} />}
-      >
+      <Section title="Trends" description={`How things moved ${within}`}>
         <TrendsPanels
           data={insights.data}
           loading={insights.isLoading}
@@ -201,28 +221,22 @@ export default function DashboardPage() {
                 : "Every day you contributed"
             }
             action={
-              availableYears.length > 0 && (
-                <Dropdown>
-                  <DropdownTrigger asChild>
-                    <Button variant="secondary" size="sm">
-                      {activeYear ?? "—"}
-                    </Button>
-                  </DropdownTrigger>
-                  <DropdownContent>
+              availableYears.length > 1 && (
+                <Tabs value={String(activeYear)} onValueChange={(v) => setYear(Number(v))}>
+                  <TabsList>
                     {availableYears.map((y) => (
-                      <DropdownItem key={y} onSelect={() => setYear(y)} selected={y === activeYear}>
+                      <TabsTrigger key={y} value={String(y)}>
                         {y}
-                      </DropdownItem>
+                      </TabsTrigger>
                     ))}
-                  </DropdownContent>
-                </Dropdown>
+                  </TabsList>
+                </Tabs>
               )
             }
           />
           <ContributionHeatmap weeks={yearData.data?.weeks} loading={contrib.isLoading || yearData.isLoading} />
         </Panel>
         <RhythmPanel data={insights.data} loading={insights.isLoading} />
-        <WorkByRepoPanel data={work.data} loading={work.isLoading} />
       </Section>
     </div>
   );

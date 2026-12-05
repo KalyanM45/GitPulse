@@ -1,145 +1,159 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
-import { Check, ChevronDown, Sparkles, X } from "lucide-react";
+import { Check, Mail, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/overlays";
 import { Badge } from "@/components/ui/primitives";
-import { planFeatures, UPGRADE_PROMPT_KEY } from "@/lib/plans";
+import type { AppUser, Billing } from "@/lib/auth";
+import { PLAN_NAMES, planFeatures, UPGRADE_PROMPT_KEY } from "@/lib/plans";
 
-type View = "open" | "minimized" | "closed";
+type Ctx = { open: () => void; canUpgrade: boolean };
+const UpgradeContext = createContext<Ctx>({ open: () => {}, canUpgrade: false });
+
+/** Opens the Upgrade dialog (the topbar's Upgrade button). No-op outside the app. */
+export const useUpgrade = () => useContext(UpgradeContext);
 
 /**
- * Free users see this card once per sign-in. It never blocks the page: no
- * overlay, it can be minimized to a small button or closed for the session.
+ * The Upgrade dialog, and when it opens on its own: once, the first time a Free
+ * user signs in on this browser. After that only from the Upgrade button.
  */
-export function UpgradePrompt() {
+export function UpgradeProvider({ children }: { children: ReactNode }) {
   const { appUser } = useAuth();
-  const [view, setView] = useState<View | null>(null);
-  const key = appUser ? UPGRADE_PROMPT_KEY + appUser.id : null;
+  const [isOpen, setOpen] = useState(false);
+  const billing = appUser?.billing;
+  const canUpgrade = !!billing && billing.plan !== "pro_max";
 
   useEffect(() => {
-    if (!key) return;
-    const saved = sessionStorage.getItem(key);
-    setView(saved === "minimized" || saved === "closed" ? saved : "open");
-  }, [key]);
+    if (!appUser || billing?.plan !== "free") return;
+    const key = UPGRADE_PROMPT_KEY + appUser.id;
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, new Date().toISOString());
+    // Let the dashboard paint first, so the dialog doesn't land on a blank page.
+    const t = setTimeout(() => setOpen(true), 1200);
+    return () => clearTimeout(t);
+  }, [appUser, billing?.plan]);
 
-  const billing = appUser?.billing;
-  if (!key || !billing?.enabled || billing.plan !== "free" || !view || view === "closed") return null;
-
-  const change = (v: View) => {
-    sessionStorage.setItem(key, v);
-    setView(v);
-  };
-  const { pro } = planFeatures(billing);
+  const open = useCallback(() => setOpen(true), []);
+  const value = useMemo(() => ({ open, canUpgrade }), [open, canUpgrade]);
 
   return (
-    <div className="fixed right-4 bottom-4 z-40 sm:right-6 sm:bottom-6">
-      <AnimatePresence mode="wait" initial={false}>
-        {view === "minimized" ? (
-          <motion.div
-            key="pill"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            className="flex items-center gap-1 rounded-full border border-hairline bg-base/90 p-1 shadow-xl backdrop-blur-xl"
+    <UpgradeContext.Provider value={value}>
+      {children}
+      {appUser && billing && (
+        <Dialog open={isOpen} onOpenChange={setOpen}>
+          <DialogContent
+            title={billing.enabled ? "Upgrade your plan" : "Get more from GitPulse"}
+            description={`You're on ${PLAN_NAMES[billing.plan]}.`}
+            className="w-[min(94vw,30rem)]"
           >
-            <Button variant="primary" size="sm" className="gap-1.5 rounded-full" onClick={() => change("open")}>
-              <Sparkles className="size-3.5" /> Upgrade to Pro
-            </Button>
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={() => change("closed")}
-              className="rounded-full p-1.5 text-ink-3 hover:bg-glass hover:text-ink"
-            >
-              <X className="size-3.5" />
-            </button>
-          </motion.div>
-        ) : (
-          <motion.section
-            key="card"
-            role="dialog"
-            aria-label="Upgrade to GitPulse Pro"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 12 }}
-            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-            className="w-[min(380px,calc(100vw-2rem))] rounded-2xl border border-hairline bg-base/95 shadow-2xl backdrop-blur-xl"
-          >
-            <header className="flex items-start justify-between gap-3 px-5 pt-5">
-              <div>
-                <div className="flex items-center gap-2 text-[15px] font-semibold text-ink">
-                  <Sparkles className="size-4 text-indigo-lift" /> Upgrade to Pro
-                </div>
-                <p className="mt-1 text-[12.5px] text-ink-3">
-                  You&apos;re on Free: data refreshes every other day, and there&apos;s no &ldquo;Sync now&rdquo;.
-                </p>
-              </div>
-              <div className="flex shrink-0 gap-0.5">
-                <button
-                  type="button"
-                  aria-label="Minimize"
-                  onClick={() => change("minimized")}
-                  className="rounded-md p-1.5 text-ink-3 hover:bg-glass hover:text-ink"
-                >
-                  <ChevronDown className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Close"
-                  onClick={() => change("closed")}
-                  className="rounded-md p-1.5 text-ink-3 hover:bg-glass hover:text-ink"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-            </header>
+            {billing.enabled ? (
+              <OnSale billing={billing} close={() => setOpen(false)} />
+            ) : (
+              <ComingSoon user={appUser} billing={billing} close={() => setOpen(false)} />
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
+    </UpgradeContext.Provider>
+  );
+}
 
-            <ul className="space-y-2 px-5 pt-4">
-              {pro.map((f) => (
-                <li key={f} className="flex items-start gap-2 text-[13px] text-ink-2">
-                  <Check className="mt-0.5 size-3.5 shrink-0 text-indigo-lift" />
-                  {f}
-                </li>
-              ))}
-            </ul>
+function Features({ items }: { items: string[] }) {
+  return (
+    <ul className="space-y-2">
+      {items.map((f) => (
+        <li key={f} className="flex items-start gap-2 text-[13px] text-ink-2">
+          <Check className="mt-0.5 size-3.5 shrink-0 text-indigo-lift" />
+          {f}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
-            <div className="space-y-2 px-5 pt-4">
-              {billing.providers.map((p) => (
-                <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-hairline px-3.5 py-2.5">
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-medium text-ink">
-                      {p.id === "razorpay" ? "Razorpay" : "Stripe"} <span className="text-ink-3">· {p.region}</span>
-                    </div>
-                    <div className="text-[12px] text-ink-3">
-                      Pro {p.plans.pro.price} · Pro Max {p.plans.pro_max.price}
-                    </div>
-                  </div>
-                  {p.available ? (
-                    <Button asChild variant="primary" size="sm">
-                      <Link href="/billing" onClick={() => change("minimized")}>Upgrade</Link>
-                    </Button>
-                  ) : (
-                    <Badge tone="neutral">Coming soon</Badge>
-                  )}
-                </div>
-              ))}
-            </div>
+/** Billing on: what Pro adds, and the way to the Billing page. */
+function OnSale({ billing, close }: { billing: Billing; close: () => void }) {
+  const f = planFeatures(billing);
+  return (
+    <div className="space-y-5 px-6 py-5">
+      <Features items={(billing.plan === "pro" ? f.pro_max : f.pro).filter((x) => !x.startsWith("Everything in"))} />
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={close}>
+          Maybe later
+        </Button>
+        <Button asChild variant="primary" size="sm">
+          <Link href="/billing" onClick={close}>
+            See plans
+          </Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
 
-            <div className="flex items-center justify-between px-5 pt-3 pb-4">
-              <Link href="/billing" onClick={() => change("minimized")} className="text-[12.5px] text-indigo-lift hover:underline">
-                Compare plans
-              </Link>
-              <Button variant="ghost" size="sm" onClick={() => change("closed")}>
-                Maybe later
-              </Button>
-            </div>
-          </motion.section>
+/** Billing off: paid plans are being built; ask for early access by email. */
+function ComingSoon({ user, billing, close }: { user: AppUser; billing: Billing; close: () => void }) {
+  const f = planFeatures(billing);
+  const email = billing.contact_email;
+  const login = user.github.login;
+  const mailto = email
+    ? `mailto:${email}?subject=${encodeURIComponent("GitPulse early access request")}&body=${encodeURIComponent(
+        `Hi,\n\nI'd like early access to GitPulse Pro / Pro Max.\n\nGitHub account: ${
+          login ? "@" + login : "(not connected)"
+        }\nWhat I'd use it for:\n\nThanks!`,
+      )}`
+    : null;
+
+  return (
+    <div className="space-y-5 px-6 py-5">
+      <div className="rounded-xl border border-hairline bg-white/[0.02] px-4 py-3">
+        <div className="text-[12px] font-medium tracking-wide text-ink-3 uppercase">Your plan</div>
+        <p className="mt-1 text-[13px] text-ink-2">
+          {billing.plan === "free"
+            ? "Free: your data refreshes automatically every 48 hours. “Sync now” isn't included."
+            : `${PLAN_NAMES[billing.plan]}: your data refreshes automatically every ${
+                billing.plans[billing.plan].sync_every_hours
+              } hours.`}
+        </p>
+      </div>
+
+      <div>
+        <div className="mb-2.5 flex items-center gap-2">
+          <Sparkles className="size-4 text-indigo-lift" />
+          <span className="text-[13.5px] font-medium text-ink">Pro and Pro Max</span>
+          <Badge tone="brand">Coming soon</Badge>
+        </div>
+        <Features items={f.pro_max.filter((x) => !x.startsWith("Everything in"))} />
+      </div>
+
+      <p className="text-[13px] leading-relaxed text-ink-3">
+        Paid plans are still in development. If you need fresher data in the meantime, request early access
+        {email ? (
+          <>
+            {" "}at{" "}
+            <a href={mailto!} className="text-indigo-lift hover:underline">
+              {email}
+            </a>
+          </>
+        ) : null}{" "}
+        and we&apos;ll set you up.
+      </p>
+
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={close}>
+          Maybe later
+        </Button>
+        {mailto && (
+          <Button asChild variant="primary" size="sm" className="gap-1.5">
+            <a href={mailto} onClick={close}>
+              <Mail className="size-3.5" /> Request early access
+            </a>
+          </Button>
         )}
-      </AnimatePresence>
+      </div>
     </div>
   );
 }

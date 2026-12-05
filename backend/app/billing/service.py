@@ -142,6 +142,8 @@ def public_billing(user: dict) -> dict:
             "can_manage_payment": b.get("provider") == "stripe" and bool(b.get("customer_id")),
         } if b else None,
         "providers": available_providers() if config.BILLING_ENABLED else [],
+        # Where to ask for a paid plan while they aren't on sale.
+        "contact_email": None if config.BILLING_ENABLED else (config.CONTACT_EMAIL or None),
         # Every plan's allowance, for the comparison table.
         "plans": {p: plans.limits(p) for p in plans.PLANS},
         "sync": {

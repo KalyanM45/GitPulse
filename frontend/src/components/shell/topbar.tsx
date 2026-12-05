@@ -1,18 +1,18 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, LogIn, LogOut, Menu, RefreshCw, TriangleAlert } from "lucide-react";
+import { Check, LogIn, LogOut, Menu, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { useUpgrade } from "@/components/billing/upgrade-prompt";
 import { useBasePath } from "@/lib/paths";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
-import { relativeTime, sizedAvatar } from "@/lib/format";
-import { localTime } from "@/lib/plans";
+import { comma, formatDateTime, relativeTime, sizedAvatar } from "@/lib/format";
 import { useProfile, useSync, useSyncWatcher } from "@/lib/hooks";
 import { SyncLine, SyncStatusText } from "./sync-progress";
 import { cn } from "@/lib/utils";
@@ -55,8 +55,9 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const sync = useSync();
   const { user, appUser, signOut, reloadAppUser } = useAuth();
   // "Sync now" isn't in Free and is capped on Pro: say so on the button instead
-  // of letting them press it and be refused.
-  const syncInfo = appUser?.billing?.enabled ? appUser.billing.sync : null;
+  // of letting them press it and be refused. (Plans apply with billing off too.)
+  const syncInfo = appUser?.billing?.sync ?? null;
+  const upgrade = useUpgrade();
   const blocked = syncInfo?.manual_blocked ?? null;
   const left = syncInfo?.manual_left_today;
   // The demo is read-only: no Sync button there.
@@ -115,7 +116,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const runSync = () => {
     sync.mutate(undefined, {
       onSuccess: (r) => {
-        const bits = [`${r.total_followers.toLocaleString()} followers`];
+        const bits = [`${comma(r.total_followers)} followers`];
         if (r.new_followers) bits.push(`+${r.new_followers} new`);
         if (r.lost_followers) bits.push(`−${r.lost_followers} lost`);
         if (r.renamed) bits.push(`${r.renamed} renamed`);
@@ -156,7 +157,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                 running
                   ? "Pulling the latest data from GitHub"
                   : blocked
-                    ? `${blocked.message} Next automatic sync: ${localTime(syncInfo!.next_scheduled_at)}.`
+                    ? `${blocked.message} Next automatic sync: ${formatDateTime(syncInfo!.next_scheduled_at)}.`
                     : typeof left === "number"
                       ? `Pull the latest data from GitHub. ${left} of ${syncInfo!.manual_per_day} left today (resets 00:00 UTC).`
                       : "Pull the latest data from GitHub"
@@ -179,7 +180,12 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                 </Button>
               </span>
             </Tooltip>
-
+            {upgrade.canUpgrade && (
+              <Button variant="primary" size="sm" onClick={upgrade.open} className="gap-1.5">
+                <Sparkles className="size-3.5" />
+                Upgrade
+              </Button>
+            )}
               </>
             )}
             <div className="h-6 w-px bg-hairline" aria-hidden />

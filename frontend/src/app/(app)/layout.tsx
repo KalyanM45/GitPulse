@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { NoAccess } from "@/components/access/no-access";
 import { useAuth } from "@/components/auth/auth-provider";
 import { AuthLoading } from "@/components/auth/auth-ui";
-import { UpgradePrompt } from "@/components/billing/upgrade-prompt";
+import { UpgradeProvider } from "@/components/billing/upgrade-prompt";
 import { AppShell } from "@/components/shell/app-shell";
 
 /**
@@ -37,9 +37,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   if (status !== "authenticated" || needsOnboarding) return <AuthLoading />;
 
   return (
-    <AppShell>
-      {children}
-      <UpgradePrompt />
-    </AppShell>
+    <UpgradeProvider>
+      <AppShell>{children}</AppShell>
+    </UpgradeProvider>
   );
 }

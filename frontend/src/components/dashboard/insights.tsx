@@ -15,7 +15,7 @@
  */
 
 import { motion } from "framer-motion";
-import { ArrowDownRight, ArrowUpRight, ExternalLink } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ExternalLink, Lightbulb } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -57,7 +57,7 @@ export const RANGES: { value: InsightRange; label: string }[] = [
   { value: 0, label: "All time" },
 ];
 
-const signed = (n: number) => (n > 0 ? `+${comma(n)}` : n < 0 ? `−${comma(-n)}` : "0");
+export const signed = (n: number) => (n > 0 ? `+${comma(n)}` : n < 0 ? `−${comma(-n)}` : "0");
 const plural = (n: number, one: string, many = `${one}s`) => `${comma(n)} ${n === 1 ? one : many}`;
 
 /** "Daily", "Weekly" or "Fortnightly": how the chart groups a range this long. */
@@ -65,7 +65,7 @@ function bucketTitle(bucketDays: number) {
   return bucketDays <= 1 ? "Daily" : bucketDays === 7 ? "Weekly" : "Fortnightly";
 }
 
-function rangeName(days: InsightRange) {
+export function rangeName(days: InsightRange) {
   return days === 0 ? "since tracking began" : `in the last ${days} days`;
 }
 
@@ -218,7 +218,7 @@ function TrafficPanel({ data, loading }: { data: Insights | undefined; loading: 
           {
             label: "Busiest day",
             value: summary?.peak ? comma(summary.peak[metric] ?? 0) : "—",
-            sub: summary?.peak ? dayLabel(summary.peak.date, true) : undefined,
+            sub: summary?.peak ? dayLabel(summary.peak.date) : undefined,
           },
         ]}
       />
@@ -249,7 +249,7 @@ function AudiencePanel({ data, loading }: { data: Insights | undefined; loading:
         title="Audience"
         description={
           tracked
-            ? `Followers ${rangeName(days)} · tracked since ${dayLabel(a!.tracking_since!, true)}`
+            ? `Followers ${rangeName(days)} · tracked since ${dayLabel(a!.tracking_since!)}`
             : "Followers gained and lost over time"
         }
         action={
@@ -586,8 +586,8 @@ export function SourcesPanels({ data, loading }: { data: Insights | undefined; l
           title="Top referrers"
           description={
             s?.referrers.length
-              ? `Sites that sent ${comma(s.referral_views)} views in the last 14 days`
-              : "Sites that send visitors to your repositories"
+              ? `Sites that sent ${comma(s.referral_views)} views · last 14 days (GitHub's limit)`
+              : "Sites that send visitors to your repositories · last 14 days (GitHub's limit)"
           }
         />
         <RailList
@@ -604,7 +604,7 @@ export function SourcesPanels({ data, loading }: { data: Insights | undefined; l
         />
       </Panel>
       <Panel>
-        <PanelHeader title="Popular pages" description="Most visited pages of your repositories in the last 14 days" />
+        <PanelHeader title="Popular pages" description="Most visited pages of your repositories · last 14 days (GitHub's limit)" />
         <RailList
           first="Page"
           loading={loading}
@@ -642,13 +642,14 @@ export function TrendsPanels({
     <div className={cn("space-y-6 transition-opacity duration-300", updating && "opacity-60")} aria-busy={updating}>
       <TrafficPanel data={data} loading={loading} />
       <AudiencePanel data={data} loading={loading} />
+      <ProfileViewsPanel data={data} loading={loading} />
       <StarsPanel data={data} loading={loading} />
       <TrendingPanel data={data} loading={loading} />
     </div>
   );
 }
 
-/* ── Contribution rhythm (last 365 days; not tied to the range) ────────────── */
+/* ── Contribution rhythm (over the selected range; the current streak is always live) ── */
 
 function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
@@ -667,9 +668,9 @@ export function RhythmPanel({ data, loading }: { data: Insights | undefined; loa
       <PanelHeader
         title="Contribution rhythm"
         description={
-          r?.busiest_weekday != null
-            ? `Over the last year you contribute most on ${WEEKDAY_NAMES[r.busiest_weekday]}s`
-            : "Streaks and the days you work on, over the last year"
+          r?.busiest_weekday != null && data
+            ? `${data.range.days === 0 ? "Across everything recorded" : `Over the last ${data.range.days} days`}, you contribute most on ${WEEKDAY_NAMES[r.busiest_weekday]}s`
+            : "Streaks and the days you work on"
         }
       />
       {loading || !r ? (
@@ -685,13 +686,17 @@ export function RhythmPanel({ data, loading }: { data: Insights | undefined; loa
             <Stat
               label="Longest streak"
               value={plural(r.longest_streak, "day")}
-              sub={r.longest_start ? `${dayLabel(r.longest_start)} – ${dayLabel(r.longest_end, true)}` : undefined}
+              sub={r.longest_start ? `${dayLabel(r.longest_start)} – ${dayLabel(r.longest_end)}` : undefined}
             />
-            <Stat label="Active days" value={comma(r.active_days)} sub={`${comma(r.contributions)} contributions`} />
+            <Stat
+              label="Active days"
+              value={r.days ? `${comma(r.active_days)} of ${comma(r.days)}` : comma(r.active_days)}
+              sub={`${comma(r.contributions)} contributions`}
+            />
             <Stat
               label="Best day"
               value={r.best_day ? comma(r.best_day.count) : "—"}
-              sub={r.best_day ? dayLabel(r.best_day.date, true) : undefined}
+              sub={r.best_day ? dayLabel(r.best_day.date) : undefined}
             />
           </div>
           <div className="min-w-0">
@@ -702,4 +707,165 @@ export function RhythmPanel({ data, loading }: { data: Insights | undefined; loa
       )}
     </Panel>
   );
+}
+
+/* ── Profile views (komarev counter in the profile README) ─────────────────── */
+
+const ProfileBars = dynamic(() => import("./trend-charts").then((m) => m.ProfileViewBars), {
+  ssr: false,
+  loading: chartLoading("h-64"),
+});
+
+/** For an API that predates profile views (frontend deployed first). */
+const NO_PROFILE_VIEWS: Insights["profile_views"] = {
+  enabled: false, source: null, total: null, gained: 0, previous_gained: null, series: [], buckets: [], tracking_since: null,
+};
+
+function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; loading: boolean }) {
+  const p = data ? (data.profile_views ?? NO_PROFILE_VIEWS) : undefined;
+  const days = data?.range.days ?? 30;
+  const tracking = !!p?.tracking_since;
+  const change =
+    p && p.previous_gained != null && p.previous_gained > 0 ? (p.gained - p.previous_gained) / p.previous_gained : null;
+  return (
+    <Panel>
+      <PanelHeader
+        title="Profile views"
+        description={
+          tracking
+            ? `Visits to your GitHub profile page ${rangeName(days)} · read daily from your README's view counter`
+            : "Visits to your GitHub profile page"
+        }
+      />
+      {loading || !p ? (
+        <Skeleton className="mx-6 mb-6 h-64" />
+      ) : !p.enabled && !tracking ? (
+        <Empty className="h-auto py-8">
+          GitHub doesn&apos;t share profile visits. To track them, add a view counter to your profile README (the
+          repository named after your username), for example{" "}
+          <code className="rounded bg-white/[0.06] px-1 py-0.5 text-[12px] text-ink-2">
+            ![](https://komarev.com/ghpvc/?username=YOUR-USERNAME)
+          </code>
+          . GitPulse picks it up at the next sync.
+        </Empty>
+      ) : (
+        <>
+          <StatStrip
+            items={[
+              {
+                label: "Views",
+                value: tracking ? comma(p.gained) : "—",
+                extra: <Delta change={change} label={`${comma(p.previous_gained ?? 0)} views in the ${days} days before`} />,
+              },
+              { label: "All-time count", value: p.total != null ? comma(p.total) : "—", sub: "As the counter shows it" },
+              {
+                label: "Daily average",
+                value: (() => {
+                  const known = p.series.filter((d) => d.views != null).length;
+                  return known ? comma(Math.round(p.gained / known)) : "—";
+                })(),
+              },
+              {
+                label: "Tracking since",
+                value: p.tracking_since ? dayLabel(p.tracking_since) : "—",
+              },
+            ]}
+          />
+          {tracking ? (
+            <div className="border-t border-hairline pt-5">
+              <ProfileBars views={p} bucketDays={data!.range.bucket_days} />
+            </div>
+          ) : (
+            <Empty>Your view counter was found. Daily figures start after the next sync.</Empty>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/* ── Highlights: what changed, in plain sentences ─────────────────────────── */
+
+/** A handful of sentences worked out from the range's data. Each line only
+ * appears when the figures behind it exist; nothing is estimated. */
+export function HighlightsPanel({ data, loading }: { data: Insights | undefined; loading: boolean }) {
+  const lines = useMemo(() => (data ? highlights(data) : []), [data]);
+  return (
+    <Panel>
+      <PanelHeader
+        title="Highlights"
+        description={data ? `What stood out ${rangeName(data.range.days)}` : "What stood out"}
+      />
+      {loading || !data ? (
+        <div className="space-y-3 px-6 pb-6">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-5 w-3/4" />
+          ))}
+        </div>
+      ) : !lines.length ? (
+        <p className="px-6 pb-6 text-[13px] text-ink-3">Nothing to report yet. Highlights fill in as syncs record data.</p>
+      ) : (
+        <ul className="grid gap-x-8 gap-y-3 px-6 pb-6 md:grid-cols-2">
+          {lines.map((l) => (
+            <li key={l} className="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-ink-2">
+              <Lightbulb className="mt-1 size-3.5 shrink-0 text-indigo-lift" aria-hidden />
+              <span>{l}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function pctText(change: number) {
+  const pct = Math.round(Math.abs(change) * 100);
+  return `${change >= 0 ? "up" : "down"} ${pct}%`;
+}
+
+function highlights(d: Insights): string[] {
+  const out: string[] = [];
+  const span = d.range.days === 0 ? "" : ` than the ${d.range.days} days before`;
+  const t = d.traffic;
+  if (t.recorded_days > 0) {
+    out.push(
+      t.views_change != null
+        ? `Repository views are ${pctText(t.views_change)}: ${comma(t.views)}, against ${comma(t.previous_views ?? 0)}${span.replace(" than", " in")}.`
+        : `Your repositories had ${plural(t.views, "view")} and ${plural(t.clones, "clone")}.`,
+    );
+    const peak = t.days.reduce<(typeof t.days)[number] | null>(
+      (b, x) => (x.views !== null && (b === null || x.views > (b.views ?? 0)) ? x : b),
+      null,
+    );
+    if (peak && peak.views) out.push(`Your busiest day for views was ${dayLabel(peak.date)}, with ${comma(peak.views)}.`);
+  }
+  const a = d.audience;
+  if (a.tracking_since && (a.gained || a.lost)) {
+    out.push(`You gained ${plural(a.gained, "follower")} and lost ${comma(a.lost)}, a net change of ${signed(a.net)}.`);
+  }
+  if (d.stars.gained > 0) {
+    const top = [...d.trending].sort((x, y) => y.stars_gained - x.stars_gained)[0];
+    out.push(
+      top && top.stars_gained > 0
+        ? `You picked up ${plural(d.stars.gained, "star")}; ${top.name} gained the most (${signed(top.stars_gained)}).`
+        : `You picked up ${plural(d.stars.gained, "star")}.`,
+    );
+  }
+  const mostViewed = [...d.trending].sort((x, y) => y.views - x.views)[0];
+  if (mostViewed && mostViewed.views > 0) {
+    out.push(`${mostViewed.name} drew the most visitors, with ${plural(mostViewed.views, "view")}.`);
+  }
+  const ref = d.sources.referrers[0];
+  if (ref) out.push(`${ref.referrer} sent you the most traffic in the last 14 days (${plural(ref.count, "view")}).`);
+  const p = d.profile_views ?? NO_PROFILE_VIEWS;
+  if (p.tracking_since && p.gained > 0) out.push(`Your GitHub profile was viewed ${plural(p.gained, "time")}.`);
+  const r = d.rhythm;
+  if (r.contributions > 0) {
+    out.push(
+      `You made ${plural(r.contributions, "contribution")} on ${plural(r.active_days, "day")}` +
+        (r.busiest_weekday != null ? `, most often on ${WEEKDAY_NAMES[r.busiest_weekday]}s.` : "."),
+    );
+  }
+  if (r.current_streak >= 2) out.push(`You're on a ${r.current_streak}-day contribution streak.`);
+  return out;
 }

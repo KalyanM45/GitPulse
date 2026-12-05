@@ -283,9 +283,9 @@ export function Pagination({
       className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline px-5 py-4"
     >
       <p className="tnum text-[13px] text-ink-3">
-        <span className="text-ink-2">{from.toLocaleString()}</span>–
-        <span className="text-ink-2">{to.toLocaleString()}</span> of{" "}
-        <span className="text-ink-2">{total.toLocaleString()}</span>
+        <span className="text-ink-2">{from.toLocaleString("en-US")}</span>–
+        <span className="text-ink-2">{to.toLocaleString("en-US")}</span> of{" "}
+        <span className="text-ink-2">{total.toLocaleString("en-US")}</span>
       </p>
 
       <div className="flex items-center gap-1">

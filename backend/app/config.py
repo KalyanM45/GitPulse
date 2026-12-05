@@ -51,6 +51,11 @@ ADMIN_EMAILS = {
     e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()
 }
 
+# Where people write to ask for Pro or Pro Max while paid plans aren't on sale
+# (shown on the Upgrade dialog). Defaults to the first of ADMIN_EMAILS.
+CONTACT_EMAIL = (os.getenv("CONTACT_EMAIL", "").strip()
+                 or next((e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()), ""))
+
 # Encrypts users' GitHub tokens at rest. Any long random string; MUST stay the same
 # once set (changing it makes every stored token unreadable, so users would have to
 # reconnect GitHub).
@@ -76,9 +81,11 @@ APP_URL = os.getenv("APP_URL", "http://localhost:3000").rstrip("/")
 
 
 # ── Billing (Pro subscription) ──
-# Off: everyone gets every feature (Pro Max), exactly as before billing existed.
-# On:  users are on Free unless they hold an active Pro or Pro Max subscription;
-#      admins always have Pro Max. What each plan gets is in billing/plans.py.
+# Either way, people are on Free unless an admin gives them Pro or Pro Max (or,
+# with billing on, they buy one); admins always have Pro Max.
+# Off: nothing can be bought; the app says paid plans are coming soon and points
+#      to CONTACT_EMAIL. On: checkout and subscriptions work.
+# What each plan gets is in billing/plans.py.
 #      Subscriptions are sold through Razorpay (India: UPI, cards, netbanking)
 #      and/or Stripe (international cards), whichever are configured.
 BILLING_ENABLED = os.getenv("BILLING_ENABLED", "false").lower() in ("1", "true", "yes")

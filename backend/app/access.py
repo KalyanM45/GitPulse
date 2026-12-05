@@ -176,8 +176,7 @@ def list_members() -> list[dict]:
             "avatar_url": gh.get("avatar_url"),
             "last_seen_at": _iso(u.get("last_seen_at")),
             # The plan they have, or will have once they sign up. "paid" means a
-            # subscription grants Pro (as opposed to admins, a grant, or everyone
-            # while billing is switched off).
+            # subscription grants Pro (as opposed to being an admin or a grant).
             "plan": plans.plan_of({**u, "email": email, "pro_granted": granted,
                                    "granted_plan": u.get("granted_plan") or grants.get(email)}),
             "paid": paid,

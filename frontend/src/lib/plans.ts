@@ -1,8 +1,8 @@
 import type { Billing, Plan } from "@/lib/auth";
 
-/** sessionStorage key prefix for the upgrade prompt's state; cleared on sign-out
- *  so the prompt shows again at the next sign-in. */
-export const UPGRADE_PROMPT_KEY = "gitpulse:upgrade-prompt:";
+/** localStorage key prefix: set once the Upgrade dialog has opened by itself for
+ *  a user (their first sign-in on this browser), so it doesn't open again. */
+export const UPGRADE_PROMPT_KEY = "gitpulse:upgrade-shown:";
 
 export const PLAN_NAMES: Record<Plan, string> = { free: "Free", pro: "Pro", pro_max: "Pro Max" };
 
@@ -39,9 +39,4 @@ export function planFeatures(billing: Billing): Record<Plan, string[]> {
   };
 }
 
-/** "Dec 6, 05:30" in the viewer's time zone, for a UTC instant from the API. */
-export function localTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-  });
-}
+

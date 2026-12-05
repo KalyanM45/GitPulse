@@ -410,8 +410,10 @@ export interface Insights {
     longest_start: string | null;
     longest_end: string | null;
     active_days: number;
+    /** Calendar days in the range that have contribution data. */
+    days: number;
     contributions: number;
-    /** Average contributions per weekday over the last year; index 0 = Sunday. */
+    /** Average contributions per weekday in the range; index 0 = Sunday. */
     weekday_avg: number[];
     busiest_weekday: number | null;
     best_day: { date: string; count: number } | null;
@@ -420,6 +422,17 @@ export interface Insights {
     referrers: { referrer: string; count: number; uniques: number; repos: number }[];
     paths: { repo: string; path: string; title: string; count: number; uniques: number }[];
     referral_views: number;
+  };
+  /** Profile page views, from the profile README's komarev counter (read daily). */
+  profile_views: {
+    enabled: boolean;
+    source: string | null;
+    total: number | null;
+    gained: number;
+    previous_gained: number | null;
+    series: { date: string; views: number | null }[];
+    buckets: { start: string; end: string; views: number | null }[];
+    tracking_since: string | null;
   };
   last_sync: string | null;
 }
