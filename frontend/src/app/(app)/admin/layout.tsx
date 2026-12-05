@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, MonitorSmartphone, ShieldCheck, UserCheck } from "lucide-react";
+import { Activity, BarChart3, MonitorSmartphone, ShieldCheck, UserCheck } from "lucide-react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -23,6 +23,12 @@ const SECTIONS = [
     description: "Who's online, when people were last seen, how much they use GitPulse, and every signed-in device.",
   },
   {
+    href: "/admin/metrics",
+    label: "Metrics",
+    icon: BarChart3,
+    description: "All-time numbers: how many people have accounts, how many use GitPulse, and their total sessions and hours.",
+  },
+  {
     href: "/admin/access",
     label: "Access",
     icon: UserCheck,
@@ -30,7 +36,7 @@ const SECTIONS = [
   },
 ];
 
-/** The admin console: Overview, Sessions and Access, behind one admin check. */
+/** The admin console: Overview, Sessions, Metrics and Access, behind one admin check. */
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const { appUser } = useAuth();
   const pathname = usePathname();

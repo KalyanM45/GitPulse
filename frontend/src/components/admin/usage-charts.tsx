@@ -8,7 +8,7 @@
 
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
 import { TipBox, axisProps } from "@/components/dashboard/charts";
-import type { AdminInsights } from "@/lib/auth";
+import type { AdminInsights, AdminMetrics } from "@/lib/auth";
 import { ACCENT, CHART_INK } from "@/lib/chart-palette";
 import { comma, dayLabel, minutesLabel } from "@/lib/format";
 
@@ -57,6 +57,50 @@ export function DailyChart({ data, metric }: { data: AdminInsights["daily"]; met
             }}
           />
           <Bar dataKey={metric} fill={ACCENT} radius={[4, 4, 0, 0]} maxBarSize={18} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export type MonthlyMetric = "people" | "minutes" | "new_accounts";
+
+function monthLabel(m: string, withYear = false) {
+  return new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    year: withYear ? "numeric" : "2-digit",
+    timeZone: "UTC",
+  });
+}
+
+/** Month by month, one measure at a time (they don't share a scale). */
+export function MonthlyChart({ data, metric }: { data: AdminMetrics["monthly"]; metric: MonthlyMetric }) {
+  const show = (v: number) => (metric === "minutes" ? minutesLabel(v) : comma(v));
+  return (
+    <div className="h-60 min-w-0 px-4 pb-4">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} barCategoryGap="22%" margin={{ top: 12, right: 16, left: 4, bottom: 0 }}>
+          <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
+          <XAxis dataKey="month" {...axisProps} tickFormatter={(v: string) => monthLabel(v)} tickMargin={10} />
+          <YAxis {...axisProps} width={44} tickMargin={6} allowDecimals={false} tickCount={4} tickFormatter={show} />
+          <RTooltip
+            cursor={{ fill: "rgba(255,255,255,0.035)" }}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const p = payload[0].payload as AdminMetrics["monthly"][number];
+              return (
+                <TipBox
+                  title={monthLabel(p.month, true)}
+                  rows={[
+                    { label: "People active", value: comma(p.people), color: metric === "people" ? ACCENT : undefined },
+                    { label: "Time spent", value: minutesLabel(p.minutes), color: metric === "minutes" ? ACCENT : undefined },
+                    { label: "New accounts", value: comma(p.new_accounts), color: metric === "new_accounts" ? ACCENT : undefined },
+                  ]}
+                />
+              );
+            }}
+          />
+          <Bar dataKey={metric} fill={ACCENT} radius={[4, 4, 0, 0]} maxBarSize={28} />
         </BarChart>
       </ResponsiveContainer>
     </div>

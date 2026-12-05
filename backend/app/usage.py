@@ -1,0 +1,193 @@
+"""All-time usage figures for the admin console's Metrics tab.
+
+How many people have accounts, how many have used GitPulse, and how many
+sessions and hours they have spent in it, in total and per person. The totals
+come from `usage_totals` (see auth/sessions.py), which is kept forever; the
+month-by-month chart comes from `activity`, kept 400 days.
+"""
+
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+from pymongo.errors import DuplicateKeyError
+
+from . import access, database
+from .auth.sessions import SLOT_MINUTES, aware
+from .billing import plans
+
+_BACKFILL_ID = "usage_totals_backfill"
+MONTHS = 12
+
+
+def _iso(dt) -> str | None:
+    dt = aware(dt)
+    return dt.isoformat() if dt else None
+
+
+def _day_start(day: str) -> datetime:
+    return datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
+
+
+def backfill_once() -> bool:
+    """Fill `usage_totals` from what's still stored, the first time it's needed.
+
+    Counting started when usage_totals was added; before that, sessions older
+    than 90 days and activity older than 400 are already gone, so totals from
+    before then are as complete as what was left. Sets (not adds) every figure:
+    anything counted since is in the stored data too.
+    """
+    db = database.get_db()
+    try:
+        db["meta"].insert_one({"_id": _BACKFILL_ID, "at": datetime.now(timezone.utc)})
+    except DuplicateKeyError:
+        return False
+
+    people: dict[str, dict] = defaultdict(lambda: {"minutes": 0, "active_days": 0, "sessions": 0,
+                                                   "first_at": None, "last_at": None, "email": ""})
+
+    def seen(p: dict, first, last) -> None:
+        first, last = aware(first), aware(last)
+        if first and (p["first_at"] is None or first < p["first_at"]):
+            p["first_at"] = first
+        if last and (p["last_at"] is None or last > p["last_at"]):
+            p["last_at"] = last
+
+    for a in db["activity"].find({}, {"uid": 1, "email": 1, "day": 1, "slots": 1, "last_at": 1}):
+        if not a.get("uid"):
+            continue
+        p = people[a["uid"]]
+        p["minutes"] += len(set(a.get("slots") or [])) * SLOT_MINUTES
+        p["active_days"] += 1
+        p["email"] = p["email"] or a.get("email", "")
+        seen(p, _day_start(a["day"]) if a.get("day") else None, a.get("last_at"))
+
+    for s in db["sessions"].find({}, {"uid": 1, "email": 1, "ended_by": 1, "first_seen_at": 1, "last_seen_at": 1}):
+        if not s.get("uid"):
+            continue
+        p = people[s["uid"]]
+        if s.get("ended_by") != "replaced":
+            p["sessions"] += 1
+        p["email"] = p["email"] or s.get("email", "")
+        seen(p, s.get("first_seen_at"), s.get("last_seen_at"))
+
+    for uid, p in people.items():
+        db["usage_totals"].update_one({"_id": uid}, {"$set": p}, upsert=True)
+    return True
+
+
+def _month(dt: datetime) -> str:
+    return dt.strftime("%Y-%m")
+
+
+def _months_back(now: datetime, n: int) -> list[str]:
+    y, m = now.year, now.month
+    out = []
+    for _ in range(n):
+        out.append(f"{y:04d}-{m:02d}")
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+    return list(reversed(out))
+
+
+def compute(include_admins: bool) -> dict:
+    backfill_once()
+    db = database.get_db()
+    now = datetime.now(timezone.utc)
+
+    def counted(email: str) -> bool:
+        return include_admins or not access.is_admin(email or "")
+
+    users = [u for u in db["users"].find({}) if counted(u.get("email", ""))]
+    totals = {t["_id"]: t for t in db["usage_totals"].find({}) if counted(t.get("email", ""))}
+
+    # ── One row per person: everyone with an account, plus anyone who used it
+    # under an account that's gone since.
+    rows = []
+    by_plan = {plans.FREE: 0, plans.PRO: 0, plans.PRO_MAX: 0}
+    seen_uids = set()
+    for u in users:
+        plan = plans.plan_of(u)
+        by_plan[plan] = by_plan.get(plan, 0) + 1
+        uid = u.get("firebase_uid")
+        seen_uids.add(uid)
+        t = totals.get(uid) or {}
+        rows.append(_row(u.get("email", ""), plan, u, t))
+    for uid, t in totals.items():
+        if uid not in seen_uids:
+            rows.append(_row(t.get("email", ""), None, None, t))
+    rows.sort(key=lambda r: (r["minutes"], r["sessions"]), reverse=True)
+
+    used = [r for r in rows if r["minutes"] or r["sessions"]]
+    minutes = sum(r["minutes"] for r in rows)
+    sessions_total = sum(r["sessions"] for r in rows)
+    days_total = sum(r["active_days"] for r in rows)
+
+    def active_within(days: int) -> int:
+        since = now - timedelta(days=days)
+        return sum(1 for r in used if r["last_at"] and datetime.fromisoformat(r["last_at"]) >= since)
+
+    first = min((aware(t.get("first_at")) for t in totals.values() if t.get("first_at")), default=None)
+
+    # ── Month by month, from day-by-day activity.
+    months = _months_back(now, MONTHS)
+    oldest = _day_start(months[0] + "-01").date().isoformat()
+    per_month = {m: {"month": m, "people": set(), "minutes": 0, "person_days": 0, "new_accounts": 0}
+                 for m in months}
+    for a in db["activity"].find({"day": {"$gte": oldest}}, {"uid": 1, "email": 1, "day": 1, "slots": 1}):
+        if not counted(a.get("email", "")):
+            continue
+        b = per_month.get(a["day"][:7])
+        if b is None:
+            continue
+        b["people"].add(a.get("uid"))
+        b["minutes"] += len(set(a.get("slots") or [])) * SLOT_MINUTES
+        b["person_days"] += 1
+    for u in users:
+        created = aware(u.get("created_at"))
+        if created and _month(created) in per_month:
+            per_month[_month(created)]["new_accounts"] += 1
+    monthly = [{**b, "people": len(b["people"])} for b in per_month.values()]
+
+    return {
+        "generated_at": now.isoformat(),
+        "include_admins": include_admins,
+        "counting_since": _iso(first),
+        "accounts": {
+            "total": len(users),
+            "github_connected": sum(1 for u in users if (u.get("github") or {}).get("token_enc")),
+            "by_plan": by_plan,
+            "new_30d": sum(1 for u in users if aware(u.get("created_at")) and aware(u["created_at"]) >= now - timedelta(days=30)),
+        },
+        "usage": {
+            "people_used": len(used),
+            "never_used": len(rows) - len(used),
+            "minutes": minutes,
+            "sessions": sessions_total,
+            "active_days": days_total,
+            "avg_minutes_per_person": round(minutes / len(used), 1) if used else 0,
+            "avg_sessions_per_person": round(sessions_total / len(used), 1) if used else 0,
+            "avg_session_minutes": round(minutes / sessions_total, 1) if sessions_total else 0,
+            "active_7d": active_within(7),
+            "active_30d": active_within(30),
+        },
+        "monthly": monthly,
+        "people": rows,
+    }
+
+
+def _row(email: str, plan: str | None, user: dict | None, t: dict) -> dict:
+    gh = (user or {}).get("github") or {}
+    return {
+        "email": email,
+        "admin": access.is_admin(email),
+        "plan": plan,
+        "has_account": user is not None,
+        "github_login": gh.get("login"),
+        "joined_at": _iso((user or {}).get("created_at")),
+        "sessions": int(t.get("sessions") or 0),
+        "minutes": int(t.get("minutes") or 0),
+        "active_days": int(t.get("active_days") or 0),
+        "first_at": _iso(t.get("first_at")),
+        "last_at": _iso(t.get("last_at")),
+    }

@@ -22,6 +22,7 @@ COLLECTIONS = {
     "users": "Accounts: email, GitHub link, plan",
     "sessions": "Sign-ins, one per device (incl. ended ones, kept 90 days so their tokens stay refused)",
     "activity": "Minutes used, per person per day",
+    "usage_totals": "All-time sessions, minutes and days used, per person (never cleared)",
     "session_cutoffs": "\"Sign out everywhere\" times",
     "access_requests": "Requests for access",
     "invites": "Invited emails",

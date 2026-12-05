@@ -100,14 +100,15 @@ frontend switches on `code` and shows `message`.
 | GET | `/api/admin/members` | admin | Everyone with access, with sign-up and GitHub status |
 | POST | `/api/admin/invites` | admin | Invite an email directly |
 | DELETE | `/api/admin/invites/{email}` | admin | Remove access (immediate) |
+| GET | `/api/admin/metrics?include_admins=` | admin | All-time totals: accounts by plan, people who used it, sessions, hours, per person, month by month (`usage.py`, `usage_totals`) |
 
 ### Dashboard data (guard: tenant; also mounted read-only under `/demo/api/*`)
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/profile` | Cached GitHub profile (`?refresh=1` forces a refetch) |
+| GET | `/api/profile` | Cached GitHub profile (`?refresh=1` forces a refetch, at most 10 an hour per account) |
 | GET | `/api/sync-status` | `{last_sync_at}`, polled by open tabs |
-| POST | `/api/sync` | Full sync, inline (local use and scripts; too long for Lambda's 30 s API timeout on big accounts). Same Free-plan limit. |
+| POST | `/api/sync` | Full sync, inline (local use and scripts; too long for Lambda's 30 s API timeout on big accounts). Limited by the caller's own plan, like `/api/github/sync`. There is no per-part sync (`/api/repos/sync`, `/api/contributions/sync` were removed: they skipped the plan limit). |
 | GET | `/api/followers` | Current followers (paginated, searchable) |
 | GET | `/api/followers/stats` | Totals |
 | GET | `/api/followers/unfollowed` | People who left and haven't come back |

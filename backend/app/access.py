@@ -80,7 +80,7 @@ def has_access(email: str) -> bool:
     return _db()["invites"].find_one({"_id": email}, {"_id": 1}) is not None
 
 
-# ── Rate limiting for the public request form ──────────────────────────────
+# ── Rate limiting ────────────────────────────────────────────────────────────
 
 def _hit(key: str, limit: int, window_seconds: int) -> bool:
     bucket = int(_now().timestamp() // window_seconds)
@@ -98,6 +98,13 @@ def _hit(key: str, limit: int, window_seconds: int) -> bool:
     return doc["count"] <= limit
 
 
+def allow(key: str, limit: int, window_seconds: int) -> bool:
+    """Count one use of `key`; False once it's been used `limit` times in the
+    current window. Key it by account, not IP: X-Forwarded-For is whatever a
+    caller sends when they call the API directly."""
+    return _hit(key, limit, window_seconds)
+
+
 # ── Requests ─────────────────────────────────────────────────────────────────
 
 def submit_request(email: str, name: str, github: str, note: str, ip: str) -> tuple[dict, bool]:
@@ -113,7 +120,7 @@ def submit_request(email: str, name: str, github: str, note: str, ip: str) -> tu
     note = (note or "").strip()[:500]
     if github and not _GITHUB_RE.match(github):
         raise AccessError(422, "invalid_github", "That doesn't look like a GitHub username.")
-    if not _hit(f"access-request-ip:{ip}", 5, 3600):
+    if not _hit(f"access-request-ip:{ip}", 5, 3600) or not _hit(f"access-request:{email}", 5, 3600):
         raise AccessError(429, "rate_limited", "Too many requests. Please try again later.")
 
     ok = {"status": "received", "message": "Thanks! Your request has been received."}

@@ -20,12 +20,19 @@ Replaced and ended sessions are kept (hidden) only so their tokens stay refused.
 Time spent: while the app is open and in use, the browser checks in about once a
 minute. Each 2-minute block with a request counts as 2 active minutes, both on
 the session and in `activity` (one document per person per day).
+
+Sessions go after 90 days and activity after 400, so each person's all-time
+totals (sessions, minutes, days used) are also counted in `usage_totals`, which
+is never cleared. Minutes there come from `activity`, so two devices open at
+once count the time once.
 """
 
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Request
+from pymongo.errors import DuplicateKeyError
 
 from .. import database
 
@@ -53,6 +60,25 @@ def _cutoffs():
 
 def _activity():
     return database.get_db()["activity"]
+
+
+def _totals():
+    return database.get_db()["usage_totals"]
+
+
+log = logging.getLogger(__name__)
+
+
+def _count(uid: str, email: str, now: datetime, **inc: int) -> None:
+    """Add to this person's all-time totals. Never fails the request."""
+    try:
+        _totals().update_one({"_id": uid}, {
+            "$inc": inc,
+            "$set": {"email": email, "last_at": now},
+            "$min": {"first_at": now},
+        }, upsert=True)
+    except Exception:
+        log.exception("Couldn't update usage totals")
 
 
 def _now() -> datetime:
@@ -89,15 +115,25 @@ def slot_of(now: datetime) -> int:
 
 def _record_activity(uid: str, email: str, now: datetime) -> None:
     day = now.date().isoformat()
-    _activity().update_one(
-        {"_id": f"{uid}:{day}"},
-        {
-            "$addToSet": {"slots": slot_of(now) % SLOTS_PER_DAY},
-            "$set": {"email": email, "last_at": now, "expires_at": now + ACTIVITY_KEEP_FOR},
-            "$setOnInsert": {"uid": uid, "day": day},
-        },
-        upsert=True,
-    )
+    slot = slot_of(now) % SLOTS_PER_DAY
+    try:
+        # Matches only while this block isn't recorded yet, so the totals below
+        # count each 2-minute block once, however many devices are open.
+        res = _activity().update_one(
+            {"_id": f"{uid}:{day}", "slots": {"$ne": slot}},
+            {
+                "$push": {"slots": slot},
+                "$set": {"email": email, "last_at": now, "expires_at": now + ACTIVITY_KEEP_FOR},
+                "$setOnInsert": {"uid": uid, "day": day},
+            },
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        return  # already counted (the day's document exists and has this block)
+    if res.upserted_id is not None:
+        _count(uid, email, now, minutes=SLOT_MINUTES, active_days=1)
+    elif res.modified_count:
+        _count(uid, email, now, minutes=SLOT_MINUTES)
 
 
 def touch(claims: dict, request: Request) -> bool:
@@ -142,14 +178,17 @@ def touch(claims: dict, request: Request) -> bool:
         "ended_at": None,
     }}, upsert=True)
     if res.upserted_id is not None:
+        replaced = 0
         if device:
             # Same browser, new sign-in (e.g. after the GitHub popup): the old
             # session is over, so there's one row per device, not one per popup.
-            _col().update_many(
+            replaced = _col().update_many(
                 {"uid": claims["sub"], "device_id": device, "ended_at": None,
                  "signed_in_at": {"$lt": started}},
                 {"$set": {"ended_at": now, "ended_by": "replaced"}},
-            )
+            ).modified_count
+        if not replaced:
+            _count(claims["sub"], email, now, sessions=1)
         _record_activity(claims["sub"], email, now)
     return True
 

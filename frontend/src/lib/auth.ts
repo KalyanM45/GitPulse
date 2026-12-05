@@ -387,6 +387,41 @@ export const demoApi = {
   },
 };
 
+/** All-time usage, from GET /api/admin/metrics. */
+export interface AdminMetrics {
+  generated_at: string;
+  include_admins: boolean;
+  /** When the earliest still-stored use happened: totals start there. */
+  counting_since: string | null;
+  accounts: { total: number; github_connected: number; by_plan: Record<Plan, number>; new_30d: number };
+  usage: {
+    people_used: number;
+    never_used: number;
+    minutes: number;
+    sessions: number;
+    active_days: number;
+    avg_minutes_per_person: number;
+    avg_sessions_per_person: number;
+    avg_session_minutes: number;
+    active_7d: number;
+    active_30d: number;
+  };
+  monthly: { month: string; people: number; minutes: number; person_days: number; new_accounts: number }[];
+  people: {
+    email: string;
+    admin: boolean;
+    plan: Plan | null;
+    has_account: boolean;
+    github_login: string | null;
+    joined_at: string | null;
+    sessions: number;
+    minutes: number;
+    active_days: number;
+    first_at: string | null;
+    last_at: string | null;
+  }[];
+}
+
 export const adminApi = {
   requests: (status?: AccessRequest["status"]) =>
     apiCall<AccessRequest[]>(`/api/admin/requests${status ? `?status=${status}` : ""}`),
@@ -420,6 +455,8 @@ export const adminApi = {
     apiCall<AdminInsights>(
       `/api/admin/insights?days=${days}&include_admins=${includeAdmins}&tz=${-new Date().getTimezoneOffset()}`,
     ),
+  /** All-time totals: accounts, people who used it, sessions and hours. */
+  metrics: (includeAdmins: boolean) => apiCall<AdminMetrics>(`/api/admin/metrics?include_admins=${includeAdmins}`),
   sessions: (status: SessionFilter, email?: string) =>
     apiCall<Session[]>(
       `/api/admin/sessions?status=${status}${email ? `&email=${encodeURIComponent(email)}` : ""}`,

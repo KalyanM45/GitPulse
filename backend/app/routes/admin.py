@@ -9,7 +9,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from .. import access, database, insights
+from .. import access, database, insights, usage
 from ..auth import firebase_admin, sessions
 from ..auth.crypto import decrypt
 from ..auth.deps import require_admin
@@ -102,6 +102,12 @@ def usage_insights(
 ):
     """Who's online, last seen, sessions, time spent and what's stored."""
     return insights.compute(days, include_admins, tz)
+
+
+@router.get("/api/admin/metrics")
+def usage_metrics(include_admins: bool = Query(False), admin: dict = Depends(require_admin)):
+    """All-time totals: accounts, people who used it, sessions and hours, per person."""
+    return usage.compute(include_admins)
 
 
 # ── Sessions ─────────────────────────────────────────────────────────────────
