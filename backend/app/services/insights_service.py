@@ -31,6 +31,44 @@ def _span(start: date, end: date) -> list[date]:
     return [start + timedelta(days=i) for i in range((end - start).days + 1)]
 
 
+def _bucket_days(span_len: int) -> int:
+    """Days per bar: daily up to a month, weekly up to a year, then fortnightly,
+    so a long range is ~13-52 readable bars rather than hundreds of spikes."""
+    return 1 if span_len <= 31 else 7 if span_len <= 366 else 14
+
+
+def _chunks(days: list[date], size: int) -> list[list[date]]:
+    """`days` in groups of `size`, counted back from the last day: the newest
+    group is always whole (a part-week at the end would look like a drop), and
+    any short group is the oldest one."""
+    if size <= 1:
+        return [[d] for d in days]
+    out = []
+    end = len(days)
+    while end > 0:
+        out.append(days[max(0, end - size):end])
+        end -= size
+    return list(reversed(out))
+
+
+def _traffic_buckets(series: list[dict], size: int) -> list[dict]:
+    """Daily traffic summed per bucket. Days with no record are left out of the
+    sums; a bucket with none recorded is None. Uniques are the daily uniques
+    added up (GitHub doesn't give unique visitors over a stored week)."""
+    out = []
+    by_day = {p["date"]: p for p in series}
+    days = [date.fromisoformat(p["date"]) for p in series]
+    for chunk in _chunks(days, size):
+        pts = [by_day[d.isoformat()] for d in chunk]
+        rec = [p for p in pts if p["views"] is not None]
+        row = {"start": chunk[0].isoformat(), "end": chunk[-1].isoformat(),
+               "days": len(chunk), "recorded_days": len(rec)}
+        for k in ("views", "views_uniques", "clones", "clones_uniques"):
+            row[k] = sum(p[k] or 0 for p in rec) if rec else None
+        out.append(row)
+    return out
+
+
 def _as_date(v) -> date | None:
     if isinstance(v, datetime):
         return v.date()
@@ -210,8 +248,7 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
         return any(d + timedelta(days=k) in checks for k in range(_CHECK_GAP + 1))
 
     buckets = []
-    for i in range(0, len(days), bucket):
-        chunk = days[i:i + bucket]
+    for chunk in _chunks(days, bucket):
         seen = any(recorded(d) for d in chunk)
         buckets.append({
             "start": chunk[0].isoformat(), "end": chunk[-1].isoformat(),
@@ -351,6 +388,8 @@ def get_insights(days: int = 30) -> dict:
         start = min([d for d in firsts if d] or [today])
         prev = []
     span = _span(start, today)
+    bucket = _bucket_days(len(span))
+    groups = _chunks(span, bucket)
 
     repos = {
         r["name"]: r for r in db["repo_snapshots"].find(
@@ -371,7 +410,7 @@ def get_insights(days: int = 30) -> dict:
             "name": name, "html_url": r.get("html_url"), "language": r.get("language"),
             "is_private": bool(r.get("is_private")), "stars": r.get("stars") or 0,
             "stars_gained": gained.get(name, 0), "views": views, "clones": per_repo["clones"].get(name, 0),
-            "spark": [views_by_day.get(d.isoformat(), 0) for d in span],
+            "spark": [sum(views_by_day.get(d.isoformat(), 0) for d in g) for g in groups],
         })
     trending.sort(key=lambda t: (-t["views"], -t["stars_gained"], t["name"]))
 
@@ -380,14 +419,14 @@ def get_insights(days: int = 30) -> dict:
 
     return {
         "range": {"days": days, "start": start.isoformat(), "end": today.isoformat(),
-                  "bucket_days": 1 if len(span) <= 31 else 7},
-        "traffic": traffic,
+                  "bucket_days": bucket},
+        "traffic": {**traffic, "buckets": _traffic_buckets(traffic["days"], bucket)},
         "stars": {
             "series": star_series,
             "gained": (stars_now - stars_then) if stars_now is not None and stars_then is not None else 0,
             "total": stars_now,
         },
-        "audience": _audience(db, span, prev, 1 if len(span) <= 31 else 7, sync_days),
+        "audience": _audience(db, span, prev, bucket, sync_days),
         "trending": trending[:30],
         "rhythm": _rhythm(db, today),
         "sources": _sources(repos),

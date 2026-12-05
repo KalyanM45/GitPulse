@@ -349,7 +349,7 @@ export interface TrendingRepo {
   stars_gained: number;
   views: number;
   clones: number;
-  /** Views per day over the range, for the sparkline. */
+  /** Views over the range for the sparkline: per day, or per range.bucket_days on long ranges. */
   spark: number[];
 }
 
@@ -361,10 +361,24 @@ export interface NewFollower {
   still_following: boolean;
 }
 
+export interface TrafficBucket {
+  start: string;
+  end: string;
+  days: number;
+  recorded_days: number;
+  views: number | null;
+  views_uniques: number | null;
+  clones: number | null;
+  clones_uniques: number | null;
+}
+
 export interface Insights {
   range: { days: InsightRange; start: string; end: string; bucket_days: number };
   traffic: {
     days: TrafficPoint[];
+    /** The same days summed per range.bucket_days, newest bucket ending today.
+     * Sums are null for a bucket with no recorded day. */
+    buckets: TrafficBucket[];
     recorded_days: number;
     views: number;
     clones: number;
