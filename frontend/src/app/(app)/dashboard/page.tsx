@@ -61,7 +61,8 @@ export default function DashboardPage() {
   const contrib = useContributions();
   // One range for the whole page: every figure and chart that can follow it does.
   // (Referrers and popular pages can't: GitHub keeps only 14 days of them.)
-  const [range, setRange] = useState<InsightRange>(30);
+  // All time by default: the whole story first, then narrow down.
+  const [range, setRange] = useState<InsightRange>(0);
   const insights = useInsights(range);
   const ins = insights.data;
   const within = rangeName(range);
@@ -181,7 +182,7 @@ export default function DashboardPage() {
             />
             <TopRepos repos={repos.data?.most_starred} loading={repos.isLoading} />
           </Panel>
-          <Panel>
+          <Panel className="flex flex-col">
             <PanelHeader title="Languages" description="Your repositories by main language. Forks left out." />
             <LanguageDonut by="count" languages={repos.data?.primary_languages} loading={repos.isLoading} />
           </Panel>

@@ -27,13 +27,15 @@ import { cn } from "@/lib/utils";
 /* ── Needs your reply ─────────────────────────────────────────────────────── */
 
 const SHOWN = 6;
+/** Row height, so every page of the list (and the card) is the same height. */
+const ROW_H = "h-[68px]";
 
 export function AttentionPanel({ data, loading }: { data: Attention | undefined; loading?: boolean }) {
   const items = data?.items ?? [];
   const { shown, pager } = usePaged(items, SHOWN);
 
   return (
-    <Panel>
+    <Panel className="flex flex-col">
       <PanelHeader
         title="Needs your reply"
         description={
@@ -73,8 +75,13 @@ export function AttentionPanel({ data, loading }: { data: Attention | undefined;
             {shown.map((it) => (
               <AttentionRow key={`${it.repo}#${it.number}`} item={it} />
             ))}
+            {/* A short last page keeps the full height, so the card doesn't jump. */}
+            {pager &&
+              Array.from({ length: SHOWN - shown.length }, (_, i) => (
+                <li key={`pad-${i}`} aria-hidden className={cn(ROW_H, "box-content border-transparent!")} />
+              ))}
           </ul>
-          {pager}
+          {pager && <div className="mt-auto">{pager}</div>}
         </>
       )}
     </Panel>
@@ -91,7 +98,7 @@ function AttentionRow({ item }: { item: AttentionItem }) {
         href={item.url}
         target="_blank"
         rel="noreferrer"
-        className="group flex items-center gap-4 px-6 py-3.5 transition-colors hover:bg-white/[0.025]"
+        className={cn("group flex items-center gap-4 px-6 transition-colors hover:bg-white/[0.025]", ROW_H)}
       >
         <Icon className="size-4 shrink-0 text-ink-3" aria-label={item.kind === "pr" ? "Pull request" : "Issue"} />
         <div className="min-w-0 flex-1">
@@ -202,7 +209,7 @@ export function HygienePanel({ data, loading }: { data: RepoHygiene | undefined;
   const issues = checks.reduce((n, c) => n + (c.repos.length ? 1 : 0), 0);
 
   return (
-    <Panel>
+    <Panel className="flex flex-col">
       <PanelHeader
         title="Repository upkeep"
         description={
@@ -237,10 +244,13 @@ export function HygienePanel({ data, loading }: { data: RepoHygiene | undefined;
   );
 }
 
+/** Repository names per page in an opened upkeep check: five rows of two. */
+const CHIPS = 10;
+
 function HygieneRow({ label, detail, repos }: { label: string; detail: string; repos: RepoLink[] }) {
   const [open, setOpen] = useState(false);
   const ok = repos.length === 0;
-  const { shown, pager } = usePaged(repos, 12);
+  const { shown, pager } = usePaged(repos, CHIPS);
   return (
     <li>
       <button
@@ -269,18 +279,21 @@ function HygieneRow({ label, detail, repos }: { label: string; detail: string; r
       </button>
       {open && !ok && (
         <>
-        <div className="flex flex-wrap gap-1.5 px-6 pb-4 pl-[60px]">
+        {/* Fixed cells, and a short last page padded to full: paging never changes the height. */}
+        <div className="grid grid-cols-2 gap-1.5 px-6 pb-4 pl-[60px]">
           {shown.map((r) => (
             <a
               key={r.name}
               href={r.html_url}
               target="_blank"
               rel="noreferrer"
-              className="rounded-md border border-hairline bg-white/[0.03] px-2 py-1 text-[12px] text-ink-2 transition-colors hover:border-hairline-strong hover:text-ink"
+              title={r.name}
+              className="h-7 truncate rounded-md border border-hairline bg-white/[0.03] px-2 text-[12px] leading-[26px] text-ink-2 transition-colors hover:border-hairline-strong hover:text-ink"
             >
               {r.name}
             </a>
           ))}
+          {pager && Array.from({ length: CHIPS - shown.length }, (_, i) => <span key={`pad-${i}`} aria-hidden className="h-7" />)}
         </div>
         {pager}
         </>

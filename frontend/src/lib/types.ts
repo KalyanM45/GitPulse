@@ -37,6 +37,8 @@ export interface GitHubUser {
   avatar_url: string;
   html_url: string;
   captured_at: string;
+  /** The check before the one that first saw them: they followed after this. Null on the first sync. */
+  since_at?: string | null;
   is_initial?: boolean;
   previous_logins?: string[];
 }
@@ -50,7 +52,10 @@ export interface FollowerEvent {
   avatar_url: string;
   html_url: string;
   event_type: FollowerEventType;
+  /** The check that noticed the change. GitHub keeps no date for it. */
   event_at: string;
+  /** The check before: the change happened after this. Null for older records. */
+  since_at?: string | null;
 }
 
 export interface FollowerStats {
@@ -358,6 +363,7 @@ export interface NewFollower {
   avatar_url: string;
   html_url: string;
   event_at: string;
+  since_at?: string | null;
   still_following: boolean;
 }
 

@@ -23,7 +23,7 @@ import { Panel, PanelHeader } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, Tooltip } from "@/components/ui/overlays";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { ACCENT } from "@/lib/chart-palette";
-import { comma, dayLabel, languageColor, relativeTime, sizedAvatar } from "@/lib/format";
+import { changeWindow, comma, dayLabel, languageColor, sizedAvatar } from "@/lib/format";
 import type { InsightRange, Insights, TrendingRepo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -315,7 +315,9 @@ function RecentFollowers({ rows }: { rows: Insights["audience"]["recent"] }) {
                 <img src={sizedAvatar(f.avatar_url, 32)} alt="" className="size-8 shrink-0 rounded-full border border-hairline" loading="lazy" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium text-ink">{f.login}</p>
-                  <p className="text-[11.5px] text-ink-3">{relativeTime(f.event_at)}</p>
+                  <p className="truncate text-[11.5px] text-ink-3" title={changeWindow(f.event_at, f.since_at).title}>
+                    {changeWindow(f.event_at, f.since_at).label}
+                  </p>
                 </div>
                 {!f.still_following && <Badge tone="warning">Left</Badge>}
               </a>

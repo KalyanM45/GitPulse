@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { ErrorState, StaleNote } from "@/components/ui/error-state";
 import { EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
-import { comma, formatDateTime, relativeTime, sizedAvatar } from "@/lib/format";
+import { changeWindow, comma, formatDateTime, relativeTime, sizedAvatar } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import {
   isEvent,
@@ -172,13 +172,26 @@ export default function AudiencePage() {
     // "Follower" on all 1,217 rows of the Followers tab is pure noise.
     {
       id: "when",
-      header: view === "unfollowed" ? "Unfollowed" : view === "repeat" ? "Last change" : "First seen",
-      width: 170,
+      header: view === "unfollowed" ? "Unfollowed" : view === "repeat" ? "Last change" : "Followed",
+      width: 190,
       cell: (row) => {
-        const iso = isEvent(row) ? row.event_at : isRepeat(row) ? row.last_at : row.captured_at;
+        if (isRepeat(row))
+          return (
+            <span className="text-[12.5px] text-ink-3" title={formatDateTime(row.last_at)}>
+              {relativeTime(row.last_at)}
+            </span>
+          );
+        // Their first sync's followers were already there: no follow time to give.
+        if (!isEvent(row) && row.is_initial)
+          return (
+            <span className="text-[12.5px] text-ink-3" title="Already following when tracking began">
+              Before tracking
+            </span>
+          );
+        const w = changeWindow(isEvent(row) ? row.event_at : row.captured_at, row.since_at);
         return (
-          <span className="text-[12.5px] text-ink-3" title={formatDateTime(iso)}>
-            {relativeTime(iso)}
+          <span className="text-[12.5px] text-ink-3" title={w.title}>
+            {w.label}
           </span>
         );
       },

@@ -267,7 +267,7 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
     recent = list(events.find(
         {"event_type": "followed", "event_at": {"$gte": datetime.combine(baseline + timedelta(days=1), datetime.min.time())}}
         if baseline else {"_id": None},
-        {"_id": 0, "login": 1, "avatar_url": 1, "html_url": 1, "event_at": 1},
+        {"_id": 0, "login": 1, "avatar_url": 1, "html_url": 1, "event_at": 1, "since_at": 1},
     ).sort("event_at", -1).limit(6))
     still = {
         s["login"] for s in db["follower_snapshots"].find(
@@ -275,6 +275,7 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
     }
     for r in recent:
         r["event_at"] = r["event_at"].isoformat()
+        r["since_at"] = r["since_at"].isoformat() if isinstance(r.get("since_at"), datetime) else None
         r["still_following"] = r["login"] in still
 
     return {

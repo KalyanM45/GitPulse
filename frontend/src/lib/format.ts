@@ -201,3 +201,47 @@ export function sizedAvatar(url: string, px: number): string {
   u.searchParams.set("s", String(px * 2));
   return u.toString();
 }
+
+function dayPart(d: Date): string {
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-US", { day: "numeric", month: "short", ...(sameYear(d) ? {} : { year: "numeric" }) });
+}
+
+function clock(d: Date): string {
+  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase();
+}
+
+/**
+ * When a follow or unfollow happened, as closely as anyone can know. GitHub keeps
+ * no date for it, so GitPulse only learns it between two checks: after the
+ * previous one (`since`) and by the one that noticed it (`at`). Showing the time
+ * of the check alone would read as the moment they followed, which it isn't.
+ *
+ * Without `since` (the first sync, or a change recorded before windows were kept)
+ * the check time is all there is, said as "Seen …".
+ */
+export function changeWindow(
+  at: string | null | undefined,
+  since?: string | null,
+): { label: string; title: string } {
+  const end = parseApiDate(at);
+  if (!end) return { label: "—", title: "" };
+  const start = parseApiDate(since);
+  if (!start || start >= end)
+    return {
+      label: `Seen ${relativeTime(at)}`,
+      title: `Noticed by the check at ${formatDateTime(at)}. GitHub doesn't record the exact time.`,
+    };
+  const sameDay = start.toDateString() === end.toDateString();
+  const label = sameDay
+    ? `${dayPart(end)}, ${clock(start)} – ${clock(end)}`
+    : `${dayPart(start)} ${clock(start)} – ${dayPart(end)} ${clock(end)}`;
+  return {
+    label,
+    title: `Happened between GitPulse's checks at ${formatDateTime(since)} and ${formatDateTime(at)}. GitHub doesn't record the exact time.`,
+  };
+}

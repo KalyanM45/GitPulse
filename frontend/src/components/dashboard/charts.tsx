@@ -196,74 +196,103 @@ export function LanguageDonut({
 
   const pct = (b: number) => (total ? `${((b / total) * 100).toFixed(1)}%` : "—");
 
-  return (
-    // The ring and its labels read as one object, so centre the pair as a group.
-    // The old fixed 180px column pinned the donut to the far left of a much wider
-    // panel, which is what made it look off-centre.
-    <div className="flex min-w-0 flex-col items-center justify-center gap-8 px-6 pb-6 sm:flex-row sm:gap-12">
-      <div className="relative size-48 shrink-0">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie
-              data={slices}
-              dataKey="bytes"
-              nameKey="name"
-              cx="50%"
-              cy="50%"
-              innerRadius="64%"
-              outerRadius="96%"
-              paddingAngle={2} /* the 2px surface gap, in polar form */
-              stroke={SURFACE}
-              strokeWidth={2}
-              isAnimationActive
-              animationDuration={800}
-            >
-              {slices.map((_, i) => (
-                <Cell key={i} fill={RAMP_6[Math.min(i, RAMP_6.length - 1)]} />
-              ))}
-            </Pie>
-            <RTooltip
-              content={({ active, payload }) => {
-                if (!active || !payload?.length) return null;
-                const p = payload[0];
-                const b = Number(p.value);
-                return (
-                  <TipBox
-                    title={String(p.name)}
-                    rows={[
-                      { label: "Share", value: pct(b) },
-                      by === "count"
-                        ? { label: "Repositories", value: String(b) }
-                        : { label: "Size", value: bytes(b) },
-                    ]}
-                  />
-                );
-              }}
-            />
-          </PieChart>
-        </ResponsiveContainer>
+  const named = languages?.filter((l) => l.name !== "Other").length ?? 0;
+  const lead = slices[0];
 
-        {/* Hero number in the hole — the donut's total, so the ring isn't the only readout. */}
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="tnum text-xl font-semibold text-ink">{slices.length}</span>
-          <span className="text-[10px] tracking-wide text-ink-3 uppercase">languages</span>
+  return (
+    // Fills the panel's height: in the Overview it sits beside a taller list, so the
+    // ring and legend centre in the space and a summary row closes the card at the
+    // bottom instead of leaving it empty.
+    <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex flex-1 flex-col items-center justify-center gap-8 px-6 pb-6 sm:flex-row sm:gap-10">
+        <div className="relative size-48 shrink-0 xl:size-52">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={slices}
+                dataKey="bytes"
+                nameKey="name"
+                cx="50%"
+                cy="50%"
+                innerRadius="64%"
+                outerRadius="96%"
+                paddingAngle={2} /* the 2px surface gap, in polar form */
+                stroke={SURFACE}
+                strokeWidth={2}
+                isAnimationActive
+                animationDuration={800}
+              >
+                {slices.map((_, i) => (
+                  <Cell key={i} fill={RAMP_6[Math.min(i, RAMP_6.length - 1)]} />
+                ))}
+              </Pie>
+              <RTooltip
+                content={({ active, payload }) => {
+                  if (!active || !payload?.length) return null;
+                  const p = payload[0];
+                  const b = Number(p.value);
+                  return (
+                    <TipBox
+                      title={String(p.name)}
+                      rows={[
+                        { label: "Share", value: pct(b) },
+                        by === "count"
+                          ? { label: "Repositories", value: String(b) }
+                          : { label: "Size", value: bytes(b) },
+                      ]}
+                    />
+                  );
+                }}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+
+          {/* Hero number in the hole — the donut's total, so the ring isn't the only readout. */}
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+            <span className="tnum text-xl font-semibold text-ink">{named}</span>
+            <span className="text-[10px] tracking-wide text-ink-3 uppercase">{named === 1 ? "language" : "languages"}</span>
+          </div>
         </div>
+
+        {/* Direct labels with a share bar each — identity and value, never colour alone. */}
+        <ul className="w-full min-w-0 flex-1 space-y-3">
+          {slices.map((s, i) => {
+            const color = RAMP_6[Math.min(i, RAMP_6.length - 1)];
+            const share = total ? (s.bytes / total) * 100 : 0;
+            return (
+              <li key={s.name} className="min-w-0">
+                <div className="flex items-center gap-2.5 text-[12.5px]">
+                  <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: color }} aria-hidden />
+                  <span className="truncate text-ink-2">{s.name}</span>
+                  <span className="tnum ml-auto shrink-0 text-ink-3">
+                    {by === "count" && <span className="mr-2">{comma(s.bytes)}</span>}
+                    <span className="text-ink-2">{pct(s.bytes)}</span>
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/[0.05]">
+                  <div className="h-full rounded-full" style={{ width: `${Math.max(share, 1.5)}%`, background: color }} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       </div>
 
-      {/* Direct labels — identity and value, never colour alone. */}
-      <ul className="w-full max-w-xs min-w-0 space-y-1.5">
-        {slices.map((s, i) => (
-          <li key={s.name} className="flex items-center gap-2.5 text-[12px]">
-            <span
-              className="size-2.5 shrink-0 rounded-[3px]"
-              style={{ background: RAMP_6[Math.min(i, RAMP_6.length - 1)] }}
-              aria-hidden
-            />
-            <span className="truncate text-ink-2">{s.name}</span>
-            <span className="tnum ml-auto shrink-0 text-ink-3">{pct(s.bytes)}</span>
-          </li>
-        ))}
-      </ul>
+      {/* Summary row, closing the card. */}
+      <dl className="grid grid-cols-3 divide-x divide-hairline border-t border-hairline">
+        <SummaryCell label={by === "count" ? "Repositories" : "Code"} value={by === "count" ? comma(total) : bytes(total)} />
+        <SummaryCell label="Main language" value={lead?.name === "Other" ? "Mixed" : (lead?.name ?? "—")} />
+        <SummaryCell label="Its share" value={lead ? pct(lead.bytes) : "—"} />
+      </dl>
+    </div>
+  );
+}
+
+function SummaryCell({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0 px-5 py-3.5">
+      <dt className="text-[11.5px] text-ink-3">{label}</dt>
+      <dd className="tnum mt-0.5 truncate text-[14px] font-medium text-ink">{value}</dd>
     </div>
   );
 }

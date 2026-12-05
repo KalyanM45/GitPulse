@@ -31,6 +31,15 @@ def status() -> dict:
     return {"last_sync_at": at.isoformat() if isinstance(at, datetime) else None}
 
 
+def last_synced_at() -> datetime | None:
+    """When the previous sync finished (any kind, follower-only included), as UTC."""
+    doc = _col().find_one({"_id": _doc_id()}, {"last_sync_at": 1, "_id": 0}) or {}
+    at = doc.get("last_sync_at")
+    if not isinstance(at, datetime):
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
 def mark_synced(full: bool = False) -> str:
     """Record that a sync just finished. Returns the timestamp as `status()` reports it.
 

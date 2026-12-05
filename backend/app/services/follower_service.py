@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pymongo.collection import Collection
 from ..tenant import tenant_db as get_db
 from ..models.follower import make_follower_snapshot, make_follower_event
+from . import sync_state
 from .github_service import fetch_all_followers, fetch_user_by_login, fetch_user_profiles
 
 log = logging.getLogger(__name__)
@@ -78,6 +79,13 @@ def sync_followers() -> dict:
     new_ids = current_ids - stored_ids
     lost_ids = stored_ids - current_ids
     is_first_sync = len(stored_docs) == 0
+    # GitHub's follower list has no follow date, so a change is only known to have
+    # happened since the previous check. The previous sync finished after its own
+    # follower step, so the window always contains the real moment. (If that sync
+    # failed later on, last_sync_at is older still: a wider window, never a wrong one.)
+    since = None if is_first_sync else sync_state.last_synced_at()
+    if since and since >= now:
+        since = None
 
     # Display names: resolve for people we haven't named yet — new followers, plus
     # anyone stored before the `name` field existed. One batched GraphQL call per
@@ -107,6 +115,7 @@ def sync_followers() -> dict:
             html_url=user["html_url"],
             event_type="followed",
             event_at=now,
+            since_at=since,
         ))
         _snapshots_col().update_one(
             {"github_id": gid},
@@ -118,6 +127,7 @@ def sync_followers() -> dict:
                     user["html_url"],
                     now,
                     name=names.get(user["login"], ""),
+                    since_at=since,
                 ),
                 "is_initial": is_first_sync,
             }},
@@ -161,6 +171,7 @@ def sync_followers() -> dict:
             html_url=stored_user.get("html_url", ""),
             event_type="unfollowed",
             event_at=now,
+            since_at=since,
         ))
         _snapshots_col().delete_one({"github_id": gid})
 
@@ -174,6 +185,7 @@ def sync_followers() -> dict:
             html_url=doc.get("html_url", ""),
             event_type="unfollowed",
             event_at=now,
+            since_at=since,
         ))
         _snapshots_col().delete_one({"login": doc["login"]})
 
@@ -205,8 +217,9 @@ def get_current_followers(page: int = 1, per_page: int = 30, search: str = "") -
         [("captured_at", -1), ("login", 1)]
     ).skip((page - 1) * per_page).limit(per_page))
     for d in docs:
-        if isinstance(d.get("captured_at"), datetime):
-            d["captured_at"] = d["captured_at"].isoformat()
+        for key in ("captured_at", "since_at"):
+            if isinstance(d.get(key), datetime):
+                d[key] = d[key].isoformat()
     return {"total": total, "page": page, "per_page": per_page, "data": docs}
 
 
@@ -233,6 +246,7 @@ def _unfollowed_candidates(search: str = "") -> list[dict]:
             "avatar_url": {"$first": "$avatar_url"},
             "html_url":   {"$first": "$html_url"},
             "event_at":   {"$first": "$event_at"},
+            "since_at":   {"$first": "$since_at"},
             "event_type": {"$first": "$event_type"},
         }},
         {"$sort": {"event_at": -1, "login": 1}},
@@ -302,8 +316,9 @@ def get_current_unfollowed(page: int = 1, per_page: int = 30, search: str = "") 
     start = (page - 1) * per_page
     docs = [dict(d) for d in rows[start:start + per_page]]
     for d in docs:
-        if isinstance(d.get("event_at"), datetime):
-            d["event_at"] = d["event_at"].isoformat()
+        for key in ("event_at", "since_at"):
+            if isinstance(d.get(key), datetime):
+                d[key] = d[key].isoformat()
 
     return {"total": len(rows), "page": page, "per_page": per_page, "data": docs}
 
@@ -324,7 +339,7 @@ def get_follower_history(login: str) -> list[dict]:
     query = {"$or": [{"github_id": gid}, {"login": login}]} if gid else {"login": login}
     docs = list(col.find(query, {"_id": 0, "owner_id": 0}).sort("event_at", 1))
     for d in docs:
-        for key in ("event_at", "created_at"):
+        for key in ("event_at", "created_at", "since_at"):
             if isinstance(d.get(key), datetime):
                 d[key] = d[key].isoformat()
     return docs
@@ -338,7 +353,7 @@ def get_follower_history(login: str) -> list[dict]:
 
 RELATIONSHIPS = ("not_following_back", "fans", "mutual")
 _PERSON = {"_id": 0, "github_id": 1, "login": 1, "name": 1, "avatar_url": 1, "html_url": 1,
-           "captured_at": 1, "previous_logins": 1}
+           "captured_at": 1, "since_at": 1, "previous_logins": 1}
 
 
 def _ids(col: str) -> set:
@@ -367,8 +382,9 @@ def get_relationship(kind: str, page: int = 1, per_page: int = 30, search: str =
     start = (page - 1) * per_page
     data = rows[start:start + per_page]
     for d in data:
-        if isinstance(d.get("captured_at"), datetime):
-            d["captured_at"] = d["captured_at"].isoformat()
+        for key in ("captured_at", "since_at"):
+            if isinstance(d.get(key), datetime):
+                d[key] = d[key].isoformat()
     return {"total": len(rows), "page": page, "per_page": per_page, "data": data}
 
 
