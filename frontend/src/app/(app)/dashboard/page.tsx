@@ -26,6 +26,7 @@ import { KpiGrid, type Kpi } from "@/components/dashboard/kpi";
 import { TopRepos } from "@/components/dashboard/top-repos";
 import { LastSynced } from "@/components/shell/topbar";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { QueryGate } from "@/components/ui/error-state";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { PageHeading, Skeleton } from "@/components/ui/primitives";
@@ -149,19 +150,24 @@ export default function DashboardPage() {
       />
 
       <div className="space-y-6">
-        <KpiGrid kpis={kpis} loading={insights.isLoading || repos.isLoading} />
-        <HighlightsPanel data={ins} loading={insights.isLoading} />
+        <QueryGate queries={[insights]} what="your overview">
+          <KpiGrid kpis={kpis} loading={insights.isLoading} />
+          <HighlightsPanel data={ins} loading={insights.isLoading} />
+        </QueryGate>
       </div>
 
       <Section title="Trends" description={`How things moved ${within}`}>
-        <TrendsPanels
-          data={insights.data}
-          loading={insights.isLoading}
-          updating={insights.isPlaceholderData && insights.isFetching}
-        />
+        <QueryGate queries={[insights]} what="your trends">
+          <TrendsPanels
+            data={insights.data}
+            loading={insights.isLoading}
+            updating={insights.isPlaceholderData && insights.isFetching}
+          />
+        </QueryGate>
       </Section>
 
       <Section title="Repositories" description="What you own, what people read and how they find it">
+        <QueryGate queries={[repos]} what="your repositories">
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <Panel>
             <PanelHeader
@@ -180,10 +186,14 @@ export default function DashboardPage() {
             <LanguageDonut by="count" languages={repos.data?.primary_languages} loading={repos.isLoading} />
           </Panel>
         </div>
-        <SourcesPanels data={insights.data} loading={insights.isLoading} />
+        </QueryGate>
+        <QueryGate queries={[insights]} what="where visitors come from" compact>
+          <SourcesPanels data={insights.data} loading={insights.isLoading} />
+        </QueryGate>
       </Section>
 
       <Section title="Contributions" description="Commits, issues, pull requests and reviews">
+        <QueryGate queries={[contrib, yearData]} what="your contributions">
         <Panel>
           <PanelHeader
             title="Activity"
@@ -194,8 +204,8 @@ export default function DashboardPage() {
             }
             action={
               availableYears.length > 1 && (
-                <Tabs value={String(activeYear)} onValueChange={(v) => setYear(Number(v))}>
-                  <TabsList>
+                <Tabs value={String(activeYear)} onValueChange={(v) => setYear(Number(v))} className="max-w-full min-w-0">
+                  <TabsList className="max-w-full overflow-x-auto">
                     {availableYears.map((y) => (
                       <TabsTrigger key={y} value={String(y)}>
                         {y}
@@ -208,14 +218,23 @@ export default function DashboardPage() {
           />
           <ContributionHeatmap weeks={yearData.data?.weeks} loading={contrib.isLoading || yearData.isLoading} />
         </Panel>
-        <RhythmPanel data={insights.data} loading={insights.isLoading} />
+        </QueryGate>
+        <QueryGate queries={[insights]} what="your contribution rhythm" compact>
+          <RhythmPanel data={insights.data} loading={insights.isLoading} />
+        </QueryGate>
       </Section>
 
       <Section title="Needs attention" description="What is waiting on you, and what could use a tidy-up">
-        <OpenWorkStrip data={attention.data} loading={attention.isLoading} />
+        <QueryGate queries={[attention]} what="what needs your attention">
+          <OpenWorkStrip data={attention.data} loading={attention.isLoading} />
+        </QueryGate>
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-          <AttentionPanel data={attention.data} loading={attention.isLoading} />
-          <HygienePanel data={repos.data?.hygiene} loading={repos.isLoading} />
+          <QueryGate queries={[attention]} what="issues and pull requests waiting on you" compact>
+            <AttentionPanel data={attention.data} loading={attention.isLoading} />
+          </QueryGate>
+          <QueryGate queries={[repos]} what="repository upkeep" compact>
+            <HygienePanel data={repos.data?.hygiene} loading={repos.isLoading} />
+          </QueryGate>
         </div>
       </Section>
     </div>

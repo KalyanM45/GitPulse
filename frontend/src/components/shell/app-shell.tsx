@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { usePathname } from "next/navigation";
 import { useCallback, useState, type ReactNode } from "react";
 import { MobileSidebar, Sidebar } from "@/components/shell/sidebar";
+import { SyncFailedNotice } from "@/components/shell/sync-failed-notice";
 import { Topbar } from "@/components/shell/topbar";
 
 /**
@@ -47,6 +48,7 @@ export function AppShell({ children, banner }: { children: ReactNode; banner?: R
         <main id="main" className="px-5 py-8 lg:px-8 lg:py-10">
           <div className="mx-auto max-w-7xl">
             {banner}
+            <SyncFailedNotice />
             {/* Page transition, keyed on the route so each page fades/slides in. */}
             <motion.div
               key={pathname}

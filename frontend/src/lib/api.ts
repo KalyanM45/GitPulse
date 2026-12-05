@@ -50,13 +50,26 @@ export class ApiError extends Error {
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await authFetch(`${apiRoot()}${path}`, { signal });
-  if (!res.ok) {
-    throw new ApiError(
-      res.status === 404 ? "Not found" : `Request failed (${res.status})`,
-      res.status,
-    );
-  }
+  if (!res.ok) throw await apiError(res);
   return res.json() as Promise<T>;
+}
+
+/** The server's own reason when it gave one ({"detail": "..."} from FastAPI). */
+async function apiError(res: Response): Promise<ApiError> {
+  let message = res.status === 404 ? "Not found" : `Request failed (${res.status})`;
+  let code = "";
+  try {
+    const body = await res.json();
+    const d = body?.detail;
+    if (typeof d === "string" && d) message = d;
+    else if (d && typeof d === "object") {
+      if (typeof d.message === "string") message = d.message;
+      if (typeof d.code === "string") code = d.code;
+    }
+  } catch {
+    // Not JSON (a gateway page, say): keep the generic message.
+  }
+  return new ApiError(message, res.status, code);
 }
 
 function query(params: Record<string, string | number | undefined>) {

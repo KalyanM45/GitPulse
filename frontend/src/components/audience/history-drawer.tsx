@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { UserMinus, UserPlus } from "lucide-react";
 import { Dialog, DrawerContent } from "@/components/ui/overlays";
+import { ErrorState } from "@/components/ui/error-state";
 import { EmptyState, Skeleton } from "@/components/ui/primitives";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { useFollowerHistory } from "@/lib/hooks";
@@ -19,7 +20,7 @@ export function HistoryDrawer({
   login: string | null;
   onClose: () => void;
 }) {
-  const { data, isLoading } = useFollowerHistory(login);
+  const { data, isLoading, isError, error, refetch } = useFollowerHistory(login);
 
   return (
     <Dialog open={!!login} onOpenChange={(o) => !o && onClose()}>
@@ -32,6 +33,8 @@ export function HistoryDrawer({
                   <Skeleton key={i} className="h-16" />
                 ))}
               </div>
+            ) : isError && !data ? (
+              <ErrorState error={error} what="this follow history" onRetry={() => refetch()} />
             ) : !data?.length ? (
               <EmptyState
                 icon={<UserPlus className="size-6" />}

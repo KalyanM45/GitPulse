@@ -8,6 +8,7 @@ import { Panel } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Column, DataTable, Pagination, SortHeader } from "@/components/ui/data-table";
 import { Tabs, TabsList, TabsTrigger, Tooltip } from "@/components/ui/overlays";
+import { ErrorState, StaleNote } from "@/components/ui/error-state";
 import { Badge, EmptyState, PageHeading, SearchInput } from "@/components/ui/primitives";
 import type { RepoSort, SortOrder, Visibility } from "@/lib/api";
 import { comma, formatDate, languageColor, relativeTime } from "@/lib/format";
@@ -270,6 +271,11 @@ export default function RepositoriesPage() {
           />
         </div>
 
+        {q.isError && q.data && !q.isFetching && (
+          <div className="border-b border-hairline px-5 py-3">
+            <StaleNote error={q.error} updatedAt={q.dataUpdatedAt} onRetry={() => q.refetch()} />
+          </div>
+        )}
         <DataTable
           columns={columns}
           rows={rows}
@@ -277,7 +283,9 @@ export default function RepositoriesPage() {
           rowKey={(r) => r.name}
           onRowClick={setSelected}
           empty={
-            debounced ? (
+            q.isError ? (
+              <ErrorState error={q.error} what="your repositories" onRetry={() => q.refetch()} />
+            ) : debounced ? (
               <EmptyState
                 icon={<SearchX className="size-6" />}
                 title={`No results for “${debounced}”`}

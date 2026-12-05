@@ -8,7 +8,8 @@ import { Panel } from "@/components/ui/card";
 import { Column, DataTable, Pagination } from "@/components/ui/data-table";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
-import { Badge, EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
+import { ErrorState, StaleNote } from "@/components/ui/error-state";
+import { EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
 import { comma, formatDateTime, relativeTime, sizedAvatar } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import {
@@ -119,6 +120,7 @@ export default function AudiencePage() {
   }, [debounced, view, perPage]);
 
   const stats = useFollowerStats();
+  const statsFailed = stats.isError && !stats.data;
   const profile = useProfile();
   const q = useAudience(view, { page, per_page: perPage, search: debounced });
 
@@ -223,6 +225,7 @@ export default function AudiencePage() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Summary
+          failed={statsFailed}
           label="Followers"
           value={stats.data?.total_followers}
           sub={stats.data ? `${comma(stats.data.total_followed_events)} new since tracking began` : undefined}
@@ -231,6 +234,7 @@ export default function AudiencePage() {
           onClick={() => setView("followers")}
         />
         <Summary
+          failed={statsFailed}
           label="Following"
           value={stats.data?.total_following}
           sub={stats.data ? `${comma(stats.data.mutual)} follow you back` : undefined}
@@ -239,6 +243,7 @@ export default function AudiencePage() {
           onClick={() => setView("following")}
         />
         <Summary
+          failed={statsFailed}
           label="Lost followers"
           value={stats.data?.total_unfollowed_events}
           sub="Unfollowed you and haven't come back"
@@ -247,6 +252,7 @@ export default function AudiencePage() {
           onClick={() => setView("unfollowed")}
         />
         <Summary
+          failed={statsFailed}
           label="Back and forth"
           value={stats.data?.repeat}
           sub={
@@ -290,6 +296,11 @@ export default function AudiencePage() {
           />
         </div>
         <p className="border-b border-hairline px-5 py-2.5 text-[12.5px] text-ink-3">{EXPLAIN[view]}</p>
+        {q.isError && q.data && !q.isFetching && (
+          <div className="border-b border-hairline px-5 py-3">
+            <StaleNote error={q.error} updatedAt={q.dataUpdatedAt} onRetry={() => q.refetch()} />
+          </div>
+        )}
 
         <DataTable
           columns={columns}
@@ -297,7 +308,9 @@ export default function AudiencePage() {
           loading={q.isLoading}
           rowKey={(r) => String(r.github_id ?? r.login)}
           empty={
-            debounced ? (
+            q.isError ? (
+              <ErrorState error={q.error} what={`your ${COPY[view].title.toLowerCase()}`} onRetry={() => q.refetch()} />
+            ) : debounced ? (
               <EmptyState
                 icon={<SearchX className="size-6" />}
                 title={`No results for “${debounced}”`}
@@ -331,11 +344,6 @@ export default function AudiencePage() {
         <Pagination page={page} perPage={perPage} total={total} onPage={setPage} />
       </Panel>
 
-      {q.isError && (
-        <Badge tone="negative">
-          Could not reach the API — is the backend running?
-        </Badge>
-      )}
 
       <HistoryDrawer login={historyFor} onClose={() => setHistoryFor(null)} />
     </div>
@@ -344,6 +352,7 @@ export default function AudiencePage() {
 
 /** A figure at the top that doubles as a shortcut to its tab. */
 function Summary({
+  failed,
   label,
   value,
   sub,
@@ -351,6 +360,7 @@ function Summary({
   active,
   onClick,
 }: {
+  failed?: boolean;
   label: string;
   value: number | undefined;
   sub?: string;
@@ -372,7 +382,11 @@ function Summary({
         {label}
         <span className={active ? "text-indigo-lift" : "text-ink-3 group-hover:text-ink-2"}>{icon}</span>
       </span>
-      {value === undefined ? (
+      {value === undefined && failed ? (
+        <span className="mt-1.5 block text-[24px] leading-tight font-semibold text-ink-3" title="Couldn't load this figure">
+          —
+        </span>
+      ) : value === undefined ? (
         <Skeleton className="mt-2 h-7 w-16" />
       ) : (
         <span className="tnum mt-1.5 block text-[24px] leading-tight font-semibold text-ink">{comma(value)}</span>

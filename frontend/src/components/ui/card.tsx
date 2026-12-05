@@ -91,7 +91,8 @@ export function PanelHeader({
           <p className="text-[13px] leading-relaxed text-ink-3">{description}</p>
         )}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {/* Wraps under the title when there's no room; never wider than the panel. */}
+      {action && <div className="max-w-full min-w-0">{action}</div>}
     </div>
   );
 }

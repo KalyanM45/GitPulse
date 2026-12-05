@@ -45,11 +45,19 @@ export function KpiCard({ kpi, loading }: { kpi: Kpi; loading?: boolean }) {
       </div>
 
       <div className="mt-4">
-        {loading || kpi.value === undefined ? (
+        {loading ? (
           <Skeleton className="h-9 w-24" />
+        ) : kpi.value === undefined ? (
+          <span className="inline-block text-[32px] leading-none font-semibold text-ink-3">—</span>
         ) : (
           <Tooltip content={comma(kpi.value)}>
-            <span className="inline-block cursor-default text-[32px] leading-none font-semibold tracking-[-0.02em] text-ink">
+            <span
+              className={cn(
+                "inline-block max-w-full cursor-default truncate leading-none font-semibold tracking-[-0.02em] text-ink",
+                // Exact figures in the millions don't fit a narrow card at full size.
+                fmt(kpi.value).length > 8 ? "text-[24px]" : "text-[32px]",
+              )}
+            >
               <CountUp value={kpi.value} format={(n) => fmt(Math.round(n))} />
             </span>
           </Tooltip>

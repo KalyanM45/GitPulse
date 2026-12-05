@@ -810,7 +810,7 @@ export function HighlightsPanel({ data, loading }: { data: Insights | undefined;
       ) : (
         <ul className="grid gap-x-8 gap-y-3 px-6 pb-6 md:grid-cols-2">
           {lines.map((l) => (
-            <li key={l} className="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-ink-2">
+            <li key={l} className="flex min-w-0 items-start gap-2.5 text-[13.5px] leading-relaxed [overflow-wrap:anywhere] text-ink-2">
               <Lightbulb className="mt-1 size-3.5 shrink-0 text-indigo-lift" aria-hidden />
               <span>{l}</span>
             </li>

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DrawerContent } from "@/components/ui/overlays";
 import { Badge } from "@/components/ui/primitives";
 import { bytes, comma, durationLabel, formatDate, languageColor, relativeTime } from "@/lib/format";
+import { ErrorState } from "@/components/ui/error-state";
 import { useStarHistory } from "@/lib/hooks";
 import type { Repo } from "@/lib/types";
 
@@ -60,7 +61,7 @@ function Row({
 }
 
 export function RepoDrawer({ repo, onClose }: { repo: Repo | null; onClose: () => void }) {
-  const { data: stars, isLoading } = useStarHistory(repo?.name ?? null);
+  const { data: stars, isLoading, isError, error, refetch } = useStarHistory(repo?.name ?? null);
 
   const langs = repo
     ? Object.entries(repo.languages).sort((a, b) => b[1] - a[1]).slice(0, 6)
@@ -144,7 +145,11 @@ export function RepoDrawer({ repo, onClose }: { repo: Repo | null; onClose: () =
 
             <div>
               <h3 className="mb-3 text-[13px] font-semibold text-ink">Star history</h3>
-              <StarHistory points={stars} loading={isLoading} />
+              {isError && !stars ? (
+                <ErrorState compact error={error} what="star history" onRetry={() => refetch()} className="px-0" />
+              ) : (
+                <StarHistory points={stars} loading={isLoading} />
+              )}
             </div>
 
             {langs.length > 0 && (

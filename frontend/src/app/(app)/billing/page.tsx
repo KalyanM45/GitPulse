@@ -8,6 +8,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { ErrorState } from "@/components/ui/error-state";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, PageHeading, Skeleton } from "@/components/ui/primitives";
 import {
@@ -44,7 +45,7 @@ function BillingContent() {
   const router = useRouter();
   const [notice, setNotice] = useState<Notice>(null);
 
-  const { data, isLoading, refetch } = useQuery({ queryKey: BILLING_KEY, queryFn: billingApi.get });
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: BILLING_KEY, queryFn: billingApi.get });
 
   // Back from Stripe Checkout. The webhook may land a moment after the redirect,
   // so re-read a few times until the paid plan shows up.
@@ -79,6 +80,17 @@ function BillingContent() {
     qc.setQueryData(BILLING_KEY, b);
     void reloadAppUser();
   };
+
+  if (isError && !data) {
+    return (
+      <div className="space-y-8">
+        <PageHeading title="Billing" description="Your plan and payments." />
+        <Panel>
+          <ErrorState error={error} what="your plan" onRetry={() => refetch()} />
+        </Panel>
+      </div>
+    );
+  }
 
   if (isLoading || !data) {
     return (
