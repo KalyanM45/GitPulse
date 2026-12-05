@@ -19,7 +19,7 @@ behind it.
 | [Authentication](system-design/authentication.md) | Firebase sign-in, token verification, the browser's session state |
 | [Multi-tenancy & GitHub connections](system-design/multi-tenancy.md) | Keeping users' data apart; connecting GitHub; encrypted tokens |
 | [Sync engine](system-design/sync-engine.md) | How GitHub's current-state APIs become a growing history |
-| [Invite-only access](system-design/access-control.md) | Requests, invites, the admin page, request emails |
+| [Access](system-design/access-control.md) | Open sign-up, the admins-only dev copy, the admin members page |
 | [Live demo](system-design/demo.md) | A read-only real dashboard, with private data filtered out |
 | [Security](system-design/security.md) | Threats and the control for each |
 

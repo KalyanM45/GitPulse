@@ -17,7 +17,7 @@ from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
 from . import database
-from .auth.crypto import decrypt, encrypt
+from .auth.crypto import decrypt, encrypt, needs_rotation
 from .config import GITHUB_SCOPES, GITHUB_USERNAME
 from .tenant import Tenant
 
@@ -159,6 +159,11 @@ def tenant_for(user: dict) -> Tenant | None:
     token = decrypt(gh["token_enc"]) if gh.get("token_enc") else None
     if not token:
         return None
+    if needs_rotation(gh["token_enc"]):
+        # Stored under an old key (see TOKEN_ENCRYPTION_KEYS_OLD): store it again under
+        # the current one. Only if unchanged, so a reconnect in between wins.
+        _users().update_one({"_id": user["_id"], "github.token_enc": gh["token_enc"]},
+                            {"$set": {"github.token_enc": encrypt(token)}})
     return Tenant(user_id=account_id(user), github_id=gh["id"], github_login=gh["login"],
                   github_token=token, token_owner=user["_id"])
 

@@ -3,9 +3,60 @@ import time
 from contextvars import ContextVar
 from typing import Callable
 
+import logging
+
 import requests
+from requests.adapters import HTTPAdapter
 
 from ..tenant import current
+
+log = logging.getLogger(__name__)
+
+# One pooled session for every GitHub call: syncs fetch up to 8 repos at once
+# (repo_service._PARALLEL_REPOS), and a fresh connection per request costs a TLS
+# handshake each time. The pool is a little larger so no thread waits on it.
+_session = requests.Session()
+_session.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=16))
+
+_MAX_RATE_WAIT = 60  # seconds: wait out a short secondary limit, give up on a long one
+
+
+def _rate_limit_wait(resp: requests.Response) -> float | None:
+    """Seconds to wait before retrying a 403/429 that GitHub sent because of a rate
+    limit, or None when it isn't one (a real 403) or the wait is too long."""
+    if resp.status_code not in (403, 429):
+        return None
+    retry_after = resp.headers.get("Retry-After")
+    if retry_after and retry_after.isdigit():
+        wait = float(retry_after)
+    elif resp.headers.get("X-RateLimit-Remaining") == "0":
+        reset = resp.headers.get("X-RateLimit-Reset", "")
+        wait = max(0.0, float(reset) - time.time()) + 1 if reset.isdigit() else _MAX_RATE_WAIT + 1
+    elif resp.status_code == 429:
+        wait = 5.0
+    else:
+        return None
+    return wait if wait <= _MAX_RATE_WAIT else None
+
+
+def _request(method: str, url: str, retries: int = 2, **kw) -> requests.Response:
+    """Send one GitHub request, waiting out short rate limits (up to `retries` times)."""
+    for attempt in range(retries + 1):
+        resp = _session.request(method, url, **kw)
+        wait = _rate_limit_wait(resp) if attempt < retries else None
+        if wait is None:
+            return resp
+        log.warning("GitHub rate limit on %s; retrying in %.0fs", url.split("?")[0], wait)
+        time.sleep(wait)
+    return resp
+
+
+def _get(url: str, **kw) -> requests.Response:
+    return _request("GET", url, **kw)
+
+
+def _post(url: str, **kw) -> requests.Response:
+    return _request("POST", url, **kw)
 
 # Called before every GitHub request while a sync job runs (sync_runner), so the
 # job can show it is still making progress. None outside a job.
@@ -27,7 +78,7 @@ def _headers(token: str | None = None) -> dict:
 
 def fetch_viewer(token: str) -> tuple[dict, set[str]]:
     """Who a token belongs to, and the scopes it was granted. Raises on a bad token."""
-    resp = requests.get("https://api.github.com/user", headers=_headers(token), timeout=15)
+    resp = _get("https://api.github.com/user", headers=_headers(token), timeout=15)
     resp.raise_for_status()
     scopes = {x.strip() for x in resp.headers.get("X-OAuth-Scopes", "").split(",") if x.strip()}
     return resp.json(), scopes
@@ -40,7 +91,7 @@ def token_rejected(token: str) -> bool | None:
     False: it works, so that 401 was a one-off. None: GitHub couldn't be asked.
     """
     try:
-        resp = requests.get("https://api.github.com/user", headers=_headers(token), timeout=15)
+        resp = _get("https://api.github.com/user", headers=_headers(token), timeout=15)
     except requests.RequestException:
         return None
     if resp.status_code == 401:
@@ -54,12 +105,12 @@ def _paginate(url: str, extra_params: dict = None) -> list[dict]:
         params = {"per_page": 100, "page": page}
         if extra_params:
             params.update(extra_params)
-        resp = requests.get(url, headers=_headers(), params=params, timeout=15)
+        resp = _get(url, headers=_headers(), params=params, timeout=15)
         resp.raise_for_status()
         data = resp.json()
-        if not data:
-            break
-        results.extend(data)
+        results.extend(data or [])
+        if len(data or []) < params["per_page"]:
+            break  # a short page is the last one: no need to ask for an empty one
         page += 1
     return results
 
@@ -74,7 +125,7 @@ def fetch_all_following() -> list[dict]:
 
 def fetch_user_by_login(login: str) -> dict | None:
     """Returns None if the login no longer resolves (renamed or deleted account)."""
-    resp = requests.get(f"https://api.github.com/users/{login}", headers=_headers(), timeout=15)
+    resp = _get(f"https://api.github.com/users/{login}", headers=_headers(), timeout=15)
     if resp.status_code == 404:
         return None
     resp.raise_for_status()
@@ -83,7 +134,7 @@ def fetch_user_by_login(login: str) -> dict | None:
 
 def fetch_user_by_id(user_id: int) -> dict | None:
     """Resolve a user by immutable numeric id — survives username changes."""
-    resp = requests.get(f"https://api.github.com/user/{user_id}", headers=_headers(), timeout=15)
+    resp = _get(f"https://api.github.com/user/{user_id}", headers=_headers(), timeout=15)
     if resp.status_code == 404:
         return None
     resp.raise_for_status()
@@ -91,7 +142,7 @@ def fetch_user_by_id(user_id: int) -> dict | None:
 
 
 def fetch_my_profile() -> dict:
-    resp = requests.get("https://api.github.com/user", headers=_headers(), timeout=15)
+    resp = _get("https://api.github.com/user", headers=_headers(), timeout=15)
     resp.raise_for_status()
     p = resp.json()
 
@@ -128,43 +179,43 @@ def fetch_all_repos() -> list[dict]:
 
 
 def fetch_repo_languages(full_name: str) -> dict:
-    resp = requests.get(f"https://api.github.com/repos/{full_name}/languages", headers=_headers(), timeout=15)
+    resp = _get(f"https://api.github.com/repos/{full_name}/languages", headers=_headers(), timeout=15)
     resp.raise_for_status()
     return resp.json()
 
 
 def fetch_repo_traffic_views(full_name: str) -> dict:
-    resp = requests.get(f"https://api.github.com/repos/{full_name}/traffic/views", headers=_headers(), timeout=15)
+    resp = _get(f"https://api.github.com/repos/{full_name}/traffic/views", headers=_headers(), timeout=15)
     resp.raise_for_status()
     return resp.json()
 
 
 def fetch_repo_traffic_clones(full_name: str) -> dict:
-    resp = requests.get(f"https://api.github.com/repos/{full_name}/traffic/clones", headers=_headers(), timeout=15)
+    resp = _get(f"https://api.github.com/repos/{full_name}/traffic/clones", headers=_headers(), timeout=15)
     resp.raise_for_status()
     return resp.json()
 
 
 def fetch_repo_subscribers(full_name: str) -> int:
-    resp = requests.get(f"https://api.github.com/repos/{full_name}", headers=_headers(), timeout=15)
+    resp = _get(f"https://api.github.com/repos/{full_name}", headers=_headers(), timeout=15)
     resp.raise_for_status()
     return resp.json().get("subscribers_count", 0)
 
 
 def fetch_repo_referrers(full_name: str) -> list:
-    resp = requests.get(f"https://api.github.com/repos/{full_name}/traffic/popular/referrers", headers=_headers(), timeout=15)
+    resp = _get(f"https://api.github.com/repos/{full_name}/traffic/popular/referrers", headers=_headers(), timeout=15)
     resp.raise_for_status()
     return resp.json() or []
 
 
 def fetch_repo_popular_paths(full_name: str) -> list:
-    resp = requests.get(f"https://api.github.com/repos/{full_name}/traffic/popular/paths", headers=_headers(), timeout=15)
+    resp = _get(f"https://api.github.com/repos/{full_name}/traffic/popular/paths", headers=_headers(), timeout=15)
     resp.raise_for_status()
     return resp.json() or []
 
 
 def fetch_user_created_year() -> int:
-    resp = requests.post(
+    resp = _post(
         "https://api.github.com/graphql",
         headers={**_headers(), "Accept": "application/json"},
         json={"query": "{ viewer { createdAt } }"},
@@ -189,7 +240,7 @@ def fetch_contributions_graphql(username: str, year: int = None) -> dict:
         "  contributionCalendar { totalContributions weeks {"
         "    contributionDays { contributionCount date weekday } } } } } }"
     )
-    resp = requests.post(
+    resp = _post(
         "https://api.github.com/graphql",
         headers={**_headers(), "Accept": "application/json"},
         json={"query": query, "variables": {"login": username}},
@@ -222,7 +273,7 @@ def fetch_repo_commit_count(full_name: str) -> int:
     (`stats/commit_activity` cannot answer this: it only covers the last 52 weeks.
     A repo with 111 lifetime commits and none this year reports 0 there.)
     """
-    resp = requests.get(
+    resp = _get(
         f"https://api.github.com/repos/{full_name}/commits",
         headers=_headers(),
         params={"per_page": 1},
@@ -241,7 +292,7 @@ def fetch_repo_commit_count(full_name: str) -> int:
 
 def fetch_repo_branch_count(full_name: str) -> int:
     """Branch count via the pagination header — avoids pulling every branch object."""
-    resp = requests.get(
+    resp = _get(
         f"https://api.github.com/repos/{full_name}/branches",
         headers=_headers(),
         params={"per_page": 1},
@@ -274,7 +325,7 @@ def fetch_user_profiles(logins: list[str]) -> dict[str, str]:
         fields = " ".join(
             f'u{n}: user(login: "{login}") {{ login name }}' for n, login in enumerate(chunk)
         )
-        resp = requests.post(
+        resp = _post(
             "https://api.github.com/graphql",
             headers={**_headers(), "Accept": "application/json"},
             json={"query": f"{{ {fields} }}"},
@@ -305,7 +356,7 @@ def fetch_repo_commit_activity(full_name: str, retries: int = 3) -> list | None:
     whatever it already had. Only [] means "really no activity".
     """
     for attempt in range(retries):
-        resp = requests.get(
+        resp = _get(
             f"https://api.github.com/repos/{full_name}/stats/commit_activity",
             headers=_headers(),
             timeout=30,
@@ -325,7 +376,7 @@ def fetch_repo_commit_activity(full_name: str, retries: int = 3) -> list | None:
 def _graphql(query: str, variables: dict | None = None, timeout: int = 45) -> dict:
     """POST one GraphQL query. Returns `data`; partial errors (one deleted repo in a
     batch) are tolerated as long as some data came back."""
-    resp = requests.post(
+    resp = _post(
         "https://api.github.com/graphql",
         headers={**_headers(), "Accept": "application/json"},
         json={"query": query, "variables": variables or {}},
@@ -399,7 +450,7 @@ def fetch_stargazer_dates(full_name: str, max_pages: int = 40) -> list[str] | No
     None when the repository has more than max_pages × 100 stars (too costly)."""
     dates: list[str] = []
     for page in range(1, max_pages + 1):
-        resp = requests.get(
+        resp = _get(
             f"https://api.github.com/repos/{full_name}/stargazers",
             headers={**_headers(), "Accept": "application/vnd.github.star+json"},
             params={"per_page": 100, "page": page},

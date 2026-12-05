@@ -1,6 +1,8 @@
-from datetime import datetime, timezone
-from ..tenant import tenant_db as get_db
 import logging
+from datetime import datetime, timedelta, timezone
+
+from ..tenant import current
+from ..tenant import tenant_db as get_db
 
 from .github_service import (
     fetch_contributions_by_repository,
@@ -9,7 +11,11 @@ from .github_service import (
 )
 
 log = logging.getLogger(__name__)
-from ..tenant import current
+
+# Older years rarely change, so a sync refreshes only this year and last year,
+# and the rest once a week (or when one is missing). One GraphQL call per year
+# adds up for accounts that are ten-plus years old.
+_FULL_REFRESH_EVERY = timedelta(days=7)
 
 
 def sync_contributions() -> dict:
@@ -22,16 +28,30 @@ def sync_contributions() -> dict:
     # Remove legacy docs that have no year field
     col.delete_many({"year": {"$exists": False}})
 
-    created_year   = fetch_user_created_year()
-    total_all_time = 0
-    years_synced   = 0
+    created_year = fetch_user_created_year()
+    years_synced = 0
+
+    stored = {d["year"]: d.get("synced_at") for d in col.find({}, {"year": 1, "synced_at": 1})}
+
+    def due(year: int) -> bool:
+        if year >= current_year - 1 or year not in stored:
+            return True
+        at = stored[year]
+        if at is None:
+            return True
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        return synced_at - at >= _FULL_REFRESH_EVERY
 
     for year in range(created_year, current_year + 1):
+        if not due(year):
+            continue
         try:
             data = fetch_contributions_graphql(username, year)
         except Exception:
+            log.warning("Couldn't fetch %s's contributions for %d; keeping what was stored.",
+                        username, year, exc_info=True)
             continue
-        total_all_time += data["total_contributions"]
         doc = {
             "username":            username,
             "year":                year,
@@ -46,6 +66,9 @@ def sync_contributions() -> dict:
         }
         col.replace_one({"year": year}, doc, upsert=True)
         years_synced += 1
+
+    total_all_time = sum(d.get("total_contributions") or 0 for d in col.find(
+        {"year": {"$gte": created_year}}, {"total_contributions": 1}))
 
     # Where the last 12 months went, per repository, organizations included. Its
     # own collection: a document without `year` in `contributions` would be

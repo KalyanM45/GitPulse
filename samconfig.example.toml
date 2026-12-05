@@ -26,15 +26,12 @@ parameter_overrides = [
   "FirebaseProjectId=your-firebase-project-id",
   "TokenEncryptionKey=the-same-key-as-before",
   "AppUrl=https://app.hemakalyan.dev/gitpulse",
-  "AccessMode=invite",
+  "AccessMode=open",              # anyone with a verified email
   "AdminEmails=you@example.com",
   "DemoGithubLogin=",
-  "SmtpHost=smtp.gmail.com",
-  "SmtpUser=",
-  "SmtpPassword=",
   # Billing: Free / Pro / Pro Max (backend/app/billing/plans.py). Each gateway
   # needs one plan/price per paid tier; a tier without one shows "coming soon".
-  "BillingEnabled=true",
+  "BillingEnabled=false",         # plans show as "coming soon"; true to sell them
   "RazorpayKeyId=",
   "RazorpayKeySecret=",
   "RazorpayWebhookSecret=",

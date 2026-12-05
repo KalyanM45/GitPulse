@@ -2,7 +2,7 @@
 
 import { Activity } from "lucide-react";
 import Link from "next/link";
-import { RequestAccessButton } from "@/components/access/request-access";
+import { GetStartedButton } from "@/components/access/get-started";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Magnetic } from "@/components/motion/primitives";
 import { Button } from "@/components/ui/button";
@@ -20,16 +20,15 @@ export function LandingNav() {
         </Link>
 
         <div className="flex items-center gap-2">
-          {/* Not signed in: "Sign in" and "Request access" (which starts with
-              creating an account). Signed in: no second sign-in link; members
-              get "Open my dashboard", others "Request access" (invite-only screen). */}
+          {/* Not signed in: "Sign in" and "Get started" (creates an account).
+              Signed in: no second sign-in link, just "Open my dashboard". */}
           {(status === "anonymous" || status === "loading") && (
             <Button asChild variant="ghost" size="sm">
               <Link href="/login">Sign in</Link>
             </Button>
           )}
           <Magnetic strength={0.25}>
-            <RequestAccessButton />
+            <GetStartedButton />
           </Magnetic>
         </div>
       </nav>

@@ -9,7 +9,7 @@ import { Column, DataTable, Pagination } from "@/components/ui/data-table";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
-import { comma, formatDate, relativeTime } from "@/lib/format";
+import { comma, formatDate, relativeTime, sizedAvatar } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import {
   isEvent,
@@ -78,7 +78,7 @@ function UserCell({ row }: { row: AudienceRow }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
       <Image
-        src={row.avatar_url}
+        src={sizedAvatar(row.avatar_url, 32)}
         alt=""
         width={32}
         height={32}

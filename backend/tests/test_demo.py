@@ -36,7 +36,7 @@ def signed_in(email="visitor@x.com") -> dict:
 @pytest.fixture(autouse=True)
 def setup(monkeypatch):
     monkeypatch.setattr(firebase, "_jwks", FakeJwks())
-    monkeypatch.setattr(access, "ACCESS_MODE", "invite")  # the visitor isn't invited
+    monkeypatch.setattr(access, "ACCESS_MODE", "admins")  # the visitor isn't let in (dev copy)
     database._client = mongomock.MongoClient()
     monkeypatch.setattr(demo, "DEMO_GITHUB_LOGIN", "Showcase")
     monkeypatch.setattr(demo, "DEMO_HIDE_PRIVATE_REPOS", True)
@@ -135,10 +135,10 @@ def test_demo_needs_no_sign_in(client):
     assert client.post("/demo/api/sync", headers={}).status_code == 403  # still read-only
 
 
-def test_uninvited_visitor_cannot_use_real_dashboard(client):
+def test_visitor_kept_out_cannot_use_real_dashboard(client):
     seed()
     r = client.get("/api/repos")
-    assert r.status_code == 403 and r.json()["detail"]["code"] == "not_invited"
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "admins_only"
 
 
 def test_demo_insights_leave_out_private_repos(client):

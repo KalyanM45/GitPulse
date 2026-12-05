@@ -24,8 +24,6 @@ COLLECTIONS = {
     "activity": "Minutes used, per person per day",
     "usage_totals": "All-time sessions, minutes and days used, per person (never cleared)",
     "session_cutoffs": "\"Sign out everywhere\" times",
-    "access_requests": "Requests for access",
-    "invites": "Invited emails",
     "pro_grants": "Pro plans given by an admin",
     "sync_jobs": "GitHub sync runs",
     "github_accounts": "Linked GitHub accounts",

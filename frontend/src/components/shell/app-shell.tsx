@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { MobileSidebar, Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 
@@ -16,6 +16,10 @@ import { Topbar } from "@/components/shell/topbar";
  */
 export function AppShell({ children, banner }: { children: ReactNode; banner?: ReactNode }) {
   const [menu, setMenu] = useState(false);
+  // Stable, so the drawer's effect (Escape key, scroll lock) isn't torn down and
+  // set up again on every render of the shell.
+  const openMenu = useCallback(() => setMenu(true), []);
+  const closeMenu = useCallback(() => setMenu(false), []);
   const pathname = usePathname();
 
   return (
@@ -35,10 +39,10 @@ export function AppShell({ children, banner }: { children: ReactNode; banner?: R
       </div>
 
       <Sidebar />
-      <MobileSidebar open={menu} onClose={() => setMenu(false)} />
+      <MobileSidebar open={menu} onClose={closeMenu} />
 
       <div className="lg:pl-60">
-        <Topbar onMenu={() => setMenu(true)} />
+        <Topbar onMenu={openMenu} />
 
         <main id="main" className="px-5 py-8 lg:px-8 lg:py-10">
           <div className="mx-auto max-w-7xl">

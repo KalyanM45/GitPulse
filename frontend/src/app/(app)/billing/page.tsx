@@ -9,7 +9,7 @@ import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
-import { Badge, EmptyState, PageHeading, Skeleton } from "@/components/ui/primitives";
+import { Badge, PageHeading, Skeleton } from "@/components/ui/primitives";
 import {
   authMessage,
   billingApi,
@@ -88,15 +88,7 @@ function BillingContent() {
     );
   }
 
-  if (!data.enabled) {
-    return (
-      <EmptyState
-        icon={<CreditCard className="size-6" />}
-        title="Billing isn't switched on"
-        description="Every account has all features."
-      />
-    );
-  }
+  if (!data.enabled) return <PlansComingSoon />;
 
   return (
     <div className="space-y-8">
@@ -447,5 +439,29 @@ function Subscription({
         )}
       </div>
     </Panel>
+  );
+}
+
+/** Billing switched off: the plans are announced, and everyone has everything meanwhile. */
+function PlansComingSoon() {
+  return (
+    <div className="space-y-8">
+      <PageHeading title="Plans" description="Paid plans are coming soon." />
+      <FormAlert tone="info">
+        Until they launch, every account has everything: automatic syncs every 2 hours, unlimited &quot;Sync
+        now&quot; and follower changes checked every hour. Nothing to pay.
+      </FormAlert>
+      <div className="grid gap-4 md:grid-cols-3">
+        {PLAN_ORDER.map((p) => (
+          <Panel key={p} className="p-6">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold text-ink">{PLAN_NAMES[p]}</h2>
+              <Badge>Coming soon</Badge>
+            </div>
+            <p className="mt-2 text-[13px] leading-relaxed text-ink-3">{PLAN_TAGLINES[p]}</p>
+          </Panel>
+        ))}
+      </div>
+    </div>
   );
 }

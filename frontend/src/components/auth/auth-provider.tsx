@@ -23,7 +23,7 @@ import { Presence } from "./presence";
  * loading        working out who is signed in
  * anonymous      nobody is signed in
  * unverified     signed in, email not verified yet
- * forbidden      signed in and verified, but not allowed in (ALLOWED_EMAILS)
+ * forbidden      signed in and verified, but not an admin on the admins-only dev copy
  * authenticated  good to go
  */
 export type AuthStatus = "loading" | "anonymous" | "unverified" | "forbidden" | "authenticated";
@@ -77,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAppUser(await authApi.me());
       setStatus("authenticated");
     } catch (e) {
-      if (e instanceof AuthApiError && e.code === "not_invited") setStatus("forbidden");
+      if (e instanceof AuthApiError && e.code === "admins_only") setStatus("forbidden");
       else if (e instanceof AuthApiError && e.code === "email_not_verified") setStatus("unverified");
       // API unreachable or cold-starting: let the dashboard in; its own requests
       // will show errors and retry, which beats locking the user out.
@@ -127,8 +127,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAppUser(me);
       return me;
     } catch (e) {
-      // Access was removed since sign-in: show the invite-only screen.
-      if (e instanceof AuthApiError && e.code === "not_invited") setStatus("forbidden");
+      // Not an admin on the admins-only dev copy: show that screen.
+      if (e instanceof AuthApiError && e.code === "admins_only") setStatus("forbidden");
       return null;
     }
   }, []);

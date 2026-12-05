@@ -68,13 +68,15 @@ export function MeshBlobs() {
       {blobs.map((b, i) => (
         <motion.div
           key={i}
-          className="absolute rounded-full blur-[110px]"
+          className="absolute rounded-full"
           style={{
             width: b.size,
             height: b.size,
             left: b.x,
             top: b.y,
-            background: `radial-gradient(circle, ${b.c}, transparent 68%)`,
+            // The radial gradient is already soft: a CSS blur on top of it made the
+            // GPU re-blur three 500-600px layers on every frame of the drift.
+            background: `radial-gradient(circle, ${b.c}, transparent 70%)`,
             willChange: "transform",
           }}
           animate={
@@ -83,7 +85,6 @@ export function MeshBlobs() {
               : {
                   x: [0, 40, -30, 0],
                   y: [0, -30, 25, 0],
-                  scale: [1, 1.09, 0.95, 1],
                 }
           }
           transition={{

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Crown, Github, Inbox, RefreshCw, Users } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Crown, Github, RefreshCw, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Bars } from "@/components/admin/bars";
@@ -53,10 +53,10 @@ export default function AdminOverviewPage() {
               : undefined,
           },
           {
-            label: "Access requests",
-            value: data?.people.pending_requests,
-            icon: Inbox,
-            sub: "Waiting for a decision",
+            label: "Signed up",
+            value: data?.people.signed_up,
+            icon: UserPlus,
+            sub: "Anyone with a verified email can join",
           },
         ]}
       />
@@ -77,16 +77,6 @@ function Attention({ data }: { data: AdminOverview }) {
   const failed = data.accounts.filter((a) => a.status === "failed");
   const items: ReactNode[] = [];
 
-  if (data.people.pending_requests) {
-    items.push(
-      <AttentionRow
-        key="requests"
-        icon={<Inbox className="size-4 text-indigo-lift" />}
-        title={`${data.people.pending_requests} access request${data.people.pending_requests === 1 ? "" : "s"} waiting`}
-        action={<Link href="/admin/access" className="text-indigo-lift hover:text-white">Review</Link>}
-      />,
-    );
-  }
   for (const r of data.reconnect) {
     items.push(
       <AttentionRow
@@ -120,8 +110,7 @@ function Attention({ data }: { data: AdminOverview }) {
           <ul className="divide-y divide-hairline">{items}</ul>
         ) : (
           <p className="flex items-center gap-2 text-[13.5px] text-ink-2">
-            <CheckCircle2 className="size-4 text-positive" /> All clear: no waiting requests, broken connections or
-            failed syncs.
+            <CheckCircle2 className="size-4 text-positive" /> All clear: no broken connections or failed syncs.
           </p>
         )}
       </div>

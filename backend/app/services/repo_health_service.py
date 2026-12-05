@@ -159,8 +159,14 @@ def sync_health() -> dict:
         col.update_one({"name": name}, {"$set": {**figures, "health_synced_at": now}})
         items += [{**w, "repo": name} for w in waiting]
 
-    # Replaced as a whole: an item answered or closed since the last sync is gone.
-    db["attention_items"].delete_many({})
+    # Replaced per repository that was checked (an item answered or closed since
+    # the last sync is gone), and dropped for repositories no longer counted
+    # (archived, forked, deleted). A repository whose batch failed keeps its items.
+    checked = [by_full[f] for f in raw if f in by_full]
+    db["attention_items"].delete_many({"$or": [
+        {"repo": {"$in": checked}},
+        {"repo": {"$nin": list(by_full.values())}},
+    ]})
     if items:
         db["attention_items"].insert_many(items)
     return {"repos_checked": len(raw), "waiting": len(items)}
@@ -180,7 +186,8 @@ def get_attention(limit: int = 50) -> dict:
             it[k] = _iso(it.get(k))
 
     totals = list(db["repo_snapshots"].aggregate([
-        {"$match": {"health_synced_at": {"$exists": True}}},
+        {"$match": {"health_synced_at": {"$exists": True},
+                    "is_fork": {"$ne": True}, "is_archived": {"$ne": True}}},
         {"$group": {
             "_id": None,
             "open_issues": {"$sum": "$open_issues_only"},

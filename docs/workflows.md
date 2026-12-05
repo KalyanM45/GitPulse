@@ -7,10 +7,10 @@ and schemas in the [LLD](lld.md).
 | # | Workflow | Who |
 |---|---|---|
 | 1 | [Visitor views the demo](#1-visitor-views-the-demo) | Anyone |
-| 2 | [Requesting access](#2-requesting-access) | Anyone |
-| 3 | [Approving or removing access](#3-approving-or-removing-access) | Admin |
-| 4 | [First sign-in and connecting GitHub](#4-first-sign-in-and-connecting-github) | Invited user |
-| 5 | [Using the dashboard](#5-using-the-dashboard) | Invited user |
+| 2 | [Signing up](#2-signing-up) | Anyone |
+| 3 | [Managing members](#3-managing-members) | Admin |
+| 4 | [First sign-in and connecting GitHub](#4-first-sign-in-and-connecting-github) | New member |
+| 5 | [Using the dashboard](#5-using-the-dashboard) | Member |
 | 6 | [Scheduled sync](#6-scheduled-sync) | System |
 | 7 | [Sessions and signing out](#7-sessions-and-signing-out) | Everyone, Admin |
 | 8 | [Forgot password](#8-forgot-password) | Any account |
@@ -31,75 +31,54 @@ sequenceDiagram
     W->>A: GET /demo/api/... (no sign-in needed)
     A->>A: GET only? Scope to the demo account, hide private repos
     A-->>W: Owner's dashboard data
-    W-->>V: Read-only dashboard + banner "Request access for your account"
+    W-->>V: Read-only dashboard + banner "Get your own dashboard"
 ```
 
 - Open to **anyone**: no account or sign-in needed.
 - Read-only: no Sync button, and any non-GET request is refused by the API.
 - Private repositories of the demo account are filtered out on the server.
 
-## 2. Requesting access
+## 2. Signing up
 
-**Goal:** turn an interested visitor into a request the owner can act on.
+**Goal:** anyone who wants a dashboard gets one, with no approval step.
 
-Requests come from a signed-in account with a verified email, so nobody can file
-one in someone else's name. "Request access" on the landing page and the demo
-banner leads to sign-up first; the form itself is on the invite-only screen.
+1. **Get started** on the landing page (or **Get your own dashboard** on the demo
+   banner) opens **Create your account** (`/signup`).
+2. Firebase sends a verification link; `/verify-email` waits for it.
+3. With a verified email the API lets them in (`require_user`), and they land on
+   `/connect`.
 
-```mermaid
-sequenceDiagram
-    actor V as Visitor
-    participant W as Web app
-    participant A as API
-    participant M as Mail (SMTP)
-    actor O as Owner
-    V->>W: "Request access" (landing page or demo)
-    W-->>V: Create an account → verify email
-    W-->>V: Invite-only screen: "Why are you interested?"
-    V->>W: Note
-    W->>A: POST /api/access/request (signed in; email from the session)
-    A->>A: Validate, rate-limit by IP, save as "pending"
-    A-->>W: "Thanks, request received" (same reply for everyone)
-    W-->>V: "Request pending"
-    A-)M: (after responding) email to the owner, Reply-To = visitor
-    M-)O: "GitPulse access request from …"
-```
-
-- The form has no email field: the request is for the signed-in account.
-- The response never reveals whether an email is already invited.
-- Re-submitting while pending updates the note but doesn't email again.
-- Without SMTP configured, the request still appears on `/admin/access`.
-- Members who press "Request access" see **Open my dashboard** instead.
+- There is no invite list, access request or approval email.
+- The **dev** copy (`ACCESS_MODE=admins`) lets in admins only; everyone else sees
+  an "Admins only" screen with a link to the live app (403 `admins_only`).
 - Every case, step by step: [scenarios.md](scenarios.md).
 
-## 3. Approving or removing access
+## 3. Managing members
 
-**Goal:** the owner decides who gets a dashboard, with immediate effect.
+**Goal:** see who uses GitPulse and adjust plans or passwords.
 
-1. The admin opens **Admin → Access** in the sidebar (`/admin/access`, admins only).
-2. **Access requests**: each shows the email, note and time. **Approve**
-   adds the email to `invites`; **Reject** marks the request rejected.
-3. **Members**: everyone with access, whether they've signed up, their GitHub
-   account and when they were last seen. **Invite** by email directly, or
-   **Remove** someone.
-4. No restart is needed: access is checked on every request, so the next page
-   load reflects the change. Approved people aren't emailed automatically, so the
-   owner lets them know (replying to the request email is the quickest way).
+1. The admin opens **Admin → Members** in the sidebar (`/admin/access`, admins only).
+2. **Members**: everyone who signed up (admins first), their GitHub account,
+   plan and when they were last seen; searchable by email, name or GitHub login.
+3. An admin can give Pro or Pro Max (also to an email that hasn't signed up yet:
+   they have it from their first sign-in), take it back, or set a member's
+   password, which also ends their sessions.
+4. No restart is needed: plans are read on every request.
 
 ## 4. First sign-in and connecting GitHub
 
-**Goal:** go from a fresh invite to a populated dashboard.
+**Goal:** go from a fresh account to a populated dashboard.
 
 ```mermaid
 sequenceDiagram
-    actor U as Invited user
+    actor U as New member
     participant W as Web app
     participant F as Firebase
     participant G as GitHub
     participant A as API
-    U->>W: Sign up / sign in (invited email)
+    U->>W: Sign up / sign in (verified email)
     W->>A: GET /api/auth/me
-    A-->>W: Invited, GitHub not connected
+    A-->>W: Signed in, GitHub not connected
     W->>W: → /connect
     U->>W: "Connect GitHub"
     W->>F: OAuth popup (scopes: repo, read:user)
@@ -230,10 +209,10 @@ sequenceDiagram
 
 | Situation | Landing page | `/demo/*` | `/dashboard` |
 |---|---|---|---|
-| Not signed in | Request access (→ sign up), View demo, Sign in | ✅ read-only demo | → sign in, then back |
+| Not signed in | Get started (→ sign up), View demo, Sign in | ✅ read-only demo | → sign in, then back |
 | Email not verified | | ✅ | → verify |
-| Signed in, not invited | Request access (→ invite-only screen) | ✅ read-only demo | "Invite-only" screen: request form or "pending", plus a demo link |
-| Invited, GitHub not connected | | ✅ | → `/connect` |
-| Invited, first sync running | | ✅ | → `/connect` progress |
-| Invited, has data | Open my dashboard | ✅ | ✅ their dashboard |
-| Admin | | ✅ | ✅ plus **Admin** in the sidebar (Overview, Sessions, Access) |
+| Not an admin, on the dev copy | Open my dashboard | ✅ read-only demo | "Admins only" screen with a link to the live app |
+| GitHub not connected | Open my dashboard | ✅ | → `/connect` |
+| First sync running | Open my dashboard | ✅ | → `/connect` progress |
+| Has data | Open my dashboard | ✅ | ✅ their dashboard |
+| Admin | Open my dashboard | ✅ | ✅ plus **Admin** in the sidebar (Overview, Sessions, Metrics, Members) |

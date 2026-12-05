@@ -10,7 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { RequestAccessButton } from "@/components/access/request-access";
+import { GetStartedButton } from "@/components/access/get-started";
 import { Magnetic } from "@/components/motion/primitives";
 import { Button } from "@/components/ui/button";
 import { DashboardMockup } from "./mockup";
@@ -124,10 +124,10 @@ export function Hero() {
             <span className="inline-flex items-center gap-2 rounded-full border border-hairline bg-glass py-1.5 pr-3.5 pl-1.5 backdrop-blur-xl">
               <span className="flex items-center gap-1 rounded-full bg-indigo-2/20 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-indigo-lift uppercase">
                 <ShieldCheck className="size-3" />
-                Invite-only
+                Free to start
               </span>
               <span className="text-[13px] text-ink-2">
-                Private beta. Request access to join
+                Sign up and connect GitHub in a minute
               </span>
             </span>
           </motion.div>
@@ -157,7 +157,7 @@ export function Hero() {
             className="mt-7 flex flex-wrap items-center gap-3 lg:mt-8"
           >
             <Magnetic>
-              <RequestAccessButton size="lg" />
+              <GetStartedButton size="lg" />
             </Magnetic>
             {/* No sign-in needed: a read-only view of the owner's real dashboard. */}
             <Button asChild variant="secondary" size="lg">

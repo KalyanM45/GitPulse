@@ -14,9 +14,9 @@ import { AppShell } from "@/components/shell/app-shell";
  *
  *   not signed in            → /login, then back here
  *   email not verified       → /verify-email
- *   signed in, not invited   → "invite-only" screen (request access / view demo)
- *   invited, no GitHub data  → /connect (connect GitHub, first sync)
- *   invited, has data        → their dashboard
+ *   dev copy, not an admin   → "admins only" screen
+ *   no GitHub data yet       → /connect (connect GitHub, first sync)
+ *   has data                 → their dashboard
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { TooltipProvider } from "@/components/ui/overlays";
 import { ApiError } from "@/lib/api";
+import { AuthApiError } from "@/lib/auth";
 import { persistCache, restoreCache } from "@/lib/persist";
 import { PrefsProvider } from "@/lib/prefs";
 
@@ -37,11 +38,14 @@ export function Providers({ children }: { children: ReactNode }) {
              */
             refetchOnWindowFocus: true,
             retry: (failureCount, error) => {
-              // Don't retry a 404 — the resource genuinely isn't there.
-              if (error instanceof ApiError && error.status === 404) return false;
-              // 401 already went through a token refresh; retrying can't help.
-              if (error instanceof ApiError && error.status === 401) return false;
-              return failureCount < 2;
+              // Only what may pass: the network (a failed fetch is a TypeError) and
+              // server errors. A 4xx answer (not found, not allowed, signed out,
+              // over the plan) will be the same the next time.
+              if (failureCount >= 2) return false;
+              if (error instanceof ApiError || error instanceof AuthApiError) {
+                return error.status === 0 || error.status >= 500; // 0: the server couldn't be reached
+              }
+              return error instanceof TypeError;
             },
           },
         },

@@ -133,7 +133,7 @@ def connect_github(body: ConnectBody, user: dict = Depends(require_user)):
     except ConnectError as e:
         raise HTTPException(e.status, {"code": e.code, "message": e.message})
     except EncryptionUnavailable:
-        raise HTTPException(500, {"code": "server_misconfigured", "message": "The server can't store GitHub tokens yet (TOKEN_ENCRYPTION_KEY is missing)."})
+        raise HTTPException(500, {"code": "server_misconfigured", "message": "GitHub can't be connected right now. Please try again later."})
 
     # Pro given or paid for before GitHub was connected is tied to this account.
     plans.bind_pro_github(user["_id"])

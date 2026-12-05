@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { authMessage, githubApi, type GitHubPreview, type SyncJob } from "@/lib/auth";
 import { getGitHubAccessToken } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
+import { sizedAvatar } from "@/lib/format";
 
 const DEFAULT_STEPS = [
   { id: "profile", label: "Profile" },
@@ -145,7 +146,7 @@ export default function ConnectPage() {
           <div className="flex items-center gap-3 rounded-control border border-hairline bg-glass px-4 py-3">
             {acc.avatar_url ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={acc.avatar_url} alt="" className="size-10 rounded-full" />
+              <img src={sizedAvatar(acc.avatar_url, 40)} alt="" className="size-10 rounded-full" />
             ) : (
               <Github className="size-10 text-ink-2" />
             )}

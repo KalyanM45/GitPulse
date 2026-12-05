@@ -43,9 +43,8 @@ def token(email: str, signed_in: int, refreshed: int | None = None, device: str 
 @pytest.fixture(autouse=True)
 def setup(monkeypatch):
     monkeypatch.setattr(firebase, "_jwks", FakeJwks())
-    monkeypatch.setattr(access, "ACCESS_MODE", "invite")
+    monkeypatch.setattr(access, "ACCESS_MODE", "open")
     monkeypatch.setattr(access, "ADMIN_EMAILS", {ADMIN})
-    monkeypatch.setattr(access, "ALLOWED_EMAILS", {ADMIN, MEMBER})
     revoked = []
     monkeypatch.setattr(firebase_admin, "revoke_refresh_tokens", lambda uid: revoked.append(uid) or True)
     database._client = mongomock.MongoClient()
@@ -118,10 +117,8 @@ def test_admin_routes_are_admin_only(client):
 
 def test_overview_counts(client):
     client.get("/api/auth/me", headers=token(MEMBER, NOW - 200))
-    database.get_db()["access_requests"].insert_one({"email": "x@y.com", "status": "pending"})
     o = client.get("/api/admin/overview", headers=token(ADMIN, NOW - 100)).json()
     assert o["people"]["members"] == 2 and o["people"]["signed_up"] == 2
-    assert o["people"]["pending_requests"] == 1
     assert "activity" not in o  # usage figures live in /api/admin/insights
 
 

@@ -110,12 +110,15 @@ def test_unverified_email_rejected(client):
     assert r.status_code == 403 and r.json()["detail"]["code"] == "email_not_verified"
 
 
-def test_invite_only_blocks_uninvited(client, monkeypatch):
+def test_admins_only_mode_blocks_non_admins(client, monkeypatch):
     from app import access
-    monkeypatch.setattr(access, "ACCESS_MODE", "invite")
+    monkeypatch.setattr(access, "ACCESS_MODE", "admins")
     r = get(client, "/api/auth/me", make_token())
-    assert r.status_code == 403 and r.json()["detail"]["code"] == "not_invited"
-    monkeypatch.setattr(access, "ALLOWED_EMAILS", {"dev@example.com"})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "admins_only"
+    monkeypatch.setattr(access, "ADMIN_EMAILS", {"dev@example.com"})
+    assert get(client, "/api/auth/me", make_token()).status_code == 200
+    monkeypatch.setattr(access, "ACCESS_MODE", "open")
+    monkeypatch.setattr(access, "ADMIN_EMAILS", set())
     assert get(client, "/api/auth/me", make_token()).status_code == 200
 
 

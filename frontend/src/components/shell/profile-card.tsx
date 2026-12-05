@@ -13,7 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import Image from "next/image";
-import { comma, compact } from "@/lib/format";
+import { comma, compact, sizedAvatar } from "@/lib/format";
 import { useFollowerStats, useProfile, useReposOverview } from "@/lib/hooks";
 import type { Profile } from "@/lib/types";
 import { Tooltip } from "@/components/ui/overlays";
@@ -180,7 +180,7 @@ export function SidebarProfile() {
         className="flex items-center gap-3 rounded-lg transition-opacity hover:opacity-80"
       >
         <Image
-          src={p.avatar_url}
+          src={sizedAvatar(p.avatar_url, 40)}
           alt=""
           width={40}
           height={40}

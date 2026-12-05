@@ -1,34 +1,29 @@
 "use client";
 
-import { ArrowRight, Eye } from "lucide-react";
+import { Eye } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useEffect, useState } from "react";
-import { RequestAccessButton } from "@/components/access/request-access";
-import { useAuth } from "@/components/auth/auth-provider";
-import { Button } from "@/components/ui/button";
+import { GetStartedButton } from "@/components/access/get-started";
 import { demoApi, type DemoInfo } from "@/lib/auth";
+import { sizedAvatar } from "@/lib/format";
 
 /**
  * Top of every demo page: whose dashboard this is, that it's read-only, and the
- * next step: "Open my dashboard" for invited users, "Request access" for others.
+ * next step: "Open my dashboard" for members, "Get your own dashboard" for others.
  */
 export function DemoBanner() {
-  const { status } = useAuth();
   const [info, setInfo] = useState<DemoInfo | null>(null);
 
   useEffect(() => {
     demoApi.info().then(setInfo).catch(() => setInfo({ available: false }));
   }, []);
 
-  const invited = status === "authenticated";
-
   return (
     <div className="mb-8 flex flex-col gap-4 rounded-card border border-indigo-2/25 bg-indigo-2/[0.07] px-5 py-4 backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-3">
         {info?.avatar_url ? (
           <Image
-            src={info.avatar_url}
+            src={sizedAvatar(info.avatar_url, 36)}
             alt=""
             width={36}
             height={36}
@@ -54,15 +49,7 @@ export function DemoBanner() {
         </div>
       </div>
 
-      {invited ? (
-        <Button asChild variant="primary" size="sm" className="shrink-0">
-          <Link href="/dashboard">
-            Open my dashboard <ArrowRight className="size-3.5" />
-          </Link>
-        </Button>
-      ) : (
-        <RequestAccessButton label="Request access for your account" className="shrink-0" />
-      )}
+      <GetStartedButton label="Get your own dashboard" className="shrink-0" />
     </div>
   );
 }

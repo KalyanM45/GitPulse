@@ -31,11 +31,13 @@ Parameters:
     Description: Browser origins allowed to call the API directly (the frontend proxies /api, so rarely needed)
   AccessMode:
     Type: String
-    Default: invite
-    AllowedValues: [invite, open, admins]
-    Description: invite (prod), open, or admins (dev; only AdminEmails get in)
+    Default: open
+    AllowedValues: [open, admins]
+    Description: open (prod; anyone with a verified email) or admins (dev; only AdminEmails get in)
   AdminEmails:
     Type: String
+  # Unused since sign-up opened to everyone (no invites, no request emails).
+  # Kept so existing samconfig overrides still deploy; safe to drop from both.
   AllowedEmails:
     Type: String
     Default: ""
@@ -48,7 +50,7 @@ Parameters:
   DemoHidePrivateRepos:
     Type: String
     Default: "true"
-  SmtpHost:
+  SmtpHost:  # unused, like AllowedEmails above
     Type: String
     Default: ""
   SmtpPort:
@@ -163,16 +165,9 @@ Globals:
         CORS_ORIGINS: !Ref CorsOrigins
         ACCESS_MODE: !Ref AccessMode
         ADMIN_EMAILS: !Ref AdminEmails
-        ALLOWED_EMAILS: !Ref AllowedEmails
         GITHUB_USERNAME: !Ref GithubUsername
         DEMO_GITHUB_LOGIN: !Ref DemoGithubLogin
         DEMO_HIDE_PRIVATE_REPOS: !Ref DemoHidePrivateRepos
-        SMTP_HOST: !Ref SmtpHost
-        SMTP_PORT: !Ref SmtpPort
-        SMTP_USER: !Ref SmtpUser
-        SMTP_PASSWORD: !Ref SmtpPassword
-        SMTP_FROM: !Ref SmtpFrom
-        NOTIFY_EMAILS: !Ref NotifyEmails
         BILLING_ENABLED: !Ref BillingEnabled
         RAZORPAY_KEY_ID: !Ref RazorpayKeyId
         RAZORPAY_KEY_SECRET: !Ref RazorpayKeySecret

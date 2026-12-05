@@ -1,6 +1,6 @@
 """/api/admin/* for the admin console: the overview, usage insights and sign-in sessions.
 
-Access requests, invites, plans and passwords live in routes/access.py.
+Members, plans and passwords live in routes/access.py.
 """
 
 import logging
@@ -69,14 +69,11 @@ def overview(admin: dict = Depends(require_admin)):
         })
     accounts.sort(key=lambda a: (a["status"] != "failed", a["last_sync_at"] or ""))
 
-    pending = db["access_requests"].count_documents({"status": "pending"})
-
     return {
         "people": {
             "members": len(members),
             "signed_up": sum(1 for m in members if m["signed_up"]),
             "admins": sum(1 for m in members if m["role"] == "admin"),
-            "pending_requests": pending,
             "github_connected": connected,
             "needs_reconnect": len(reconnect),
         },

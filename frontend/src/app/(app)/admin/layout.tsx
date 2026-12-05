@@ -30,13 +30,13 @@ const SECTIONS = [
   },
   {
     href: "/admin/access",
-    label: "Access",
+    label: "Members",
     icon: UserCheck,
-    description: "GitPulse is invite-only. Approve requests, invite people, change plans or remove access.",
+    description: "Everyone with an account: give a plan, reset a password or sign someone out.",
   },
 ];
 
-/** The admin console: Overview, Sessions, Metrics and Access, behind one admin check. */
+/** The admin console: Overview, Sessions, Metrics and Members, behind one admin check. */
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const { appUser } = useAuth();
   const pathname = usePathname();

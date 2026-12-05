@@ -36,11 +36,8 @@ GitHub only keeps **14 days** of repository traffic, and it keeps no record of
 several times a day and stores everything day by day, so your history keeps
 growing long after GitHub has forgotten it.
 
-GitPulse is in **invite-only beta**:
-
-- **Anyone** can explore a live, read-only demo of a real dashboard, no sign-in needed.
-- **Interested?** Request access from the landing page with a short note.
-- **Invited users** connect their GitHub account in one click and get their own private dashboard.
+- **Anyone** can explore a live, read-only demo of a real dashboard.
+- **Sign up** with a verified email, connect your GitHub account in one click, and get your own private dashboard.
 
 ## Features
 
@@ -51,7 +48,6 @@ GitPulse is in **invite-only beta**:
 | ⭐ **Repository insights** | Star growth, commits, branches, languages and top repositories |
 | 🟩 **Contributions** | Year-by-year contribution heatmaps and totals |
 | 🔐 **Private by design** | Each user sees only their own data; GitHub tokens are encrypted; read-only access to GitHub |
-| ✉️ **Invite-only** | Public access requests, emailed to the owner, approved from an admin page |
 | 👀 **Live demo** | A real dashboard to explore before joining, with private repositories hidden |
 
 ## How it works
@@ -106,7 +102,7 @@ GitPulse/
 │   │   ├── routes/       HTTP endpoints
 │   │   ├── services/     GitHub client and the sync logic
 │   │   ├── tenant.py     Per-user data isolation
-│   │   ├── access.py     Invite-only program
+│   │   ├── access.py     Who gets in, and admin member tools
 │   │   ├── demo.py       Read-only demo
 │   │   └── lambda_handler.py  AWS Lambda entry points (API and sync worker)
 │   └── tests/            Backend test suite

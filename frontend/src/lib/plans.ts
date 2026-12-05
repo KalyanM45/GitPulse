@@ -8,8 +8,8 @@ export const PLAN_NAMES: Record<Plan, string> = { free: "Free", pro: "Pro", pro_
 
 export const PLAN_TAGLINES: Record<Plan, string> = {
   free: "Your GitHub analytics, refreshed every other day.",
-  pro: "Fresher data, on-demand syncs and AI reports for your key repositories.",
-  pro_max: "Near-live data, unlimited syncs and AI reports for every repository.",
+  pro: "Fresher data, on-demand syncs and, soon, AI reports for your key repositories.",
+  pro_max: "Near-live data, unlimited syncs and, soon, AI reports for every repository.",
 };
 
 /** What each plan includes, for the Billing page and the upgrade prompt. */

@@ -390,6 +390,11 @@ def test_dispatch_starts_only_due_syncs(monkeypatch, setup):
     synced(fresh, timedelta(minutes=5))  # synced just now: not due at any hour
     make_connected_user("u2", "b@x.com", 2, "bob")  # never synced: due
     assert cron.dispatch() == {"started": 1, "not_due": 1, "already_running": 0}
+    # Locally the sync runs on a background thread: give it a moment to start.
+    import time
+    deadline = time.time() + 3
+    while not setup and time.time() < deadline:
+        time.sleep(0.01)
     assert [t.github_login for t in setup] == ["bob"]
 
 

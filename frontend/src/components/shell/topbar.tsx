@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
-import { relativeTime } from "@/lib/format";
+import { relativeTime, sizedAvatar } from "@/lib/format";
 import { localTime } from "@/lib/plans";
 import { useProfile, useSync, useSyncWatcher } from "@/lib/hooks";
 import { SyncLine, SyncStatusText } from "./sync-progress";
@@ -197,7 +197,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                 className="group flex items-center gap-2.5 rounded-lg py-1 pr-2 pl-1 transition hover:bg-glass"
               >
                 <Image
-                  src={profile.avatar_url}
+                  src={sizedAvatar(profile.avatar_url, 32)}
                   alt=""
                   width={32}
                   height={32}

@@ -12,10 +12,9 @@ backend/app/
 ├── database.py          Shared MongoClient (a connection pool), opened at startup
 ├── indexes.py           Index definitions, created at startup
 ├── tenant.py            Tenant context + ScopedCollection (per-user isolation)
-├── access.py            Invite-only rules, access requests, invites
+├── access.py            Who gets in (open, or admins-only on dev), members, plan grants
 ├── demo.py              Demo tenant resolution + read-only guard
 ├── github_account.py    Connect/disconnect GitHub, token storage, legacy adoption
-├── notify.py            SMTP email to the owner
 ├── cron.py              Scheduled syncs: dispatch() and sync_followers_for_pro() for the
 │                        Lambda worker; main() for `python -m app.cron` locally
 ├── scheduler.py         Optional in-process hourly follower sync (local server only)
@@ -59,7 +58,7 @@ scoping can't be skipped by mistake.
 ```mermaid
 flowchart LR
     req[Request] --> id[require_identity<br/>valid token, verified email]
-    id --> usr[require_user<br/>invited? load user row]
+    id --> usr[require_user<br/>dev: admin? load user row]
     usr --> ten[require_tenant<br/>GitHub connected? set tenant]
     usr --> adm[require_admin<br/>email in ADMIN_EMAILS]
     req --> demo[require_demo_tenant<br/>no sign-in, GET only, tenant = demo account]
@@ -68,7 +67,7 @@ flowchart LR
 | Guard | Fails with |
 |---|---|
 | `require_identity` | `401 not_authenticated` / `401 token_invalid` / `403 email_not_verified` / `503 auth_unavailable` |
-| `require_user` | `403 not_invited` |
+| `require_user` | `403 admins_only` (dev copy only) |
 | `require_tenant` | `409 github_not_connected` / `409 github_reconnect_required` |
 | `require_admin` | `403 not_admin` |
 | `require_demo_tenant` | `403 demo_read_only` / `404 demo_unavailable` |
@@ -88,18 +87,14 @@ frontend switches on `code` and shows `message`.
 | POST | `/api/github/sync` | user | Start a background sync (`409 sync_running` if one is running; `429 sync_limit` for a Free user within their interval). The app's Sync button uses this and polls. |
 | POST | `/api/github/disconnect` | user | Remove the stored token (history is kept) |
 
-### Invite-only program
+### Access and members
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| POST | `/api/access/request` | **public** | `{email, note, name?, github?}`. Same response whether or not the email is invited; rate-limited. |
-| GET | `/api/access/status` | identity | `{has_access, request}` for the signed-in account |
-| GET | `/api/admin/requests?status=` | admin | List requests (pending / approved / rejected) |
-| POST | `/api/admin/requests/{id}/approve` | admin | Approve and invite |
-| POST | `/api/admin/requests/{id}/reject` | admin | Reject |
-| GET | `/api/admin/members` | admin | Everyone with access, with sign-up and GitHub status |
-| POST | `/api/admin/invites` | admin | Invite an email directly |
-| DELETE | `/api/admin/invites/{email}` | admin | Remove access (immediate) |
+| GET | `/api/access/status` | identity | `{has_access, mode: "open" \| "admins"}` for the signed-in account |
+| GET | `/api/admin/members` | admin | Everyone with an account (plus admins and plan grants), with GitHub status and plan |
+| PUT | `/api/admin/members/{email}/plan` | admin | Give Free / Pro / Pro Max without paying |
+| PUT | `/api/admin/members/{email}/password` | admin | Set a new password (needs the Firebase admin key) |
 | GET | `/api/admin/metrics?include_admins=` | admin | All-time totals: accounts by plan, people who used it, sessions, hours, per person, month by month (`usage.py`, `usage_totals`) |
 
 ### Dashboard data (guard: tenant; also mounted read-only under `/demo/api/*`)
@@ -186,11 +181,9 @@ as read back from the gateway's API, and a subscription that doesn't grant Pro
 never replaces a different one that does (late events about an abandoned checkout
 can't take Pro away).
 
-### Invite-only program
+### Access and jobs
 ```
-invites          { _id: email, invited_at, invited_by, source: "request" | "direct" }
-access_requests  { email (unique), name, github, note,
-                   status: "pending" | "approved" | "rejected", created_at, decided_at }
+pro_grants       { _id: email, granted, plan, granted_by, granted_at }
 rate_limits      { _id: "<key>|<window>", count, expires_at }   TTL-expired
 sync_jobs        { _id: user_id, status: "running" | "done" | "failed",
                    step, started_at, finished_at, error }
@@ -318,18 +311,18 @@ assigned to them. A later account using the same username can't claim it.
 
 ```
 src/app/
-├── page.tsx                  Landing (request access, view demo)
+├── page.tsx                  Landing (get started, view demo)
 ├── (auth)/                   login, signup, verify-email, forgot-password
 ├── connect/                  Connect GitHub + first-sync progress
 ├── (app)/layout.tsx          Guard for the user's own dashboard
 │   ├── dashboard, audience, repositories
-│   └── admin/                Access requests + members (admins only)
+│   └── admin/                Members, plans, sessions, metrics (admins only)
 └── demo/layout.tsx           Guard for the demo + separate query cache
     └── dashboard, audience, repositories   (re-exports of the (app) pages)
 
 src/components/
 ├── auth/        AuthProvider (session state machine), auth page layout and form inputs
-├── access/      Request-access form/dialog, invite-only screen
+├── access/      Get-started button, admins-only (dev) screen
 ├── demo/        Demo banner
 ├── shell/       AppShell, sidebar, top bar
 └── dashboard/, repos/, audience/, landing/, ui/

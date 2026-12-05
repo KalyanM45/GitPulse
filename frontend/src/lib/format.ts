@@ -170,3 +170,14 @@ export function daysSince(iso: string | null | undefined): string {
   if (days <= 0) return "today";
   return days === 1 ? "1 day" : `${days} days`;
 }
+
+/**
+ * A GitHub avatar at twice its display size (sharp on retina), resized by GitHub's
+ * own CDN. Without `s`, GitHub sends the full image, up to 460 px, for a 32 px circle.
+ */
+export function sizedAvatar(url: string, px: number): string {
+  if (!url || !url.includes("githubusercontent.com")) return url;
+  const u = new URL(url);
+  u.searchParams.set("s", String(px * 2));
+  return u.toString();
+}

@@ -9,7 +9,7 @@ Details live in the linked design docs.
 |---|---|
 | Users' GitHub tokens | With the `repo` scope they can read private code |
 | Users' GitHub data | Private repository names and traffic |
-| Account access | Who may use the app (invite-only) |
+| Account access | Who may use the app (anyone verified; admins only on the dev copy) |
 | Personal data | Email addresses, access-request notes |
 
 ## Threats and controls
@@ -20,7 +20,7 @@ Details live in the linked design docs.
 | Unverified email used to impersonate someone | Every protected route requires `email_verified` |
 | One user reading another's data | All per-user queries go through the scoped collection wrapper; it fails closed with no user in scope ([multi-tenancy](multi-tenancy.md)) |
 | Database leak exposing GitHub access | Tokens encrypted with Fernet (AES + HMAC) using a key kept outside the database |
-| Uninvited user reaching the dashboard | Invite check on every request; removal is immediate ([access control](access-control.md)) |
+| A non-admin reaching the dev copy | Admins-only check on every request ([access control](access-control.md)) |
 | Discovering who is a member | The request form and Firebase's sign-in/reset flows answer identically either way |
 | Spam through the request form | Per-IP rate limit, one request per email, input length limits |
 | Demo exposing private data or being modified | GET-only guard; private repositories filtered at the query layer ([demo](demo.md)) |

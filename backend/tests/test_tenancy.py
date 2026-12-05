@@ -372,7 +372,7 @@ def test_reconnecting_after_a_failed_sync_retries_it(client, monkeypatch, setup)
 def test_removed_members_are_not_synced(monkeypatch, setup):
     from app import access, cron
     monkeypatch.setattr(cron, "ensure_indexes", lambda: None)
-    monkeypatch.setattr(access, "ACCESS_MODE", "invite")
+    monkeypatch.setattr(access, "ACCESS_MODE", "admins")  # dev copy: only admins are synced
     make_connected_user("uid-a", "gone@x.com", 1, "alice")
     assert cron.dispatch()["started"] == 0
     assert setup == []

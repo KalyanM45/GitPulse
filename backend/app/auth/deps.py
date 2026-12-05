@@ -34,16 +34,17 @@ def require_session(request: Request, creds: HTTPAuthorizationCredentials | None
 
 def require_identity(claims: dict = Depends(require_session)) -> dict:
     """A valid Firebase token with a verified email. Says nothing about access:
-    used where people without an invite are allowed (checking their request)."""
+    used where people who can't get in are allowed (checking their status)."""
     if not claims.get("email_verified"):
         _deny(403, "email_not_verified", "Verify your email address to continue.")
     return claims
 
 
 def require_user(claims: dict = Depends(require_identity)) -> dict:
-    """A signed-in, verified user who has been let in (invite-only program)."""
+    """A signed-in, verified user. Everyone gets in, except non-admins on the
+    admins-only dev copy."""
     if not access.has_access(claims.get("email") or ""):
-        _deny(403, "not_invited", "GitPulse is invite-only, and this account hasn't been invited yet.")
+        _deny(403, "admins_only", access.ADMINS_ONLY_MESSAGE)
     return users.get_or_create(claims)
 
 

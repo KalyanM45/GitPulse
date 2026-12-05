@@ -127,21 +127,41 @@ export async function authFetch(url: string, init: RequestInit = {}): Promise<Re
     });
 
   // getIdToken() returns the cached token, refreshing it only when near expiry.
-  let res = await send(user ? await user.getIdToken() : null);
+  let res = await send(user ? await tokenOf(user) : null);
   // Nobody signed in: a 401 is expected, and there is no session to end.
   if (res.status !== 401 || !user) return watchAccess(res);
 
   // The cached token may have been revoked or the clock may be off: force a new one.
-  res = await send(await user.getIdToken(true).catch(() => null));
+  res = await send(await tokenOf(user, true));
+  // Only a fresh token the API still refuses means the session really is over.
   if (res.status === 401) expiredListeners.forEach((fn) => fn());
   return watchAccess(res);
+}
+
+/**
+ * The user's ID token. A refresh that fails because the network is down (offline,
+ * or a laptop just woken from sleep) is thrown as a network error, like a failed
+ * fetch: sending the request without a token would get a 401 and sign them out.
+ * A refresh Firebase refuses for good (account disabled or deleted) signs them out
+ * through Firebase itself.
+ */
+async function tokenOf(user: User, forceRefresh = false): Promise<string> {
+  try {
+    return await user.getIdToken(forceRefresh);
+  } catch (e) {
+    throw new TypeError(
+      e instanceof FirebaseError && e.code === "auth/network-request-failed"
+        ? "Network error: couldn't reach the sign-in service."
+        : "Couldn't refresh your sign-in. Please try again.",
+    );
+  }
 }
 
 const accessListeners = new Set<() => void>();
 
 /**
  * Called when the API says the signed-in user's standing changed mid-session:
- * an admin removed their access (403 not_invited), or GitHub stopped accepting
+ * the dev copy refused a non-admin (403 admins_only), or GitHub stopped accepting
  * their token (409 github_reconnect_required / github_not_connected). The auth
  * provider then re-reads the user, and the layouts move to the right screen.
  */
@@ -150,7 +170,7 @@ export function onAccessChanged(fn: () => void): () => void {
   return () => accessListeners.delete(fn);
 }
 
-const ACCESS_CODES = new Set(["not_invited", "github_reconnect_required", "github_not_connected"]);
+const ACCESS_CODES = new Set(["admins_only", "github_reconnect_required", "github_not_connected"]);
 
 function watchAccess(res: Response): Response {
   if (res.status !== 403 && res.status !== 409) return res;
@@ -305,35 +325,17 @@ async function apiCall<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-// ── Invite-only program ─────────────────────────────────────────────────────
-
-export interface AccessRequestInput {
-  name?: string;
-  github?: string;
-  note?: string;
-}
-
-export interface AccessRequest extends Required<AccessRequestInput> {
-  id: string;
-  email: string;
-  status: "pending" | "approved" | "rejected";
-  created_at: string | null;
-  decided_at: string | null;
-}
+// ── Access and members ──────────────────────────────────────────────────────
 
 export interface Member {
   email: string;
-  role: "admin" | "config" | "invited";
-  invited_at: string | null;
+  role: "admin" | "member";
   signed_up: boolean;
   /** An admin can type in a new password for them */
   can_set_password: boolean;
   name: string;
   /** When they signed up */
   joined_at: string | null;
-  invited_by: string | null;
-  /** What they wrote when asking to join, if they asked */
-  request: AccessRequest | null;
   pro_github_login: string | null;
   pro_on_other_github: boolean;
   github_login: string | null;
@@ -356,18 +358,8 @@ export interface Member {
 }
 
 export const accessApi = {
-  /** Signed in (verified email) only: the request is for the account's own email. */
-  request: (input: AccessRequestInput) =>
-    apiCall<{ message: string }>("/api/access/request", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    }),
-  /** For a signed-in user without access: have they asked already? */
-  status: () =>
-    apiCall<{ email: string; has_access: boolean; request: AccessRequest["status"] | null; mode?: "invite" | "admins" }>(
-      "/api/access/status",
-    ),
+  /** Can this account use GitPulse? Everyone can, except on the admins-only dev copy. */
+  status: () => apiCall<{ email: string; has_access: boolean; mode: "open" | "admins" }>("/api/access/status"),
 };
 
 export interface DemoInfo {
@@ -423,10 +415,6 @@ export interface AdminMetrics {
 }
 
 export const adminApi = {
-  requests: (status?: AccessRequest["status"]) =>
-    apiCall<AccessRequest[]>(`/api/admin/requests${status ? `?status=${status}` : ""}`),
-  approve: (id: string) => apiCall<AccessRequest>(`/api/admin/requests/${id}/approve`, { method: "POST" }),
-  reject: (id: string) => apiCall<AccessRequest>(`/api/admin/requests/${id}/reject`, { method: "POST" }),
   members: () => apiCall<Member[]>("/api/admin/members"),
   /** Give a member a new password (only when the server has the Firebase admin key). */
   setPassword: (email: string, password: string) =>
@@ -441,14 +429,6 @@ export const adminApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ plan }),
     }),
-  invite: (email: string) =>
-    apiCall<{ email: string }>("/api/admin/invites", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
-    }),
-  revoke: (email: string) =>
-    apiCall<{ status: string }>(`/api/admin/invites/${encodeURIComponent(email)}`, { method: "DELETE" }),
   overview: () => apiCall<AdminOverview>("/api/admin/overview"),
   /** Who's online, sessions, time spent; days and hours in this browser's time zone. */
   insights: (days: number, includeAdmins: boolean) =>
@@ -502,7 +482,6 @@ export interface AdminOverview {
     members: number;
     signed_up: number;
     admins: number;
-    pending_requests: number;
     github_connected: number;
     needs_reconnect: number;
   };

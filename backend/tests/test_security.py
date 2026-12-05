@@ -76,7 +76,6 @@ def test_inline_sync_uses_the_callers_plan(client, monkeypatch):
 
 def test_admin_cannot_reset_another_admins_password(client, monkeypatch):
     monkeypatch.setattr(access, "ADMIN_EMAILS", {ADMIN, ADMIN2})
-    monkeypatch.setattr(access, "ALLOWED_EMAILS", {ADMIN, ADMIN2, MEMBER})
     database.get_db()["users"].insert_one({"email": ADMIN2, "firebase_uid": "uid-2"})
     database.get_db()["users"].insert_one({"email": MEMBER, "firebase_uid": f"uid-{MEMBER}"})
     calls = []

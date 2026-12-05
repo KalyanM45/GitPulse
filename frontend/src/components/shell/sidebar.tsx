@@ -18,6 +18,8 @@ const NAV = [
 ];
 
 const BILLING_NAV = { href: "/billing", label: "Billing", icon: CreditCard };
+// Billing switched off: the plans are announced, not sold yet.
+const PLANS_SOON_NAV = { href: "/billing", label: "Plans", icon: CreditCard, soon: true };
 const ADMIN_NAV = { href: "/admin", label: "Admin", icon: ShieldCheck };
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
@@ -27,15 +29,18 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   // In the demo, links stay inside /demo and account pages aren't offered.
   const extra = base
     ? []
-    : [...(appUser?.billing?.enabled ? [BILLING_NAV] : []), ...(appUser?.is_admin ? [ADMIN_NAV] : [])];
-  const items = [...NAV, ...extra].map((item) => ({
+    : [
+        ...(appUser ? [appUser.billing?.enabled ? BILLING_NAV : PLANS_SOON_NAV] : []),
+        ...(appUser?.is_admin ? [ADMIN_NAV] : []),
+      ];
+  const items = [...NAV, ...extra].map((item: { href: string; label: string; icon: typeof Users; soon?: boolean }) => ({
     ...item,
     href: `${base}${item.href}`,
   }));
 
   return (
     <nav className="flex flex-col gap-0.5 px-3" aria-label="Primary">
-      {items.map(({ href, label, icon: Icon }) => {
+      {items.map(({ href, label, icon: Icon, soon }) => {
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
           <Link
@@ -65,6 +70,11 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
               )}
             />
             {label}
+            {soon && (
+              <span className="ml-auto rounded-full border border-hairline px-1.5 py-px text-[10.5px] font-medium text-ink-3">
+                Soon
+              </span>
+            )}
           </Link>
         );
       })}
@@ -117,9 +127,15 @@ export function MobileSidebar({
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
+    // Widened past the breakpoint (rotating a tablet): the drawer is hidden by
+    // CSS there, so close it, or the page would stay scroll-locked behind nothing.
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const onWide = (e: MediaQueryListEvent) => e.matches && onClose();
+    desktop.addEventListener("change", onWide);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
+      desktop.removeEventListener("change", onWide);
     };
   }, [open, onClose]);
 
@@ -133,14 +149,14 @@ export function MobileSidebar({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="fixed inset-0 z-40 bg-base/70 backdrop-blur-md lg:hidden"
+            className="fixed inset-0 z-40 bg-base/75 backdrop-blur-sm lg:hidden"
           />
           <motion.aside
             initial={{ x: "-100%" }}
             animate={{ x: 0 }}
             exit={{ x: "-100%" }}
             transition={{ type: "spring", stiffness: 300, damping: 34 }}
-            className="fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-hairline bg-surface/95 backdrop-blur-2xl lg:hidden"
+            className="fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-hairline bg-surface lg:hidden"
           >
             <div className="flex items-center justify-between pr-3">
               <Brand />

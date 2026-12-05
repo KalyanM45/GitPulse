@@ -25,7 +25,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "GitPulse — GitHub forgets. GitPulse doesn't.",
     description:
-      "Audience tracking, daily repository traffic recording, and AI repo analysis. Followers keyed on immutable user ids, so a rename is never counted as a loss.",
+      "Audience tracking and daily repository traffic recording, with AI repo analysis coming soon. Followers keyed on immutable user ids, so a rename is never counted as a loss.",
     type: "website",
   },
   // The dev copy stays out of search results.

@@ -1,10 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, ChevronRight, Eye, EyeOff, Github, Inbox, KeyRound, LogOut, Sparkles, UserMinus, UserPlus, UserRound, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, EyeOff, Github, KeyRound, LogOut, Sparkles, UserRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
@@ -16,143 +16,25 @@ import {
   DropdownItem,
   DropdownLabel,
   DropdownTrigger,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from "@/components/ui/overlays";
-import { Badge, EmptyState, Input, Skeleton } from "@/components/ui/primitives";
-import { adminApi, authApi, authMessage, type AccessRequest, type Member, type Plan } from "@/lib/auth";
-import { relativeTime } from "@/lib/format";
+import { Badge, Input, SearchInput, Skeleton } from "@/components/ui/primitives";
+import { adminApi, authApi, authMessage, type Member, type Plan } from "@/lib/auth";
+import { relativeTime, sizedAvatar } from "@/lib/format";
 import { PLAN_NAMES } from "@/lib/plans";
 
-type RequestFilter = "pending" | "approved" | "rejected" | "all";
+/** Whose profile the pop-up is showing. */
+type Selected = { email: string } | null;
 
-/** Who the profile pop-up is showing: a member, or someone who asked to join. */
-type Selected = { email: string; request?: AccessRequest } | null;
-
+/** Anyone can sign up, so there's nothing to approve here: this is the list of
+ * people with an account, where an admin can give a plan, reset a password or
+ * sign someone out. */
 export default function AccessPage() {
   const [selected, setSelected] = useState<Selected>(null);
   return (
     <div className="space-y-8">
-      <Requests onOpen={(r) => setSelected({ email: r.email, request: r })} />
       <Members onOpen={(m) => setSelected({ email: m.email })} />
       <ProfileDialog selected={selected} onClose={() => setSelected(null)} />
     </div>
-  );
-}
-
-// ── Requests ─────────────────────────────────────────────────────────────────
-
-function Requests({ onOpen }: { onOpen: (r: AccessRequest) => void }) {
-  const [filter, setFilter] = useState<RequestFilter>("pending");
-  const qc = useQueryClient();
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin", "requests", filter],
-    queryFn: () => adminApi.requests(filter === "all" ? undefined : filter),
-  });
-  const [error, setError] = useState("");
-
-  const decide = useMutation({
-    mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
-      approve ? adminApi.approve(id) : adminApi.reject(id),
-    onSuccess: () => {
-      setError("");
-      qc.invalidateQueries({ queryKey: ["admin"] });
-    },
-    onError: (e) => setError(authMessage(e)),
-  });
-
-  return (
-    <Panel>
-      <PanelHeader
-        title="Access requests"
-        description="People who asked to join from the landing page or the sign-in screen."
-        action={
-          <Tabs value={filter} onValueChange={(v) => setFilter(v as RequestFilter)}>
-            <TabsList>
-              <TabsTrigger value="pending">Pending</TabsTrigger>
-              <TabsTrigger value="approved">Approved</TabsTrigger>
-              <TabsTrigger value="rejected">Rejected</TabsTrigger>
-              <TabsTrigger value="all">All</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        }
-      />
-      <div className="px-6 pb-6">
-        {error && <div className="mb-4"><FormAlert>{error}</FormAlert></div>}
-        {isLoading ? (
-          <ListSkeleton />
-        ) : !data?.length ? (
-          <EmptyState
-            icon={<Inbox className="size-6" />}
-            title={filter === "pending" ? "No pending requests" : "Nothing here"}
-            description={filter === "pending" ? "New requests will show up here." : undefined}
-          />
-        ) : (
-          <ul className="divide-y divide-hairline">
-            {data.map((r) => (
-              <RequestRow
-                key={r.id}
-                r={r}
-                busy={decide.isPending && decide.variables?.id === r.id}
-                onDecide={(approve) => decide.mutate({ id: r.id, approve })}
-                onOpen={() => onOpen(r)}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-    </Panel>
-  );
-}
-
-function RequestRow({
-  r,
-  busy,
-  onDecide,
-  onOpen,
-}: {
-  r: AccessRequest;
-  busy: boolean;
-  onDecide: (approve: boolean) => void;
-  onOpen: () => void;
-}) {
-  return (
-    <li className="flex flex-wrap items-start justify-between gap-4 py-4">
-      <RowButton onClick={onOpen} label={`Details for ${r.email}`} className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[14px] font-medium text-ink">{r.name || r.email}</span>
-          {r.name && <span className="text-[13px] text-ink-3">{r.email}</span>}
-          {r.status !== "pending" && (
-            <Badge tone={r.status === "approved" ? "positive" : "negative"}>{r.status}</Badge>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-[12.5px] text-ink-3">
-          {r.github && (
-            <span className="inline-flex items-center gap-1 text-indigo-lift">
-              <Github className="size-3.5" />@{r.github}
-            </span>
-          )}
-          <span>requested {relativeTime(r.created_at)}</span>
-        </div>
-        {r.note && <p className="line-clamp-2 max-w-2xl pt-1 text-[13px] leading-relaxed text-ink-2">“{r.note}”</p>}
-      </RowButton>
-      <div className="flex shrink-0 gap-2">
-        <Button variant="ghost" size="sm" onClick={onOpen} className="gap-1.5">
-          <UserRound className="size-3.5" /> Profile
-        </Button>
-        {r.status === "pending" && (
-          <Button variant="ghost" size="sm" onClick={() => onDecide(false)} disabled={busy} className="gap-1.5">
-            <X className="size-3.5" /> Reject
-          </Button>
-        )}
-        {r.status !== "approved" && (
-          <Button variant="primary" size="sm" onClick={() => onDecide(true)} loading={busy} className="gap-1.5">
-            {!busy && <Check className="size-3.5" />} Approve
-          </Button>
-        )}
-      </div>
-    </li>
   );
 }
 
@@ -162,79 +44,56 @@ function useMembers() {
   return useQuery({ queryKey: ["admin", "members"], queryFn: adminApi.members });
 }
 
-/** Give a plan, and Remove, shared by the member rows and the pop-up. */
+/** Give a plan, shared by the member rows and the pop-up. */
 function useMemberActions(setError: (msg: string) => void) {
   const qc = useQueryClient();
-  const revoke = useMutation({
-    mutationFn: (e: string) => adminApi.revoke(e),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
-    onError: (e) => setError(authMessage(e)),
-  });
   const setPlan = useMutation({
     mutationFn: ({ email, plan }: { email: string; plan: Plan }) => adminApi.setPlan(email, plan),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "members"] }),
     onError: (e) => setError(authMessage(e)),
   });
-  return { revoke, setPlan };
+  return { setPlan };
 }
 
 // Admins are always Pro Max; a paying member keeps their paid plan whatever is set here.
 const canChangePlan = (m: Member) => m.role !== "admin" && !m.paid;
 
 function Members({ onOpen }: { onOpen: (m: Member) => void }) {
-  const qc = useQueryClient();
   const { data, isLoading } = useMembers();
-  const [email, setEmail] = useState("");
+  const [query, setQuery] = useState("");
   const [error, setError] = useState("");
-  const { revoke, setPlan } = useMemberActions(setError);
-
-  const invite = useMutation({
-    mutationFn: (e: string) => adminApi.invite(e),
-    onSuccess: () => {
-      setEmail("");
-      setError("");
-      qc.invalidateQueries({ queryKey: ["admin"] });
-    },
-    onError: (e) => setError(authMessage(e)),
-  });
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (email.trim()) invite.mutate(email.trim());
-  };
+  const { setPlan } = useMemberActions(setError);
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (data ?? []).filter(
+      (m) =>
+        !q ||
+        m.email.includes(q) ||
+        (m.name ?? "").toLowerCase().includes(q) ||
+        (m.github_login ?? "").toLowerCase().includes(q),
+    );
+  }, [data, query]);
 
   return (
     <Panel>
       <PanelHeader
         title="Members"
-        description="Everyone who can use GitPulse. Removing someone takes effect immediately."
+        description="Everyone with an account. Anyone can sign up; give someone a plan without paying here."
+        action={<SearchInput value={query} onChange={setQuery} placeholder="Search members" />}
       />
       <div className="space-y-4 px-6 pb-6">
-        <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            type="email"
-            placeholder="Invite by email: friend@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            aria-label="Email to invite"
-          />
-          <Button type="submit" variant="secondary" loading={invite.isPending} disabled={!email.trim()} className="shrink-0 gap-1.5">
-            {!invite.isPending && <UserPlus className="size-4" />} Invite
-          </Button>
-        </form>
         <FormAlert>{error}</FormAlert>
 
         {isLoading ? (
           <ListSkeleton />
+        ) : !rows.length ? (
+          <p className="py-2 text-[13px] text-ink-3">Nobody to show.</p>
         ) : (
           <ul className="divide-y divide-hairline">
-            {data?.map((m) => (
+            {rows.map((m) => (
               <MemberRow
                 key={m.email}
                 m={m}
-                busy={revoke.isPending && revoke.variables === m.email}
-                onRevoke={() => {
-                  if (window.confirm(`Remove access for ${m.email}?`)) revoke.mutate(m.email);
-                }}
                 planBusy={setPlan.isPending && setPlan.variables?.email === m.email}
                 onSetPlan={(plan) => setPlan.mutate({ email: m.email, plan })}
                 onOpen={() => onOpen(m)}
@@ -249,15 +108,11 @@ function Members({ onOpen }: { onOpen: (m: Member) => void }) {
 
 function MemberRow({
   m,
-  busy,
-  onRevoke,
   planBusy,
   onSetPlan,
   onOpen,
 }: {
   m: Member;
-  busy: boolean;
-  onRevoke: () => void;
   planBusy: boolean;
   onSetPlan: (plan: Plan) => void;
   onOpen: () => void;
@@ -275,7 +130,7 @@ function MemberRow({
           </div>
           <div className="text-[12.5px] text-ink-3">
             {!m.signed_up
-              ? "Invited, hasn't signed up yet"
+              ? "Plan given, hasn't signed up yet"
               : m.github_login
                 ? `@${m.github_login} · last seen ${relativeTime(m.last_seen_at)}`
                 : `Signed up, GitHub not connected · last seen ${relativeTime(m.last_seen_at)}`}
@@ -289,11 +144,6 @@ function MemberRow({
           <UserRound className="size-3.5" /> Profile
         </Button>
         {canChangePlan(m) && <PlanPicker m={m} busy={planBusy} onPick={onSetPlan} />}
-        {m.role === "invited" && (
-          <Button variant="ghost" size="sm" onClick={onRevoke} loading={busy} className="gap-1.5 text-negative hover:text-negative">
-            {!busy && <UserMinus className="size-3.5" />} Remove
-          </Button>
-        )}
       </div>
     </li>
   );
@@ -330,7 +180,7 @@ function RowButton({
 function Avatar({ m, size = 32 }: { m: Member; size?: number }) {
   return m.avatar_url ? (
     <Image
-      src={m.avatar_url}
+      src={sizedAvatar(m.avatar_url, size)}
       alt=""
       width={size}
       height={size}
@@ -363,22 +213,10 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
   const { data: members } = useMembers();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const { revoke, setPlan } = useMemberActions(setError);
+  const { setPlan } = useMemberActions(setError);
 
   const m = members?.find((x) => x.email === selected.email.toLowerCase()) ?? null;
-  const request = m?.request ?? selected.request ?? null;
-  const name = m?.name || request?.name || "";
-
-  const decide = useMutation({
-    mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
-      approve ? adminApi.approve(id) : adminApi.reject(id),
-    onSuccess: (_, { approve }) => {
-      setError("");
-      setNotice(approve ? "Approved. They can sign in now." : "Request rejected.");
-      qc.invalidateQueries({ queryKey: ["admin"] });
-    },
-    onError: (e) => setError(authMessage(e)),
-  });
+  const name = m?.name || "";
   const reset = useMutation({
     mutationFn: () => authApi.sendPasswordReset(selected.email),
     onSuccess: () => {
@@ -400,9 +238,6 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
     onError: (e) => setError(authMessage(e)),
   });
 
-  const pendingRequest = request?.status === "pending" || request?.status === "rejected" ? request : null;
-  const removable = m?.role === "invited";
-
   return (
     <DialogContent title={name || selected.email} description={name ? selected.email : undefined}>
       <div className="max-h-[70vh] space-y-5 overflow-y-auto px-6 py-5">
@@ -411,9 +246,6 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
           <div className="flex flex-wrap items-center gap-2">
             {m?.role === "admin" && <Badge tone="brand">admin</Badge>}
             {m?.plan && <PlanBadge m={m} />}
-            {!m && request && (
-              <Badge tone={request.status === "rejected" ? "negative" : "neutral"}>request {request.status}</Badge>
-            )}
             {m && !m.signed_up && <Badge tone="neutral">hasn&apos;t signed up</Badge>}
           </div>
         </div>
@@ -428,11 +260,6 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
               {m.github_login ? <GitHubLink login={m.github_login} /> : m.signed_up ? "Not connected" : "—"}
             </Detail>
           )}
-          {!m && request?.github && (
-            <Detail label="GitHub (given)">
-              <GitHubLink login={request.github} />
-            </Detail>
-          )}
           {m?.pro_github_login && (m.plan === "pro" || m.plan === "pro_max" || m.pro_on_other_github) && (
             <Detail label="Plan tied to">
               <GitHubLink login={m.pro_github_login} />
@@ -445,29 +272,7 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
             <Detail label="Shares GitHub with">{m.shares_github_with.join(", ")}</Detail>
           ) : null}
           {m?.subscription && <Detail label="Subscription">{subscriptionText(m).replace(/^ · /, "")}</Detail>}
-          {m?.invited_at && (
-            <Detail label="Access given">
-              {formatDate(m.invited_at)}
-              {m.invited_by ? ` by ${m.invited_by}` : ""}
-            </Detail>
-          )}
-          {m?.role === "config" && <Detail label="Access">Listed in the server settings</Detail>}
-          {request && (
-            <Detail label="Requested">
-              {request.created_at ? formatDate(request.created_at) : "—"}
-              {request.decided_at ? ` · ${request.status} ${formatDate(request.decided_at)}` : ""}
-            </Detail>
-          )}
         </dl>
-
-        {request && (
-          <div className="space-y-1.5">
-            <div className="text-[12px] font-medium tracking-wide text-ink-3 uppercase">Their message</div>
-            <p className="rounded-xl border border-hairline bg-glass px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink-2">
-              {request.note || <span className="text-ink-3">No message.</span>}
-            </p>
-          </div>
-        )}
 
         {m?.signed_up && (
           <div className="space-y-2">
@@ -524,30 +329,6 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
         {notice && <FormAlert tone="info">{notice}</FormAlert>}
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-hairline pt-4">
-          {pendingRequest && (
-            <>
-              {pendingRequest.status === "pending" && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => decide.mutate({ id: pendingRequest.id, approve: false })}
-                  disabled={decide.isPending}
-                  className="gap-1.5"
-                >
-                  <X className="size-3.5" /> Reject
-                </Button>
-              )}
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => decide.mutate({ id: pendingRequest.id, approve: true })}
-                loading={decide.isPending}
-                className="gap-1.5"
-              >
-                {!decide.isPending && <Check className="size-3.5" />} Approve
-              </Button>
-            </>
-          )}
           {m && canChangePlan(m) && m.granted && m.pro_on_other_github && m.github_login && (
             <Button
               variant="secondary"
@@ -564,21 +345,6 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
               busy={setPlan.isPending}
               onPick={(plan) => setPlan.mutate({ email: m.email, plan })}
             />
-          )}
-          {removable && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                if (window.confirm(`Remove access for ${m.email}?`)) {
-                  revoke.mutate(m.email, { onSuccess: onClose });
-                }
-              }}
-              loading={revoke.isPending}
-              className="gap-1.5 text-negative hover:text-negative"
-            >
-              {!revoke.isPending && <UserMinus className="size-3.5" />} Remove
-            </Button>
           )}
         </div>
       </div>

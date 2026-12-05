@@ -53,8 +53,6 @@ def _warn_about_auth_config() -> None:
         log.error("FIREBASE_PROJECT_ID is not set: every API request will be rejected as unauthenticated.")
     if ACCESS_MODE == "admins" and not ADMIN_EMAILS:
         log.error("Admins-only mode with no ADMIN_EMAILS: nobody can sign in.")
-    if ACCESS_MODE == "invite" and not ADMIN_EMAILS:
-        log.warning("Invite-only mode with no ADMIN_EMAILS: nobody can approve access requests.")
 
 
 def _ensure_indexes_quietly() -> None:
@@ -66,7 +64,16 @@ def _ensure_indexes_quietly() -> None:
         log.exception("Background index creation failed.")
 
 
-app = FastAPI(title="GitHub Analytics API", version="1.0.0", lifespan=lifespan)
+# The interactive API docs are for local development: in production they would
+# hand anyone a map of every route.
+app = FastAPI(
+    title="GitHub Analytics API",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url=None if IS_LAMBDA else "/docs",
+    redoc_url=None if IS_LAMBDA else "/redoc",
+    openapi_url=None if IS_LAMBDA else "/openapi.json",
+)
 
 # Order matters and is the reverse of the order added: the LAST middleware added is
 # the outermost. CORS must be outermost so its headers are attached to every

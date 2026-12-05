@@ -9,7 +9,6 @@ import os
 os.environ.update(
     {
         "FIREBASE_PROJECT_ID": "test-project",
-        "ALLOWED_EMAILS": "",
         # Most tests aren't about the invite program; test_access.py switches it on.
         "ACCESS_MODE": "open",
         "ADMIN_EMAILS": "admin@example.com",

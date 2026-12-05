@@ -25,9 +25,8 @@ one dashboard.
 | F3 | The system syncs each connected account on a schedule and on demand. |
 | F4 | Traffic is stored **day by day**, so history extends past GitHub's 14-day window. |
 | F5 | Follower changes are recorded as timestamped events; renames are not counted as unfollows. |
-| F6 | Access is **invite-only**: visitors request access; an admin approves, invites or removes people. |
+| F6 | Access is **open**: anyone with a verified email gets their own dashboard; admins can give plans and sign people out. |
 | F7 | Any signed-in visitor can browse a **read-only demo** of the owner's real dashboard. |
-| F8 | The owner is emailed when someone requests access. |
 
 ### Non-functional
 
@@ -35,7 +34,7 @@ one dashboard.
 |---|---|---|
 | N1 | **Isolation:** a user can never see another user's data | Every query is scoped to the user centrally ([multi-tenancy](system-design/multi-tenancy.md)) |
 | N2 | **Secrets at rest:** a database leak must not expose anyone's GitHub | GitHub tokens are encrypted ([security](system-design/security.md)) |
-| N3 | **Low cost:** free tiers for a hobby-scale, invite-only app | Serverless and managed services; no always-on infrastructure required |
+| N3 | **Low cost:** free tiers for a hobby-scale app | Serverless and managed services; no always-on infrastructure required |
 | N4 | **Resilience:** a GitHub hiccup must not wipe good data | Syncs keep previous values when a call fails ([sync engine](system-design/sync-engine.md)) |
 | N5 | **Responsiveness:** the dashboard renders instantly | Cached reads from MongoDB, a persisted client cache, compressed responses |
 | N6 | **Low running cost:** nothing runs (or bills) while idle | AWS Lambda for the API and syncs, inside the always-free tier for a small group; the same code still runs as a normal server locally |
@@ -45,7 +44,7 @@ one dashboard.
 ```mermaid
 flowchart LR
     visitor([Visitor]) -->|browse, sign in| web
-    user([Invited user]) -->|own dashboard| web
+    user([Signed-in user]) -->|own dashboard| web
     admin([Admin]) -->|approve requests| web
 
     subgraph GitPulse
@@ -62,7 +61,6 @@ flowchart LR
     cron --> db
     api -->|REST + GraphQL, per-user token| github[GitHub API]
     cron --> github
-    api -->|new request emails| smtp[SMTP]
 ```
 
 ## 4. Components
@@ -76,19 +74,17 @@ flowchart LR
 | **Scheduler** | Starts each user's sync when their plan says it's due; hourly follower sync for paid plans | Amazon EventBridge schedules → sync worker |
 | **Billing** | Free, Pro and Pro Max plans, 6-monthly subscriptions; admins can give a plan for free. A paid plan belongs to one person and the GitHub account they had connected when they got it | Razorpay (India) and Stripe (international), via their webhooks |
 | **Monitoring** | Logs, sync and payment metrics, alarms | Amazon CloudWatch (JSON logs, Embedded Metric Format, alarms, dashboard) |
-| **Database** | Users, invites, snapshots, events, daily traffic | MongoDB Atlas |
-| **Mail** | Notifies the owner of access requests | Any SMTP server (e.g. Gmail) |
+| **Database** | Users, plan grants, snapshots, events, daily traffic | MongoDB Atlas |
 
 ## 5. Key flows (summary)
 
 Each flow is described step by step in [workflows.md](workflows.md).
 
 1. **Visitor → demo:** sign up → verify email → read-only view of the owner's dashboard.
-2. **Request → approval:** request form → owner emailed → approved at `/admin/access` → access immediately.
-3. **Onboarding:** sign in → connect GitHub (OAuth popup) → first sync with live progress → dashboard.
-4. **Scheduled sync:** EventBridge → worker finds users who are due → one worker run per user → snapshots, events and daily traffic updated.
-5. **Upgrade:** billing page → Razorpay or Stripe checkout → signed reply or webhook → subscription read back from the gateway → Pro.
-6. **Every API request:** verify token → check invite → scope to the user → read their data.
+2. **Onboarding:** sign in → connect GitHub (OAuth popup) → first sync with live progress → dashboard.
+3. **Scheduled sync:** EventBridge → worker finds users who are due → one worker run per user → snapshots, events and daily traffic updated.
+4. **Upgrade:** billing page → Razorpay or Stripe checkout → signed reply or webhook → subscription read back from the gateway → Pro.
+5. **Every API request:** verify token → scope to the user → read their data.
 
 ## 6. Deployment topology
 
@@ -138,13 +134,12 @@ an API request: the API queues it on the worker and the browser polls its progre
 | Hosting | **AWS Lambda + EventBridge** | Always-on container (Render, Cloud Run) | No idle cost and no cold-start ping workflow; scheduled syncs need no separate job runner. |
 | Payments | **Razorpay and Stripe, via REST** | One gateway; the gateways' SDKs | Razorpay covers UPI and Indian cards, Stripe the rest of the world. Every webhook is re-read from the gateway's API, so event order never matters. |
 | Demo | **Same pages and endpoints, re-mounted read-only** | Static screenshots or a fake dataset | Always real and current, and no duplicate code to maintain. |
-| Invite storage | **Database (`invites`)** | Environment variable list | Approvals take effect instantly, with no redeploy. |
 
 ## 8. Scalability
 
 | Dimension | Today | Path to scale |
 |---|---|---|
-| Users | Invite-only, tens of users | Fine as is |
+| Users | Open sign-up, tens to hundreds of users | Fine as is |
 | Sync throughput | Users synced one after another | Queue with one task per user and parallel workers; skip repositories unchanged since last sync |
 | GitHub rate limits | Each user's own token (5,000 calls/hour each) | Already scales per user |
 | Storage | One star snapshot per repo per sync | Store a snapshot only when the count changes; archive old events |

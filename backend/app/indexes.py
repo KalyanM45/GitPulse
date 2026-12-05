@@ -85,9 +85,7 @@ def ensure_indexes() -> None:
     ensure_user_indexes()
     db["sync_jobs"].create_index("status")
 
-    # ── Invite-only program ──
-    db["access_requests"].create_index("email", unique=True)
-    db["access_requests"].create_index([("status", 1), ("created_at", -1)])
+    # ── Rate limits ──
     db["rate_limits"].create_index("expires_at", expireAfterSeconds=0)
 
     # ── Sign-in sessions ──
@@ -109,6 +107,8 @@ def ensure_user_indexes() -> None:
 
     users = get_db()["users"]
     users.create_index("firebase_uid", unique=True, sparse=True)
+    # One account per email: plans, admin tools and billing all look people up by it.
+    users.create_index("email", unique=True)
     # Several users may now connect one GitHub account (they share its data), so
     # the old one-user-per-GitHub-account index goes.
     old = users.index_information().get("github.id_1")
