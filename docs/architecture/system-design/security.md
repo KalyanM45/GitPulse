@@ -9,7 +9,7 @@ Details live in the linked design docs.
 |---|---|
 | Users' GitHub tokens | With the `repo` scope they can read private code |
 | Users' GitHub data | Private repository names and traffic |
-| Account access | Who may use the app (anyone verified; admins only on the dev copy) and their sessions |
+| Account access | Who may use the app (anyone verified, or admins only) and their sessions |
 | Personal data | Email addresses, sign-in sessions (device, IP, user agent) |
 
 ## Threats and controls
@@ -20,7 +20,7 @@ Details live in the linked design docs.
 | Unverified email used to impersonate someone | Every protected route requires `email_verified` |
 | One user reading another's data | All per-user queries go through the scoped collection wrapper; it fails closed with no user in scope ([multi-tenancy](multi-tenancy.md)) |
 | Database leak exposing GitHub access | Tokens encrypted with Fernet (AES + HMAC) using a key kept outside the database |
-| A non-admin reaching the dev copy | Admins-only check on every request ([access control](access-control.md)) |
+| A non-admin reaching an admins-only deployment | Admins-only check on every request ([access control](access-control.md)) |
 | Discovering who is a member | Firebase's sign-in and reset flows answer identically either way |
 | A stolen or copied login token | Server-side sessions: sign-out, "sign out everywhere" and admin sign-outs refuse the session at once, and refresh tokens are revoked ([authentication](authentication.md)) |
 | Abuse of costly actions | Per-account limits on profile refreshes, checkouts and Sync now (by plan) |

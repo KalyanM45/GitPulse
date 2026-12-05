@@ -11,11 +11,11 @@ API side of these paths; check the screens by hand after changing them.
 
 | Layer | File | Decides |
 |---|---|---|
-| Auth status | `frontend/src/components/auth/auth-provider.tsx` | `anonymous` · `unverified` · `forbidden` (dev copy, not an admin) · `authenticated` |
+| Auth status | `frontend/src/components/auth/auth-provider.tsx` | `anonymous` · `unverified` · `forbidden` (admins-only mode, not an admin) · `authenticated` |
 | Auth pages | `useAuthRedirect` in `components/auth/auth-ui.tsx` | `/login`, `/signup`, `/forgot-password` are for signed-out people; `/verify-email` for unverified ones |
 | App pages | `app/(app)/layout.tsx` | `/dashboard`, `/audience`, `/repositories`, `/billing`, `/admin` |
 | Onboarding | `app/connect/page.tsx` | Connect GitHub, confirm the link, first sync, reconnect |
-| API guards | `backend/app/auth/deps.py` | `require_identity` (verified email), `require_user` (let in: everyone, or admins only on the dev copy), `require_admin`, `require_tenant` (usable GitHub token) |
+| API guards | `backend/app/auth/deps.py` | `require_identity` (verified email), `require_user` (let in: everyone, or or admins only in admins-only mode), `require_admin`, `require_tenant` (usable GitHub token) |
 
 ---
 
@@ -104,7 +104,7 @@ Anyone with a verified email gets in; there is no approval step.
 | 6.9 | Ends their own session | Asked to confirm, then signed out of this device |
 | 6.10 | **Sign out everywhere** (Sessions, or a member's row on Members) | Every session of that person ends, including sign-ins the server hasn't seen yet, and Firebase stops refreshing their tokens |
 | 6.11 | Sets a member's password | Their existing sessions end too |
-| 6.12 | Anyone but an admin signs in on the **dev** copy (`ACCESS_MODE=admins`) | "Admins only" screen with a link to the live app. The API refuses them with 403 `admins_only`. |
+| 6.12 | Anyone but an admin signs in while `ACCESS_MODE=admins` | "Admins only" screen with a link to the live app. The API refuses them with 403 `admins_only`. |
 
 ## 7. Sessions
 
@@ -120,7 +120,7 @@ Anyone with a verified email gets in; there is no approval step.
 | 7.7 | Another account signs in on the same browser | The previous account's cached data is wiped first |
 | 7.8 | API down or cold-starting at sign-in | Let into the dashboard. Its requests show errors and retry, rather than locking the user out. |
 | 7.9 | Unverified user opens `/dashboard` | → `/verify-email` |
-| 7.10 | Non-admin on the **dev** copy opens `/connect`, `/billing` or `/admin` | "Admins only" screen |
+| 7.10 | Non-admin opens `/connect`, `/billing` or `/admin` while `ACCESS_MODE=admins` | "Admins only" screen |
 | 7.11 | Signs out, and someone had copied the ID token | The copy is refused straight away (401 `session_ended`), not after up to an hour |
 | 7.12 | Session ended by an admin while the person is using the app | Next request → 401, the retry with a fresh token is refused too → signed out, `/login` says "You were signed out" |
 | 7.13 | Session not used for 90 days | Its record is deleted (TTL index). The person is still signed in, and their next request starts a new record. There is no idle sign-out. |

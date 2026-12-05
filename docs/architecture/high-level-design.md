@@ -125,12 +125,12 @@ flowchart TB
   to the API's Function URL, so production needs no CORS.
 - A sync never runs inside an API request: the API queues it on the worker and the
   browser polls its progress.
-- **Environments:** production and dev are separate stacks with separate databases.
-  Dev lets in admins only (`ACCESS_MODE=admins`) and can run with its schedules off
-  (`SchedulesEnabled=false`), so it costs nothing while idle.
-- **Delivery:** GitHub Actions deploys the backend (`dev` branch → dev, `main` →
-  production) through an OIDC role (`infra/github-deploy-role.yaml`). Vercel builds
-  the frontend from the same branches.
+- **Deployments:** each deployment is its own stack with its own database. A
+  deployment can be limited to admins (`ACCESS_MODE=admins`) and run with its
+  schedules off (`SchedulesEnabled=false`), so it costs nothing while idle.
+- **Delivery:** GitHub Actions tests and deploys the backend through an OIDC role
+  (`infra/github-deploy-role.yaml`), with no long-lived AWS keys. Vercel builds the
+  frontend.
 
 ## 7. Design decisions
 

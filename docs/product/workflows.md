@@ -49,7 +49,7 @@ sequenceDiagram
    `/connect`.
 
 - Sign-up is open: there is no approval step.
-- The **dev** copy (`ACCESS_MODE=admins`) lets in admins only; everyone else sees
+- In admins-only mode (`ACCESS_MODE=admins`) only admins get in; everyone else sees
   an "Admins only" screen with a link to the live app (403 `admins_only`).
 - Every case, step by step: [scenarios.md](scenarios.md).
 
@@ -218,7 +218,7 @@ sequenceDiagram
 |---|---|---|---|
 | Not signed in | Get started (→ sign up), View demo, Sign in | ✅ read-only demo | → sign in, then back |
 | Email not verified | | ✅ | → verify |
-| Not an admin, on the dev copy | Open my dashboard | ✅ read-only demo | "Admins only" screen with a link to the live app |
+| Not an admin, in admins-only mode | Open my dashboard | ✅ read-only demo | "Admins only" screen with a link to the live app |
 | GitHub not connected | Open my dashboard | ✅ | → `/connect` |
 | First sync running | Open my dashboard | ✅ | → `/connect` progress |
 | Has data | Open my dashboard | ✅ | ✅ their dashboard |

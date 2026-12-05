@@ -89,16 +89,16 @@ seen. The windows can be rebuilt from past sync history with a one-off migration
 ### 8. Terraform for everything
 The backend is described in `template.yaml` (AWS SAM). Everything else (the Vercel
 project, MongoDB Atlas, Firebase, the GitHub OAuth apps, environment secrets and
-DNS) is configured by hand. Move it to Terraform so dev and prod are built from the
-same files, a new environment takes one command, and every change is reviewed in a
+DNS) is configured by hand. Move it to Terraform so every environment is built from
+the same files, a new environment takes one command, and every change is reviewed in a
 pull request. Import the existing resources first (`terraform import`), keep state
 remote (S3 with locking), then decide whether the Lambda functions stay in SAM.
 
 ### 9. A GitHub OAuth app per environment
 GitHub keeps a limited number of tokens per user for each OAuth app, so connecting
 repeatedly in one environment can invalidate the token another environment holds.
-Give dev (and local development) its own GitHub OAuth app, and its own Firebase
-project.
+Give each environment, local development included, its own GitHub OAuth app and
+its own Firebase project.
 
 ### 10. Check deploy settings against the template
 Add a CI step that compares the deploy configuration's parameter names with

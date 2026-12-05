@@ -62,7 +62,7 @@ stateDiagram-v2
     [*] --> loading
     loading --> anonymous: no Firebase user
     loading --> unverified: email not verified
-    loading --> forbidden: API says admins_only (dev copy)
+    loading --> forbidden: API says admins_only (admins-only mode)
     loading --> authenticated: API says ok
     unverified --> loading: link clicked (polled every 5 s)
     authenticated --> anonymous: sign out / session ended

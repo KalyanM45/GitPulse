@@ -2,8 +2,8 @@
 
 ## Goal
 
-Anyone can sign up and get their own private dashboard. The dev copy of the app
-stays closed to everyone but the admins, so unfinished builds are never public.
+Anyone can sign up and get their own private dashboard. A deployment can also be
+closed to everyone but the admins, for example to try out a build privately.
 
 ## Model
 
@@ -21,10 +21,10 @@ flowchart TD
     A -- no --> N[403 admins_only]
 ```
 
-| Mode | Where | Who gets in |
-|---|---|---|
-| `open` (default) | Production | Anyone with a verified email |
-| `admins` | Dev environment | Only `ADMIN_EMAILS` |
+| Mode | Who gets in |
+|---|---|
+| `open` (default) | Anyone with a verified email |
+| `admins` | Only `ADMIN_EMAILS` |
 
 Signing up is not the same as seeing someone else's data: every request is scoped
 to the caller's own account (see [multi-tenancy](multi-tenancy.md) and

@@ -38,3 +38,6 @@ docs/developer/
 
 # Leftover local Terraform cache from the old GCP setup
 .terraform/
+
+# Local Claude Code context and session notes. Never committed.
+.claude/

@@ -20,7 +20,7 @@ behind it.
 | [Authentication](architecture/system-design/authentication.md) | Firebase sign-in, token verification, server-side sessions, the browser's session state |
 | [Multi-tenancy & GitHub connections](architecture/system-design/multi-tenancy.md) | Keeping users' data apart; connecting GitHub; encrypted tokens |
 | [Sync engine](architecture/system-design/sync-engine.md) | How GitHub's current-state APIs become a growing history |
-| [Access](architecture/system-design/access-control.md) | Open sign-up, the admins-only dev copy, the admin members page |
+| [Access](architecture/system-design/access-control.md) | Open sign-up, admins-only mode, the admin members page |
 | [Live demo](architecture/system-design/demo.md) | A read-only real dashboard, with private data filtered out |
 | [Security](architecture/system-design/security.md) | Threats and the control for each |
 
