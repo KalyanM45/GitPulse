@@ -130,7 +130,9 @@ function MemberRow({
           </div>
           <div className="text-[12.5px] text-ink-3">
             {!m.signed_up
-              ? "Plan given, hasn't signed up yet"
+              ? m.granted
+                ? "Plan given, hasn't signed up yet"
+                : "Member, hasn't signed up yet"
               : m.github_login
                 ? `@${m.github_login} · last seen ${relativeTime(m.last_seen_at)}`
                 : `Signed up, GitHub not connected · last seen ${relativeTime(m.last_seen_at)}`}

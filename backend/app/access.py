@@ -153,7 +153,16 @@ def list_members() -> list[dict]:
         if u.get("email")
     }
     grants = {g["_id"]: g.get("plan") or "pro" for g in db["pro_grants"].find({}, {"_id": 1, "plan": 1})}
-    emails = set(users) | set(ADMIN_EMAILS) | set(grants)
+    # People let in before sign-up was open (the old invite list and approved or
+    # pending access requests): members already, even before their first sign-in.
+    earlier: dict[str, str] = {}
+    for i in db["invites"].find({}, {"_id": 1}):
+        if isinstance(i["_id"], str) and i["_id"].strip():
+            earlier.setdefault(normalize_email(i["_id"]), "")
+    for r in db["access_requests"].find({"status": {"$in": ["pending", "approved"]}}, {"email": 1, "name": 1}):
+        if isinstance(r.get("email"), str) and r["email"].strip():
+            earlier[normalize_email(r["email"])] = (r.get("name") or "").strip()[:80]
+    emails = set(users) | set(ADMIN_EMAILS) | set(grants) | set(earlier)
 
     out = []
     for email in emails:
@@ -168,7 +177,7 @@ def list_members() -> list[dict]:
             "signed_up": bool(u),
             # An admin can type in a new password (needs the Firebase admin key).
             "can_set_password": bool(u) and firebase_admin.available(),
-            "name": u.get("name") or "",
+            "name": u.get("name") or earlier.get(email) or "",
             "joined_at": _iso(u.get("created_at")),
             "pro_github_login": u.get("pro_github_login"),
             "pro_on_other_github": plans.pro_on_other_github(u) if u else False,

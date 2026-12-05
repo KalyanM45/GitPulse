@@ -88,6 +88,28 @@ def test_members_lists_everyone_who_signed_up(client):
     assert all("request" not in r and "invited_at" not in r for r in rows)
 
 
+def test_people_let_in_before_open_sign_up_are_members(client):
+    db = database.get_db()
+    db["invites"].insert_one({"_id": "Invited@Example.com"})
+    db["access_requests"].insert_many([
+        {"email": "asked@example.com", "name": "Asker", "status": "pending"},
+        {"email": "ok@example.com", "status": "approved"},
+        {"email": "no@example.com", "status": "rejected"},
+    ])
+    rows = {r["email"]: r for r in client.get("/api/admin/members", headers=h(ADMIN)).json()}
+    assert {"invited@example.com", "asked@example.com", "ok@example.com"} <= set(rows)
+    assert "no@example.com" not in rows
+    asked = rows["asked@example.com"]
+    assert asked["plan"] == "free" and not asked["signed_up"] and asked["name"] == "Asker"
+
+    # Their first sign-in is an ordinary one: a Free account, no duplicate row.
+    me = client.get("/api/auth/me", headers=h("asked@example.com"))
+    assert me.status_code == 200
+    rows = client.get("/api/admin/members", headers=h(ADMIN)).json()
+    assert [r["email"] for r in rows].count("asked@example.com") == 1
+    assert next(r for r in rows if r["email"] == "asked@example.com")["signed_up"]
+
+
 def test_admin_gives_and_takes_back_pro(client, monkeypatch):
     from app import config
     monkeypatch.setattr(config, "BILLING_ENABLED", True)
