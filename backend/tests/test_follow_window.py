@@ -38,7 +38,12 @@ def test_new_follow_carries_the_window_since_the_previous_sync(monkeypatch, me):
     first = fs.get_current_followers()["data"]
     assert all(d["since_at"] is None for d in first)  # first sync: no previous check
 
-    sync_state.mark_synced(full=True)
+    # The previous sync, an hour back: a fixed time keeps this from depending on
+    # how fast the two syncs run (both in one millisecond would leave no window).
+    tenant.tenant_db()["meta"].update_one(
+        {"_id": f"sync:{me.user_id}"},
+        {"$set": {"last_sync_at": datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=1)}},
+        upsert=True)
     prev = sync_state.last_synced_at()
     _sync(monkeypatch, [1, 3])  # u3 followed, u2 left
 
