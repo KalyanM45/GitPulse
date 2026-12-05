@@ -5,6 +5,8 @@ here. In "invite" mode an account gets in if its (verified) email is:
   - an admin (ADMIN_EMAILS), or
   - listed in ALLOWED_EMAILS, or
   - in the `invites` collection (approved from /admin, takes effect immediately).
+In "admins" mode (the dev environment) only ADMIN_EMAILS get in: invites and
+requests are switched off.
 
 Collections:
   invites          _id = email; who invited them and when
@@ -57,8 +59,22 @@ def is_admin(email: str) -> bool:
     return (email or "").lower() in ADMIN_EMAILS
 
 
+ADMINS_ONLY_MESSAGE = "This is the development copy of GitPulse. Only admins can use it."
+
+
+def admins_only() -> bool:
+    return ACCESS_MODE == "admins"
+
+
+def _refuse_if_admins_only() -> None:
+    if admins_only():
+        raise AccessError(403, "admins_only", ADMINS_ONLY_MESSAGE)
+
+
 def has_access(email: str) -> bool:
     email = (email or "").lower()
+    if admins_only():
+        return is_admin(email)
     if ACCESS_MODE == "open" or is_admin(email) or email in ALLOWED_EMAILS:
         return True
     return _db()["invites"].find_one({"_id": email}, {"_id": 1}) is not None
@@ -90,6 +106,7 @@ def submit_request(email: str, name: str, github: str, note: str, ip: str) -> tu
     Returns (response, notify): `notify` is True when the owner should be emailed
     (a new request, or a fresh one after an earlier rejection).
     """
+    _refuse_if_admins_only()
     email = normalize_email(email)
     name = (name or "").strip()[:80]
     github = (github or "").strip().lstrip("@")
@@ -148,6 +165,8 @@ def list_requests(status: str | None) -> list[dict]:
 
 
 def decide_request(request_id: str, approve: bool, admin_email: str) -> dict:
+    if approve:
+        _refuse_if_admins_only()
     if not ObjectId.is_valid(request_id):
         raise AccessError(404, "not_found", "Request not found.")
     doc = _db()["access_requests"].find_one_and_update(
@@ -167,6 +186,7 @@ def decide_request(request_id: str, approve: bool, admin_email: str) -> dict:
 # ── Invites ──────────────────────────────────────────────────────────────────
 
 def invite(email: str, admin_email: str, source: str = "direct") -> dict:
+    _refuse_if_admins_only()
     email = normalize_email(email)
     _db()["invites"].update_one(
         {"_id": email},

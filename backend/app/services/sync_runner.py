@@ -76,17 +76,22 @@ def is_unauthorized(e: Exception) -> bool:
     return isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code == 401
 
 
+class GitHubHiccup(Exception):
+    """GitHub answered 401 once, but the token still works: a one-off, so the
+    sync failed without the user having to reconnect."""
+
+
 def run_full_sync(progress: Callable[..., None] = lambda step, detail=None: None) -> dict:
-    """Sync everything for the user in scope. Raises on failure; a token GitHub
-    rejects is also flagged so the user is asked to reconnect."""
+    """Sync everything for the user in scope. Raises on failure. A 401 from GitHub
+    flags the token (the user is asked to reconnect) only if GitHub refuses it
+    again when re-checked; otherwise GitHubHiccup is raised instead."""
     from ..github_account import mark_token_revoked
 
     try:
         return _run_full_sync(progress)
     except requests.HTTPError as e:
-        if is_unauthorized(e):
-            t = current()
-            mark_token_revoked(t.token_owner or t.user_id)
+        if is_unauthorized(e) and not mark_token_revoked(current(), e):
+            raise GitHubHiccup("GitHub refused one request but still accepts the token.") from e
         raise
 
 
@@ -298,6 +303,8 @@ def _run_tracked(tenant: Tenant, progress, started: float, last_try: bool, run_s
             else:
                 if isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code == 403:
                     message = "GitHub's rate limit was hit. The sync will work again within an hour."
+                elif isinstance(e, GitHubHiccup):
+                    message = "GitHub had a brief problem during the sync. Please try again."
                 metrics.emit(SyncFailed=1)
                 log.exception("Sync failed for %s", tenant.github_login)
             _finish(tenant.user_id, failed=True, message=message, code=code, started_at=run_started_at)

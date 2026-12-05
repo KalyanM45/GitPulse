@@ -1,6 +1,11 @@
 # AWS SAM deploy settings. Copy to samconfig.toml (gitignored: it holds secrets),
 # fill in the values, then run scripts\deploy-lambda.ps1.
 # Or run `scripts\deploy-lambda.ps1 -Guided` once and answer the prompts instead.
+#
+# Two environments: [default.*] is prod (stack "gitpulse"), [dev.*] is dev (stack
+# "gitpulse-dev", deployed with `-Stage dev`). GitHub Actions uses the same format:
+# each GitHub environment's SAMCONFIG secret holds one file whose [default.*]
+# section describes that environment (see docs/developer/environments.md).
 version = 0.1
 
 [default.global.parameters]
@@ -41,4 +46,33 @@ parameter_overrides = [
   # CloudWatch
   "LogRetentionDays=14",
   "AlarmEmail=",
+]
+
+# ── Dev ──────────────────────────────────────────────────────────────────────
+# Its own database, Firebase project, encryption key and test-mode payment keys,
+# so nothing in dev can touch prod's users or data.
+[dev.global.parameters]
+stack_name = "gitpulse-dev"
+region = "ap-south-1"
+
+[dev.build.parameters]
+use_container = true
+
+[dev.deploy.parameters]
+capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
+resolve_s3 = true
+confirm_changeset = false
+fail_on_empty_changeset = false
+parameter_overrides = [
+  "MongoDbUri=mongodb+srv://DEV_USER:PASSWORD@cluster.example.mongodb.net/?retryWrites=true&w=majority",
+  "DbName=github_analytics_dev",
+  "FirebaseProjectId=your-dev-firebase-project-id",
+  "TokenEncryptionKey=a-different-key-from-prod",
+  "AppUrl=https://dev.hemakalyan.dev/gitpulse",
+  "CorsOrigins=https://dev.hemakalyan.dev",
+  "AccessMode=admins",            # only AdminEmails can sign in
+  "AdminEmails=you@example.com",
+  "SchedulesEnabled=false",       # no scheduled syncs; use Sync in the app
+  "BillingEnabled=false",         # or true with Razorpay/Stripe TEST keys
+  "LogRetentionDays=7",
 ]

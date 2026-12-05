@@ -1,0 +1,90 @@
+# Deploys the backend (template.yaml) to AWS:
+#   push to `dev`  -> stack gitpulse-dev   (GitHub environment "dev")
+#   push to `main` -> stack gitpulse       (GitHub environment "production")
+# The frontend isn't deployed here: Vercel builds both branches itself.
+#
+# Each GitHub environment holds two secrets (docs/developer/environments.md):
+#   AWS_DEPLOY_ROLE_ARN  the role from infra/github-deploy-role.yaml
+#   SAMCONFIG            a whole samconfig.toml for that environment ([default.*])
+name: Deploy backend
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - backend/**
+      - template.yaml
+      - .github/workflows/deploy-backend.yml
+      - .github/workflows/ci.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to ${{ github.ref_name == 'main' && 'production' || 'dev' }}
+    needs: test
+    if: github.ref_name == 'main' || github.ref_name == 'dev'
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
+    # One deploy per environment at a time; a newer push waits for the running one.
+    concurrency:
+      group: deploy-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write   # lets the job ask GitHub for the OIDC token AWS checks
+    env:
+      EXPECTED_STACK: ${{ github.ref_name == 'main' && 'gitpulse' || 'gitpulse-dev' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write samconfig.toml
+        env:
+          SAMCONFIG: ${{ secrets.SAMCONFIG }}
+        run: |
+          if [ -z "$SAMCONFIG" ]; then echo "::error::The SAMCONFIG secret is missing in this environment."; exit 1; fi
+          printf '%s\n' "$SAMCONFIG" > samconfig.toml
+          # A dev secret must never deploy over prod, or the other way round.
+          stack=$(sed -n 's/^stack_name *= *"\([^"]*\)".*/\1/p' samconfig.toml | head -1)
+          if [ "$stack" != "$EXPECTED_STACK" ]; then
+            echo "::error::SAMCONFIG names stack '$stack', but this branch deploys '$EXPECTED_STACK'."
+            exit 1
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+      # The functions run on arm64 (Graviton); the build container emulates it.
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Stage the code
+        # Same as scripts/deploy-lambda.ps1: only app/ and requirements.txt.
+        run: |
+          rm -rf build/lambda-src
+          mkdir -p build/lambda-src
+          cp -r backend/app build/lambda-src/app
+          cp backend/requirements.txt build/lambda-src/
+          find build/lambda-src -name __pycache__ -type d -prune -exec rm -rf {} +
+
+      - run: sam build --use-container
+      - run: sam deploy --no-confirm-changeset --no-fail-on-empty-changeset
+
+      - name: Stack outputs
+        run: |
+          aws cloudformation describe-stacks --stack-name "$EXPECTED_STACK" \
+            --query "Stacks[0].Outputs[].[OutputKey,OutputValue]" --output text | tee -a "$GITHUB_STEP_SUMMARY"

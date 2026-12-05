@@ -9,6 +9,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { useBasePath } from "@/lib/paths";
 import { SidebarProfile } from "./profile-card";
 import { cn } from "@/lib/utils";
+import { DevBadge } from "@/components/ui/dev-badge";
 
 const NAV = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
@@ -17,7 +18,7 @@ const NAV = [
 ];
 
 const BILLING_NAV = { href: "/billing", label: "Billing", icon: CreditCard };
-const ADMIN_NAV = { href: "/admin", label: "Access", icon: ShieldCheck };
+const ADMIN_NAV = { href: "/admin", label: "Admin", icon: ShieldCheck };
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
@@ -82,6 +83,7 @@ function Brand() {
         <Activity className="size-4 text-white" strokeWidth={2.5} />
       </span>
       <span className="text-[15px] font-semibold tracking-tight text-ink">GitPulse</span>
+      <DevBadge />
     </Link>
   );
 }

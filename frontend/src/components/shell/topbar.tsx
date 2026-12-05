@@ -52,7 +52,23 @@ function Toast({ tone, children }: { tone: ToastTone; children: React.ReactNode 
 export function Topbar({ onMenu }: { onMenu: () => void }) {
   const { data: profile, isLoading } = useProfile();
   const sync = useSync();
-  const { user, signOut, reloadAppUser } = useAuth();
+  const { user, appUser, signOut, reloadAppUser } = useAuth();
+  // Free plan: "Sync" works once every N hours. Say so on the button instead of
+  // letting them press it and be refused. The wait is counted from when the
+  // account was last read, and re-checked every minute.
+  const [availableAt, setAvailableAt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const wait = appUser?.billing?.manual_sync_available_in ?? 0;
+    setAvailableAt(wait > 0 ? Date.now() + wait * 1000 : 0);
+    setNow(Date.now());
+  }, [appUser]);
+  useEffect(() => {
+    if (!availableAt) return;
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, [availableAt]);
+  const waitHours = availableAt > now ? Math.max(1, Math.round((availableAt - now) / 3_600_000)) : 0;
   // The demo is read-only: no Sync button there.
   const isDemo = useBasePath() === "/demo";
   // Mounted here because the Topbar is on every page of the app, so the watcher
@@ -143,17 +159,27 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             {!isDemo && (
               <>
             {running && <SyncStatusText job={job} />}
-            <Tooltip content="Pull the latest data from GitHub">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={runSync}
-                loading={running}
-                className="gap-2"
-              >
-                {!running && <RefreshCw className="size-3.5" />}
-                {running ? "Syncing…" : "Sync"}
-              </Button>
+            {/* The span keeps the tooltip working while the button is disabled. */}
+            <Tooltip
+              content={
+                waitHours && !running
+                  ? `On the Free plan you can sync once every ${appUser?.billing?.limits.free_sync_hours ?? 48} hours. Available again in about ${waitHours}h.`
+                  : "Pull the latest data from GitHub"
+              }
+            >
+              <span tabIndex={waitHours && !running ? 0 : undefined} className="inline-flex">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={runSync}
+                  loading={running}
+                  disabled={!!waitHours && !running}
+                  className="gap-2"
+                >
+                  {!running && <RefreshCw className="size-3.5" />}
+                  {running ? "Syncing…" : "Sync"}
+                </Button>
+              </span>
             </Tooltip>
 
               </>

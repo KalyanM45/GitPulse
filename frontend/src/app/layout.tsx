@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { Providers } from "@/components/providers";
+import { IS_DEV } from "@/lib/app-env";
 import "./globals.css";
 
 const inter = Inter({
@@ -13,10 +14,12 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://app.hemakalyan.dev"),
-  title: {
-    default: "GitPulse — GitHub forgets. GitPulse doesn't.",
-    template: "%s · GitPulse",
-  },
+  title: IS_DEV
+    ? { default: "[DEV] GitPulse", template: "[DEV] %s · GitPulse" }
+    : {
+        default: "GitPulse — GitHub forgets. GitPulse doesn't.",
+        template: "%s · GitPulse",
+      },
   description:
     "See who followed you, who left, and when — on one dashboard. GitHub keeps only 14 days of repository traffic; GitPulse records views and clones every day and builds the full history it never gave you.",
   openGraph: {
@@ -25,7 +28,8 @@ export const metadata: Metadata = {
       "Audience tracking, daily repository traffic recording, and AI repo analysis. Followers keyed on immutable user ids, so a rename is never counted as a loss.",
     type: "website",
   },
-  robots: { index: true, follow: true },
+  // The dev copy stays out of search results.
+  robots: IS_DEV ? { index: false, follow: false } : { index: true, follow: true },
 };
 
 export const viewport: Viewport = {

@@ -32,7 +32,8 @@ Parameters:
   AccessMode:
     Type: String
     Default: invite
-    AllowedValues: [invite, open]
+    AllowedValues: [invite, open, admins]
+    Description: invite (prod), open, or admins (dev; only AdminEmails get in)
   AdminEmails:
     Type: String
   AllowedEmails:
@@ -113,6 +114,14 @@ Parameters:
     Type: Number
     Default: 3
 
+  SchedulesEnabled:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: >
+      false keeps the scheduled syncs off (dev), so a dev copy never spends the
+      GitHub API quota it shares with prod. Syncs started from the app still run.
+
   # ── CloudWatch ──
   LogRetentionDays:
     Type: Number
@@ -125,6 +134,7 @@ Parameters:
 
 Conditions:
   HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+  SchedulesOn: !Equals [!Ref SchedulesEnabled, "true"]
 
 Globals:
   Function:
@@ -237,12 +247,14 @@ Resources:
             # 20:00, 23:00, 02:00, 05:00 IST). Each run syncs the accounts that are due
             # (Pro every 3h, Free every 48h) and stops syncs that stopped progressing.
             Schedule: cron(30 2/3 * * ? *)
+            State: !If [SchedulesOn, ENABLED, DISABLED]
             Input: '{"task": "sync_all"}'
         FollowerSync:
           Type: Schedule
           Properties:
             Description: Hourly follower sync for Pro users
             Schedule: rate(1 hour)
+            State: !If [SchedulesOn, ENABLED, DISABLED]
             Input: '{"task": "sync_followers"}'
 
   # ── CloudWatch ──────────────────────────────────────────────────────────────

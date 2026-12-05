@@ -84,7 +84,7 @@ flowchart LR
 Each flow is described step by step in [workflows.md](workflows.md).
 
 1. **Visitor → demo:** sign up → verify email → read-only view of the owner's dashboard.
-2. **Request → approval:** request form → owner emailed → approved at `/admin` → access immediately.
+2. **Request → approval:** request form → owner emailed → approved at `/admin/access` → access immediately.
 3. **Onboarding:** sign in → connect GitHub (OAuth popup) → first sync with live progress → dashboard.
 4. **Scheduled sync:** EventBridge → worker finds users who are due → one worker run per user → snapshots, events and daily traffic updated.
 5. **Upgrade:** billing page → Razorpay or Stripe checkout → signed reply or webhook → subscription read back from the gateway → Pro.

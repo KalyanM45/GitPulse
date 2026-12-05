@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { UPGRADE_PROMPT_KEY } from "@/lib/plans";
-import { AuthApiError, authApi, onSessionExpired, type AppUser, type User } from "@/lib/auth";
+import { AuthApiError, authApi, onAccessChanged, onSessionExpired, type AppUser, type User } from "@/lib/auth";
 import { firebaseAuth } from "@/lib/firebase";
 import { clearPersistedCache } from "@/lib/persist";
 
@@ -36,7 +36,7 @@ interface AuthContextValue {
   reloadAppUser: () => Promise<AppUser | null>;
   /** Re-read the user from Firebase, e.g. after they clicked the verification link. */
   refresh: () => Promise<void>;
-  signOut: () => Promise<void>;
+  signOut: (opts?: { forced?: boolean }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -98,14 +98,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [evaluate, wipeLocalData],
   );
 
-  const signOut = useCallback(async () => {
-    await authApi.signOut();
-    wipeLocalData();
-    router.replace("/login");
-  }, [router, wipeLocalData]);
+  const signOut = useCallback(
+    async (opts?: { forced?: boolean }) => {
+      await authApi.signOut();
+      wipeLocalData();
+      router.replace(opts?.forced ? "/login?signed_out=1" : "/login");
+    },
+    [router, wipeLocalData],
+  );
 
-  // The API rejected a freshly refreshed token: treat the session as over.
-  useEffect(() => onSessionExpired(() => void signOut()), [signOut]);
+  // The API rejected a freshly refreshed token: the session is over (it expired,
+  // or an admin ended it). Say so on the sign-in page rather than just landing there.
+  useEffect(() => onSessionExpired(() => void signOut({ forced: true })), [signOut]);
 
   const refresh = useCallback(async () => {
     const u = firebaseAuth().currentUser;
@@ -121,10 +125,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const me = await authApi.me();
       setAppUser(me);
       return me;
-    } catch {
+    } catch (e) {
+      // Access was removed since sign-in: show the invite-only screen.
+      if (e instanceof AuthApiError && e.code === "not_invited") setStatus("forbidden");
       return null;
     }
   }, []);
+
+  // Mid-session changes the API reports on any request (access removed, GitHub
+  // token refused): re-read the user once, and the layouts move to the right
+  // screen. The re-read itself can answer 403 too, so ignore reports meanwhile.
+  const statusRef = useRef(status);
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
+  const rechecking = useRef(false);
+  useEffect(
+    () =>
+      onAccessChanged(() => {
+        if (statusRef.current !== "authenticated" || rechecking.current) return;
+        rechecking.current = true;
+        void reloadAppUser().finally(() => {
+          setTimeout(() => (rechecking.current = false), 5000);
+        });
+      }),
+    [reloadAppUser],
+  );
 
   const value = useMemo(
     () => ({ status, user, appUser, reloadAppUser, refresh, signOut }),

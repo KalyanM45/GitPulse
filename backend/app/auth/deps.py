@@ -1,10 +1,10 @@
 """FastAPI dependencies that guard the API."""
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .. import access
-from . import users
+from . import sessions, users
 from .firebase import AuthUnavailable, verify_id_token
 
 _bearer = HTTPBearer(auto_error=False)
@@ -15,9 +15,9 @@ def _deny(status: int, code: str, message: str, www_auth: str | None = None):
     raise HTTPException(status_code=status, detail={"code": code, "message": message}, headers=headers)
 
 
-def require_identity(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> dict:
-    """A valid Firebase token with a verified email. Says nothing about access:
-    used where people without an invite are allowed (checking their request)."""
+def require_session(request: Request, creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> dict:
+    """A valid Firebase token from a sign-in that hasn't been ended (signed out,
+    or ended by an admin). Verified email or not."""
     if creds is None:
         _deny(401, "not_authenticated", "Sign in to continue.", "Bearer")
     try:
@@ -26,6 +26,15 @@ def require_identity(creds: HTTPAuthorizationCredentials | None = Depends(_beare
         _deny(503, "auth_unavailable", "Sign-in is temporarily unavailable. Please try again.")
     if claims is None:
         _deny(401, "token_invalid", "Your session has expired.", 'Bearer error="invalid_token"')
+    if not sessions.touch(claims, request):
+        _deny(401, "session_ended", "You were signed out. Sign in again to continue.", 'Bearer error="invalid_token"')
+    request.state.session_id = sessions.session_id(claims)
+    return claims
+
+
+def require_identity(claims: dict = Depends(require_session)) -> dict:
+    """A valid Firebase token with a verified email. Says nothing about access:
+    used where people without an invite are allowed (checking their request)."""
     if not claims.get("email_verified"):
         _deny(403, "email_not_verified", "Verify your email address to continue.")
     return claims

@@ -247,6 +247,13 @@ export default function ConnectPage() {
             </li>
           </ul>
 
+          {gh?.needs_reconnect && !error && (
+            <FormAlert tone="info">
+              {gh.reconnect_reason === "token_unreadable"
+                ? "GitPulse can no longer read your saved GitHub access after a server change. Connect again; your history is kept."
+                : "GitHub stopped accepting GitPulse's access. This happens if access was revoked on GitHub, or GitHub replaced it after several newer sign-ins. Connect again; your history is kept."}
+            </FormAlert>
+          )}
           <FormAlert>{error}</FormAlert>
 
           <Button variant="primary" className="w-full gap-2" onClick={connect} loading={busy}>

@@ -163,17 +163,55 @@ def tenant_for(user: dict) -> Tenant | None:
                   github_token=token, token_owner=user["_id"])
 
 
-def mark_token_revoked(user_id) -> None:
-    """GitHub rejected this user's token (401): revoked, expired or replaced.
-    Pass the token's owner (Tenant.token_owner), not the data id.
+def _failed_request(error: Exception | None) -> str:
+    """Which GitHub request got the 401, for the record (no query string)."""
+    req = getattr(getattr(error, "response", None), "request", None)
+    if req is None or not getattr(req, "url", None):
+        return ""
+    return f"{req.method} {req.url.split('?')[0]}"[:300]
 
-    Flagged so the app asks them to reconnect and scheduled syncs stop retrying a
-    token that can't work. Connecting again rewrites `github`, clearing the flag.
+
+def mark_token_revoked(tenant: Tenant, error: Exception | None = None) -> bool:
+    """A GitHub request with this tenant's token got a 401. Returns True if the
+    token was flagged as dead.
+
+    A 401 alone isn't proof: GitHub occasionally returns one by mistake. So the
+    token is checked once more against GitHub, and only flagged if GitHub refuses
+    it again. Being flagged makes the app ask its owner to reconnect, and stops
+    scheduled syncs from retrying it. Connecting again rewrites `github`, which
+    clears the flag.
+
+    Common reasons GitHub really refuses a token: the user revoked GitPulse on
+    GitHub, or more than 10 tokens were issued for the same GitHub user, app and
+    scopes (every "Connect GitHub" popup issues one), so GitHub cancelled the oldest.
     """
+    from .services.github_service import token_rejected
+
+    owner = tenant.token_owner or tenant.user_id
+    failed = _failed_request(error)
+    verdict = token_rejected(tenant.github_token)
+    if verdict is not True:
+        log.warning(
+            "GitHub returned 401 for @%s (%s), but the token %s; not asking them to reconnect.",
+            tenant.github_login, failed or "unknown request",
+            "still works" if verdict is False else "couldn't be re-checked",
+        )
+        return False
+    now = datetime.now(timezone.utc)
     _users().update_one(
-        {"_id": user_id, "github.token_enc": {"$exists": True}},
-        {"$set": {"github.token_revoked_at": datetime.now(timezone.utc)}},
+        {"_id": owner, "github.token_enc": {"$exists": True}},
+        {"$set": {
+            "github.token_revoked_at": now,
+            "github.token_revoked_reason": {
+                "request": failed,
+                "checked_at": now,
+                "detail": "GitHub refused the token twice (401 Bad credentials).",
+            },
+        }},
     )
+    log.warning("GitHub refuses @%s's token (first seen on %s); they need to reconnect.",
+                tenant.github_login, failed or "unknown request")
+    return True
 
 
 _USABLE = {"github.token_enc": {"$exists": True}, "github.token_revoked_at": {"$exists": False}}
@@ -236,6 +274,10 @@ def public_github(user: dict) -> dict:
         ] if gh.get("data_id") or gh.get("id") else [],
         # Token unreadable (encryption key changed) or rejected by GitHub: must reconnect.
         "needs_reconnect": bool(gh.get("token_revoked_at")) or decrypt(gh.get("token_enc", "")) is None,
+        # Why, for the Reconnect screen: GitHub refused the token, or the server
+        # can no longer read it (its encryption key changed).
+        "reconnect_reason": ("token_refused" if gh.get("token_revoked_at")
+                             else "token_unreadable" if decrypt(gh.get("token_enc", "")) is None else None),
     }
 
 

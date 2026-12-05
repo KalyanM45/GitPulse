@@ -33,6 +33,21 @@ def fetch_viewer(token: str) -> tuple[dict, set[str]]:
     return resp.json(), scopes
 
 
+def token_rejected(token: str) -> bool | None:
+    """Ask GitHub directly whether a token still works, after some request got a 401.
+
+    True: GitHub refuses it (revoked, expired, or replaced by newer tokens).
+    False: it works, so that 401 was a one-off. None: GitHub couldn't be asked.
+    """
+    try:
+        resp = requests.get("https://api.github.com/user", headers=_headers(token), timeout=15)
+    except requests.RequestException:
+        return None
+    if resp.status_code == 401:
+        return True
+    return False if resp.ok else None
+
+
 def _paginate(url: str, extra_params: dict = None) -> list[dict]:
     results, page = [], 1
     while True:

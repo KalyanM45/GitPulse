@@ -117,10 +117,8 @@ def sync_followers_for_pro(remaining_ms: Callable[[], int] = lambda: 10**9) -> d
                 mark_synced()
                 done += 1
             except Exception as e:
-                if is_unauthorized(e):
-                    mark_token_revoked(tenant.token_owner)
+                if is_unauthorized(e) and mark_token_revoked(tenant, e):
                     metrics.emit(SyncReconnectNeeded=1)
-                    log.warning("GitHub rejected @%s's token; they need to reconnect.", tenant.github_login)
                 else:
                     failed += 1
                     metrics.emit(SyncFailed=1)

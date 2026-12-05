@@ -55,11 +55,11 @@ def test_full_invite_flow(client):
     # Not invited: blocked, but can see their (empty) request status.
     assert client.get("/api/auth/me", headers=h(guest)).status_code == 403
     assert client.get("/api/access/status", headers=h(guest)).json() == {
-        "email": guest, "has_access": False, "request": None,
+        "email": guest, "has_access": False, "request": None, "mode": "invite",
     }
 
-    # Request access (public, no login needed).
-    r = client.post("/api/access/request", json={"email": guest, "name": "Guest", "github": "@octocat", "note": "hi"})
+    # Request access: signed in, for their own email.
+    r = client.post("/api/access/request", json={"name": "Guest", "github": "@octocat", "note": "hi"}, headers=h(guest))
     assert r.status_code == 200
     assert client.get("/api/access/status", headers=h(guest)).json()["request"] == "pending"
 
@@ -96,14 +96,14 @@ def test_admin_routes_are_admin_only(client):
 
 
 def test_direct_invite_settles_pending_request(client):
-    client.post("/api/access/request", json={"email": "pal@example.com"})
+    client.post("/api/access/request", json={}, headers=h("pal@example.com"))
     client.post("/api/admin/invites", json={"email": "Pal@Example.com"}, headers=h(ADMIN))
     assert client.get("/api/admin/requests?status=pending", headers=h(ADMIN)).json() == []
     assert client.get("/api/auth/me", headers=h("pal@example.com")).status_code == 200
 
 
 def test_reject(client):
-    client.post("/api/access/request", json={"email": "no@example.com"})
+    client.post("/api/access/request", json={}, headers=h("no@example.com"))
     rid = client.get("/api/admin/requests", headers=h(ADMIN)).json()[0]["id"]
     client.post(f"/api/admin/requests/{rid}/reject", headers=h(ADMIN))
     assert client.get("/api/auth/me", headers=h("no@example.com")).status_code == 403
@@ -112,15 +112,22 @@ def test_reject(client):
 
 def test_request_does_not_reveal_membership(client):
     client.post("/api/admin/invites", json={"email": "member@example.com"}, headers=h(ADMIN))
-    a = client.post("/api/access/request", json={"email": "member@example.com"}).json()
-    b = client.post("/api/access/request", json={"email": "stranger@example.com"}).json()
+    a = client.post("/api/access/request", json={}, headers=h("member@example.com")).json()
+    b = client.post("/api/access/request", json={}, headers=h("stranger@example.com")).json()
     assert a == b
 
 
+def test_request_needs_sign_in_and_uses_the_account_email(client):
+    assert client.post("/api/access/request", json={"note": "hello there"}).status_code == 401
+    # An email in the body is ignored: the request is for the signed-in account.
+    client.post("/api/access/request", json={"email": "victim@x.com", "note": "hello there"}, headers=h("me@x.com"))
+    emails = [r["email"] for r in client.get("/api/admin/requests", headers=h(ADMIN)).json()]
+    assert emails == ["me@x.com"]
+
+
 def test_request_validation_and_rate_limit(client):
-    assert client.post("/api/access/request", json={"email": "not-an-email"}).status_code == 422
-    assert client.post("/api/access/request", json={"email": "a@b.com", "github": "bad name!"}).status_code == 422
-    codes = [client.post("/api/access/request", json={"email": f"u{i}@x.com"}).status_code for i in range(7)]
+    assert client.post("/api/access/request", json={"github": "bad name!"}, headers=h("a@b.com")).status_code == 422
+    codes = [client.post("/api/access/request", json={}, headers=h(f"u{i}@x.com")).status_code for i in range(7)]
     assert codes[:5] == [200] * 5 and codes[-1] == 429
 
 
@@ -133,12 +140,12 @@ def test_new_request_emails_the_owner_once(client, monkeypatch):
     from app import notify
     sent = []
     monkeypatch.setattr(notify, "access_request_received", lambda email, note: sent.append((email, note)))
-    client.post("/api/access/request", json={"email": "Fan@Example.com", "note": "Love the traffic history"})
-    client.post("/api/access/request", json={"email": "fan@example.com", "note": "edited note"})  # still pending
+    client.post("/api/access/request", json={"note": "Love the traffic history"}, headers=h("Fan@Example.com"))
+    client.post("/api/access/request", json={"note": "edited note"}, headers=h("fan@example.com"))  # still pending
     assert sent == [("fan@example.com", "Love the traffic history")]
     # Already-invited people don't trigger an email (and get the same response).
     client.post("/api/admin/invites", json={"email": "member@example.com"}, headers=h(ADMIN))
-    client.post("/api/access/request", json={"email": "member@example.com", "note": "x"})
+    client.post("/api/access/request", json={"note": "x"}, headers=h("member@example.com"))
     assert len(sent) == 1
 
 

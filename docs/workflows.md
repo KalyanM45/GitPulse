@@ -12,8 +12,9 @@ and schemas in the [LLD](lld.md).
 | 4 | [First sign-in and connecting GitHub](#4-first-sign-in-and-connecting-github) | Invited user |
 | 5 | [Using the dashboard](#5-using-the-dashboard) | Invited user |
 | 6 | [Scheduled sync](#6-scheduled-sync) | System |
-| 7 | [Forgot password](#7-forgot-password) | Any account |
-| 8 | [Where each person lands](#8-where-each-person-lands) | Everyone |
+| 7 | [Sessions and signing out](#7-sessions-and-signing-out) | Everyone, Admin |
+| 8 | [Forgot password](#8-forgot-password) | Any account |
+| 9 | [Where each person lands](#9-where-each-person-lands) | Everyone |
 
 ---
 
@@ -41,6 +42,10 @@ sequenceDiagram
 
 **Goal:** turn an interested visitor into a request the owner can act on.
 
+Requests come from a signed-in account with a verified email, so nobody can file
+one in someone else's name. "Request access" on the landing page and the demo
+banner leads to sign-up first; the form itself is on the invite-only screen.
+
 ```mermaid
 sequenceDiagram
     actor V as Visitor
@@ -48,25 +53,30 @@ sequenceDiagram
     participant A as API
     participant M as Mail (SMTP)
     actor O as Owner
-    V->>W: "Request access": email + why they're interested
-    W->>A: POST /api/access/request
+    V->>W: "Request access" (landing page or demo)
+    W-->>V: Create an account → verify email
+    W-->>V: Invite-only screen: "Why are you interested?"
+    V->>W: Note
+    W->>A: POST /api/access/request (signed in; email from the session)
     A->>A: Validate, rate-limit by IP, save as "pending"
     A-->>W: "Thanks, request received" (same reply for everyone)
+    W-->>V: "Request pending"
     A-)M: (after responding) email to the owner, Reply-To = visitor
     M-)O: "GitPulse access request from …"
 ```
 
+- The form has no email field: the request is for the signed-in account.
 - The response never reveals whether an email is already invited.
 - Re-submitting while pending updates the note but doesn't email again.
-- Without SMTP configured, the request still appears on `/admin`.
-- Signed-in visitors without an invite see the same form, pre-filled, on the
-  "invite-only" screen. If they've already asked, they see **Request pending**.
+- Without SMTP configured, the request still appears on `/admin/access`.
+- Members who press "Request access" see **Open my dashboard** instead.
+- Every case, step by step: [scenarios.md](scenarios.md).
 
 ## 3. Approving or removing access
 
 **Goal:** the owner decides who gets a dashboard, with immediate effect.
 
-1. The admin opens **Access** in the sidebar (`/admin`, admins only).
+1. The admin opens **Admin → Access** in the sidebar (`/admin/access`, admins only).
 2. **Access requests**: each shows the email, note and time. **Approve**
    adds the email to `invites`; **Reject** marks the request rejected.
 3. **Members**: everyone with access, whether they've signed up, their GitHub
@@ -155,21 +165,41 @@ sequenceDiagram
   value is kept until the next successful sync.
 - Days are upserted, so overlapping runs never double-count traffic.
 
-## 7. Forgot password
+## 7. Sessions and signing out
+
+**Goal:** signing out, or an admin ending a session, takes effect at once.
+
+1. A session is one sign-in on one device, identified by the account id plus the
+   sign-in time in the Firebase token. That time stays the same when the token is
+   refreshed every hour, so one record covers the whole sign-in.
+2. Every API request checks the record (one indexed lookup). The first request
+   of a sign-in creates it. Last active, IP and browser are updated at most every
+   5 minutes.
+3. **Sign out** ends the record (`POST /api/auth/signout`), then signs out of
+   Firebase in the browser. A copied token is refused from then on.
+4. **Admin → Sessions** lists every device. **End** stops one device.
+   **Sign out everywhere** ends all of a person's sessions, refuses any sign-in
+   from before that moment, and asks Firebase to stop refreshing their tokens.
+   Setting a member's password does the same.
+5. A device whose session ended gets a 401 on its next request and lands on the
+   sign-in page with "You were signed out".
+6. Records unused for 90 days are deleted automatically.
+
+## 8. Forgot password
 
 1. **Forgot password?** on the sign-in page → enter the email.
 2. Firebase emails a reset link. The page says the same thing whether or not the
    account exists.
 3. The link opens Firebase's reset page → new password → sign in again.
 
-## 8. Where each person lands
+## 9. Where each person lands
 
 | Situation | Landing page | `/demo/*` | `/dashboard` |
 |---|---|---|---|
-| Not signed in | Request access, View demo, Sign in | ✅ read-only demo | → sign in, then back |
+| Not signed in | Request access (→ sign up), View demo, Sign in | ✅ read-only demo | → sign in, then back |
 | Email not verified | | ✅ | → verify |
-| Signed in, not invited | | ✅ read-only demo | "Invite-only" screen: request form or "pending", plus a demo link |
+| Signed in, not invited | Request access (→ invite-only screen) | ✅ read-only demo | "Invite-only" screen: request form or "pending", plus a demo link |
 | Invited, GitHub not connected | | ✅ | → `/connect` |
 | Invited, first sync running | | ✅ | → `/connect` progress |
-| Invited, has data | | ✅ | ✅ their dashboard |
-| Admin | | ✅ | ✅ plus **Access** in the sidebar |
+| Invited, has data | Open my dashboard | ✅ | ✅ their dashboard |
+| Admin | | ✅ | ✅ plus **Admin** in the sidebar (Overview, Sessions, Access) |

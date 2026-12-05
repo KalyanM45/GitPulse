@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/primitives";
 import { checkPassword, safeNext, type PasswordRule } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { useAuth, type AuthStatus } from "./auth-provider";
+import { DevBadge } from "@/components/ui/dev-badge";
 
 /** Centered card on the app's ambient backdrop, shared by every auth screen. */
 export function AuthShell({
@@ -51,6 +52,7 @@ export function AuthShell({
             <Activity className="size-4.5 text-white" strokeWidth={2.5} />
           </span>
           <span className="text-base font-semibold tracking-tight text-ink">GitPulse</span>
+          <DevBadge />
         </Link>
 
         <Panel className="p-6 sm:p-8">

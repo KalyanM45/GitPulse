@@ -55,6 +55,9 @@ export default function LoginPage() {
       }
     >
       <form onSubmit={submit} className="space-y-4" noValidate>
+        {params.get("signed_out") === "1" && !error && (
+          <FormAlert tone="info">You were signed out. Sign in again to continue.</FormAlert>
+        )}
         <FormAlert>{error}</FormAlert>
 
         <Field label="Email" htmlFor="email">

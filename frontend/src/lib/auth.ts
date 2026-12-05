@@ -103,14 +103,39 @@ export async function authFetch(url: string, init: RequestInit = {}): Promise<Re
 
   // getIdToken() returns the cached token, refreshing it only when near expiry.
   let res = await send(user ? await user.getIdToken() : null);
-  if (res.status !== 401 || !user) {
-    if (res.status === 401) expiredListeners.forEach((fn) => fn());
-    return res;
-  }
+  // Nobody signed in: a 401 is expected, and there is no session to end.
+  if (res.status !== 401 || !user) return watchAccess(res);
 
   // The cached token may have been revoked or the clock may be off: force a new one.
   res = await send(await user.getIdToken(true).catch(() => null));
   if (res.status === 401) expiredListeners.forEach((fn) => fn());
+  return watchAccess(res);
+}
+
+const accessListeners = new Set<() => void>();
+
+/**
+ * Called when the API says the signed-in user's standing changed mid-session:
+ * an admin removed their access (403 not_invited), or GitHub stopped accepting
+ * their token (409 github_reconnect_required / github_not_connected). The auth
+ * provider then re-reads the user, and the layouts move to the right screen.
+ */
+export function onAccessChanged(fn: () => void): () => void {
+  accessListeners.add(fn);
+  return () => accessListeners.delete(fn);
+}
+
+const ACCESS_CODES = new Set(["not_invited", "github_reconnect_required", "github_not_connected"]);
+
+function watchAccess(res: Response): Response {
+  if (res.status !== 403 && res.status !== 409) return res;
+  res
+    .clone()
+    .json()
+    .then((body) => {
+      if (ACCESS_CODES.has(body?.detail?.code)) accessListeners.forEach((fn) => fn());
+    })
+    .catch(() => undefined);
   return res;
 }
 
@@ -121,6 +146,8 @@ export interface GitHubConnection {
   avatar_url?: string;
   missing_scopes?: string[];
   needs_reconnect?: boolean;
+  /** Why a reconnect is needed: GitHub refused the token, or the server can't read it. */
+  reconnect_reason?: "token_refused" | "token_unreadable" | null;
   /** Other GitPulse users connected to the same GitHub account: they see the same data. */
   shared_with?: string[];
   /** Not connected, but permanently linked to this GitHub account: only it can be connected. */
@@ -228,7 +255,6 @@ async function apiCall<T>(path: string, init: RequestInit = {}): Promise<T> {
 // ── Invite-only program ─────────────────────────────────────────────────────
 
 export interface AccessRequestInput {
-  email: string;
   name?: string;
   github?: string;
   note?: string;
@@ -236,6 +262,7 @@ export interface AccessRequestInput {
 
 export interface AccessRequest extends Required<AccessRequestInput> {
   id: string;
+  email: string;
   status: "pending" | "approved" | "rejected";
   created_at: string | null;
   decided_at: string | null;
@@ -276,24 +303,16 @@ export interface Member {
 }
 
 export const accessApi = {
-  /** Public: no sign-in needed. */
-  request: async (input: AccessRequestInput): Promise<{ message: string }> => {
-    let res: Response;
-    try {
-      res = await fetch(`${API_BASE}/api/access/request`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-    } catch {
-      throw new AuthApiError("Can't reach the server. Check your connection and try again.", 0);
-    }
-    if (!res.ok) throw await errorFromResponse(res);
-    return res.json();
-  },
+  /** Signed in (verified email) only: the request is for the account's own email. */
+  request: (input: AccessRequestInput) =>
+    apiCall<{ message: string }>("/api/access/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
   /** For a signed-in user without access: have they asked already? */
   status: () =>
-    apiCall<{ email: string; has_access: boolean; request: AccessRequest["status"] | null }>(
+    apiCall<{ email: string; has_access: boolean; request: AccessRequest["status"] | null; mode?: "invite" | "admins" }>(
       "/api/access/status",
     ),
 };
@@ -342,7 +361,76 @@ export const adminApi = {
     }),
   revoke: (email: string) =>
     apiCall<{ status: string }>(`/api/admin/invites/${encodeURIComponent(email)}`, { method: "DELETE" }),
+  overview: () => apiCall<AdminOverview>("/api/admin/overview"),
+  sessions: (status: SessionFilter, email?: string) =>
+    apiCall<Session[]>(
+      `/api/admin/sessions?status=${status}${email ? `&email=${encodeURIComponent(email)}` : ""}`,
+    ),
+  endSession: (id: string) =>
+    apiCall<{ ok: boolean }>(`/api/admin/sessions/${encodeURIComponent(id)}/end`, { method: "POST" }),
+  /** End every session of a member, on every device. */
+  signOutEverywhere: (email: string) =>
+    apiCall<{ ended: number; firebase_revoked: boolean }>(
+      `/api/admin/members/${encodeURIComponent(email)}/sign-out`,
+      { method: "POST" },
+    ),
 };
+
+// ── Admin console ───────────────────────────────────────────────────────────
+
+export type SessionFilter = "active" | "signed_in" | "ended" | "all";
+
+/** One sign-in on one device (every token refreshed from it shares it). */
+export interface Session {
+  id: string;
+  email: string;
+  signed_in_at: string | null;
+  last_seen_at: string | null;
+  ip: string;
+  user_agent: string;
+  browser: string;
+  os: string;
+  mobile: boolean;
+  /** Used in the last 15 minutes and not ended. */
+  active: boolean;
+  ended_at: string | null;
+  /** "self" (signed out), "admin:<email>", or "password" (an admin set a new one). */
+  ended_by: string | null;
+  /** The admin's own session, on this device. */
+  current: boolean;
+}
+
+export interface AdminOverview {
+  people: {
+    members: number;
+    signed_up: number;
+    admins: number;
+    pending_requests: number;
+    github_connected: number;
+    needs_reconnect: number;
+  };
+  plans: { free: number; pro_paid: number; pro_granted: number; pro_other: number };
+  activity: { active_now: number; day: number; week: number; month: number };
+  daily: { day: string; signups: number; sign_ins: number }[];
+  browsers: { name: string; count: number }[];
+  systems: { name: string; count: number }[];
+  reconnect: {
+    email: string;
+    login: string | null;
+    since: string | null;
+    reason: "token_refused" | "token_unreadable";
+    request: string | null;
+  }[];
+  accounts: {
+    login: string | null;
+    people: string[];
+    last_sync_at: string | null;
+    status: "running" | "done" | "failed" | "never";
+    error: string | null;
+    finished_at: string | null;
+  }[];
+  recent_sign_ins: Session[];
+}
 
 export type GitHubPreview = {
   login: string;
@@ -395,7 +483,28 @@ export const authApi = {
   /** Firebase replies the same whether or not the email has an account. */
   sendPasswordReset: (email: string) => sendPasswordResetEmail(firebaseAuth(), email.trim()),
 
-  signOut: () => firebaseSignOut(firebaseAuth()),
+  /**
+   * End this device's session on the server first, so a copy of its token stops
+   * working too, then forget the tokens here. Plain fetch, not authFetch: a
+   * refused token must not set off "session expired" mid-sign-out, and signing
+   * out has to work even when the API can't be reached.
+   */
+  signOut: async () => {
+    const user = firebaseAuth().currentUser;
+    if (user) {
+      try {
+        const token = await user.getIdToken();
+        await fetch(`${API_BASE}/api/auth/signout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(4000),
+        });
+      } catch {
+        // Offline or slow: the token still expires within the hour.
+      }
+    }
+    await firebaseSignOut(firebaseAuth());
+  },
 };
 
 // ── Password rules (read from the policy set in the Firebase console) ─────────

@@ -43,6 +43,8 @@ FIREBASE_ADMIN_KEY_PARAM = os.getenv("FIREBASE_ADMIN_KEY_PARAM", "")
 # ── Access (invite-only program) ──
 # "invite": only admins and invited emails get in; everyone else can request access.
 # "open":   any verified user gets in (each still sees only their own data).
+# "admins": only ADMIN_EMAILS get in, and nobody can ask for access. For the dev
+#           environment, so test builds are never open to members.
 ACCESS_MODE = os.getenv("ACCESS_MODE", "invite").strip().lower()
 
 # Comma-separated emails that can approve requests and manage invites (/admin).

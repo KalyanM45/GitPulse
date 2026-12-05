@@ -10,6 +10,7 @@ behind it.
 | [High-Level Design](hld.md) | The problem, requirements, components, deployment and key design decisions |
 | [Low-Level Design](lld.md) | Code structure, the full API reference, database schemas and core algorithms |
 | [Workflows](workflows.md) | Every journey step by step: demo, requesting access, onboarding, syncing |
+| [Scenarios](scenarios.md) | Every user situation and the screen it should land on, with test status |
 
 ## System design deep-dives
 

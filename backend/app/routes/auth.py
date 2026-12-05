@@ -4,13 +4,13 @@ Sign-up, sign-in, verification and password reset happen in Firebase on the clie
 """
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import access, config, database
-from ..auth import users
+from ..auth import sessions, users
 from ..auth.crypto import EncryptionUnavailable
-from ..auth.deps import require_user
+from ..auth.deps import require_session, require_user
 from ..billing import plans
 from ..billing.service import public_billing
 from ..config import GITHUB_SCOPES
@@ -47,6 +47,14 @@ def _me(user: dict) -> dict:
         "is_admin": access.is_admin(user.get("email", "")),
         "billing": public_billing(user),
     }
+
+
+@router.post("/api/auth/signout")
+def sign_out(request: Request, claims: dict = Depends(require_session)):
+    """End this device's session before the browser forgets its tokens, so a
+    copy of the token stops working too (not just this browser's)."""
+    sessions.end(request.state.session_id, "self")
+    return {"ok": True}
 
 
 @router.get("/api/auth/me")

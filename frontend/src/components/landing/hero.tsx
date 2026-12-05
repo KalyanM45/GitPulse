@@ -2,7 +2,6 @@
 
 import { motion } from "framer-motion";
 import {
-  ArrowRight,
   Eye,
   Github,
   LineChart,
@@ -11,7 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { RequestAccessDialog } from "@/components/access/request-access";
+import { RequestAccessButton } from "@/components/access/request-access";
 import { Magnetic } from "@/components/motion/primitives";
 import { Button } from "@/components/ui/button";
 import { DashboardMockup } from "./mockup";
@@ -158,15 +157,9 @@ export function Hero() {
             className="mt-7 flex flex-wrap items-center gap-3 lg:mt-8"
           >
             <Magnetic>
-              <RequestAccessDialog>
-                <Button variant="primary" size="lg">
-                  Request access
-                  <ArrowRight className="size-4" />
-                </Button>
-              </RequestAccessDialog>
+              <RequestAccessButton size="lg" />
             </Magnetic>
-            {/* Sign-in required (any account); then a read-only view of the
-                owner's real dashboard. */}
+            {/* No sign-in needed: a read-only view of the owner's real dashboard. */}
             <Button asChild variant="secondary" size="lg">
               <Link href="/demo/dashboard">
                 <Eye className="size-4" />

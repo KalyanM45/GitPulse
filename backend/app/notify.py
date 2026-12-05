@@ -3,7 +3,7 @@
 Sent over SMTP (see the SMTP_* settings in config.py) from a background task,
 after the visitor's response has gone out, so a slow or failing mail server never
 delays or breaks the request form. Requests are always saved in the database and
-shown on /admin; the email is a convenience on top.
+shown on /admin/access; the email is a convenience on top.
 """
 
 import logging
@@ -44,7 +44,7 @@ def access_request_received(email: str, description: str) -> None:
         return
 
     when = datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
-    admin_url = f"{APP_URL}/admin"
+    admin_url = f"{APP_URL}/admin/access"
     description = description or "(no description)"
 
     msg = EmailMessage()
@@ -78,4 +78,4 @@ def access_request_received(email: str, description: str) -> None:
         _send(msg)
         log.info("Emailed access request from %s to %s", email, ", ".join(NOTIFY_EMAILS))
     except Exception:
-        log.exception("Couldn't email access request from %s (it's still saved on /admin).", email)
+        log.exception("Couldn't email access request from %s (it's still saved on /admin/access).", email)

@@ -12,6 +12,7 @@ from .database import close_db, connect
 from .demo import demo_info, require_demo_tenant
 from .indexes import ensure_indexes
 from .routes.access import router as access_router
+from .routes.admin import router as admin_router
 from .routes.auth import router as auth_router
 from .routes.billing import router as billing_router
 from .routes.contributions import router as contributions_router
@@ -50,6 +51,8 @@ async def lifespan(app: FastAPI):
 def _warn_about_auth_config() -> None:
     if not FIREBASE_PROJECT_ID:
         log.error("FIREBASE_PROJECT_ID is not set: every API request will be rejected as unauthenticated.")
+    if ACCESS_MODE == "admins" and not ADMIN_EMAILS:
+        log.error("Admins-only mode with no ADMIN_EMAILS: nobody can sign in.")
     if ACCESS_MODE == "invite" and not ADMIN_EMAILS:
         log.warning("Invite-only mode with no ADMIN_EMAILS: nobody can approve access requests.")
 
@@ -90,6 +93,7 @@ app.add_middleware(
 # scoped to that user's data (see tenant.py).
 app.include_router(auth_router)
 app.include_router(access_router)
+app.include_router(admin_router)
 app.include_router(billing_router)
 _protected = [Depends(require_tenant)]
 app.include_router(followers_router, dependencies=_protected)

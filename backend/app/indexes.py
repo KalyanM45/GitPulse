@@ -88,6 +88,12 @@ def ensure_indexes() -> None:
     db["access_requests"].create_index([("status", 1), ("created_at", -1)])
     db["rate_limits"].create_index("expires_at", expireAfterSeconds=0)
 
+    # ── Sign-in sessions ──
+    db["sessions"].create_index([("uid", 1), ("ended_at", 1)])
+    db["sessions"].create_index([("last_seen_at", -1)])
+    db["sessions"].create_index([("signed_in_at", -1)])
+    db["sessions"].create_index("expires_at", expireAfterSeconds=0)
+
     log.info("Indexes ensured.")
 
 

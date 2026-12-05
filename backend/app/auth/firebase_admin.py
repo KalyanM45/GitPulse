@@ -108,3 +108,24 @@ def set_password(firebase_uid: str, password: str) -> None:
         raise AdminError(404, "not_a_member", "That account no longer exists in Firebase.")
     log.error("Firebase password update failed: %s %s", r.status_code, reason or r.text[:200])
     raise AdminError(502, "firebase_admin_failed", "Firebase didn't accept the change. Try again.")
+
+
+def revoke_refresh_tokens(firebase_uid: str) -> bool:
+    """Make Firebase refuse to refresh any of this user's existing sign-ins, so
+    signed-out devices can't even get a new token. Best effort: without the
+    admin key the app's own session check (sessions.py) still refuses them."""
+    key = _load_key()
+    if key is None:
+        return False
+    project = config.FIREBASE_PROJECT_ID or key.get("project_id")
+    try:
+        r = requests.post(
+            f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:update",
+            json={"localId": firebase_uid, "validSince": str(int(time.time()))},
+            headers={"Authorization": f"Bearer {_access_token(key)}"}, timeout=10)
+    except (requests.RequestException, AdminError) as e:
+        log.warning("Couldn't revoke Firebase sign-ins: %s", e)
+        return False
+    if r.status_code != 200:
+        log.warning("Firebase refused to revoke sign-ins: %s %s", r.status_code, r.text[:200])
+    return r.status_code == 200

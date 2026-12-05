@@ -1,8 +1,8 @@
 "use client";
 
-import { Activity, ArrowRight } from "lucide-react";
+import { Activity } from "lucide-react";
 import Link from "next/link";
-import { RequestAccessDialog } from "@/components/access/request-access";
+import { RequestAccessButton } from "@/components/access/request-access";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Magnetic } from "@/components/motion/primitives";
 import { Button } from "@/components/ui/button";
@@ -20,22 +20,16 @@ export function LandingNav() {
         </Link>
 
         <div className="flex items-center gap-2">
-          {/* Signed in: straight to your own dashboard (invite-only screen if
-              you're not invited yet). Otherwise: sign in. */}
-          <Button asChild variant="ghost" size="sm">
-            {status === "authenticated" || status === "forbidden" ? (
-              <Link href="/dashboard">Open my dashboard</Link>
-            ) : (
+          {/* Not signed in: "Sign in" and "Request access" (which starts with
+              creating an account). Signed in: no second sign-in link; members
+              get "Open my dashboard", others "Request access" (invite-only screen). */}
+          {(status === "anonymous" || status === "loading") && (
+            <Button asChild variant="ghost" size="sm">
               <Link href="/login">Sign in</Link>
-            )}
-          </Button>
+            </Button>
+          )}
           <Magnetic strength={0.25}>
-            <RequestAccessDialog>
-              <Button variant="primary" size="sm">
-                Request access
-                <ArrowRight className="size-3.5" />
-              </Button>
-            </RequestAccessDialog>
+            <RequestAccessButton />
           </Magnetic>
         </div>
       </nav>

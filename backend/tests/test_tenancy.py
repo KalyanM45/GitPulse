@@ -522,3 +522,37 @@ def test_forks_are_left_out_of_commit_totals(setup):
                         "commits_last_year": 4000, "commits_total": 4400, "languages": {}})
         o = repo_service.get_overview()
     assert (o["total_commits_year"], o["total_commits"], o["total_repos"]) == (30, 50, 2)
+
+
+def test_one_off_401_does_not_ask_for_reconnect(client, monkeypatch):
+    """GitHub sometimes answers 401 by mistake: if the token still works when
+    re-checked, the sync just fails, and nobody has to reconnect."""
+    from app.services import github_service
+
+    make_connected_user("uid-a", "a@x.com", 42, "alice")
+    monkeypatch.setattr(github_service, "token_rejected", lambda token: False)
+    monkeypatch.setattr(sync_runner, "_run", _real_run)
+    monkeypatch.setattr(sync_runner, "_run_full_sync", lambda progress: (_ for _ in ()).throw(_unauthorized()))
+
+    r = client.post("/api/sync", headers=h("uid-a", "a@x.com"))
+    assert r.status_code != 409
+    me = client.get("/api/auth/me", headers=h("uid-a", "a@x.com")).json()
+    assert me["github"]["needs_reconnect"] is False
+
+
+def test_unreachable_github_on_recheck_does_not_flag(monkeypatch):
+    from app.services import github_service
+
+    uid = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    monkeypatch.setattr(github_service, "token_rejected", lambda token: None)
+    t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": uid}))
+    assert github_account.mark_token_revoked(t, _unauthorized()) is False
+    assert not database.get_db()["users"].find_one({"_id": uid})["github"].get("token_revoked_at")
+
+
+def test_refused_token_is_flagged_with_a_reason(monkeypatch):
+    uid = make_connected_user("uid-a", "a@x.com", 42, "alice")
+    t = github_account.tenant_for(database.get_db()["users"].find_one({"_id": uid}))
+    assert github_account.mark_token_revoked(t, _unauthorized()) is True
+    gh = database.get_db()["users"].find_one({"_id": uid})["github"]
+    assert gh["token_revoked_at"] and gh["token_revoked_reason"]["detail"]

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from .. import access, notify
 from ..access import AccessError
 from .. import database
-from ..auth import firebase_admin
+from ..auth import firebase_admin, sessions
 from ..auth.deps import require_admin, require_identity
 
 router = APIRouter(tags=["access"])
@@ -20,32 +20,32 @@ def _raise(e: AccessError):
     raise HTTPException(e.status, {"code": e.code, "message": e.message})
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
-    return request.client.host if request.client else "unknown"
+_client_ip = sessions.client_ip
 
 
 class RequestBody(BaseModel):
-    email: str = Field(max_length=254)
+    # No email: a request is always for the signed-in account's own (verified) email.
     name: str = Field(default="", max_length=80)
     github: str = Field(default="", max_length=40)
     note: str = Field(default="", max_length=500)
 
 
 @router.post("/api/access/request")
-def request_access(body: RequestBody, request: Request, background: BackgroundTasks):
-    """Public: anyone can ask for an invite. The owner is emailed (in the
-    background, after responding) and the request appears on /admin."""
+def request_access(body: RequestBody, request: Request, background: BackgroundTasks,
+                   claims: dict = Depends(require_identity)):
+    """A signed-in user (verified email) asks for an invite for their own account.
+    Signing in first means nobody can file requests in someone else's name, and
+    the email on the request is one they've proven they own. The owner is emailed
+    (in the background, after responding) and the request appears on /admin."""
+    email = (claims.get("email") or "").strip().lower()
     try:
         response, should_notify = access.submit_request(
-            body.email, body.name, body.github, body.note, _client_ip(request)
+            email, body.name, body.github, body.note, _client_ip(request)
         )
     except AccessError as e:
         _raise(e)
     if should_notify:
-        background.add_task(notify.access_request_received, body.email.strip().lower(), body.note.strip())
+        background.add_task(notify.access_request_received, email, body.note.strip())
     return response
 
 
@@ -57,6 +57,8 @@ def my_status(claims: dict = Depends(require_identity)):
         "email": email,
         "has_access": access.has_access(email),
         "request": access.my_request_status(email),
+        # "admins" on the dev environment: no request form, just "admins only".
+        "mode": "admins" if access.admins_only() else "invite",
     }
 
 
@@ -119,6 +121,9 @@ def admin_set_password(email: str, body: PasswordBody, admin: dict = Depends(req
         firebase_admin.set_password(user["firebase_uid"], body.password)
     except firebase_admin.AdminError as e:
         raise HTTPException(e.status, {"code": e.code, "message": e.message})
+    # Firebase stops refreshing their other sign-ins; end ours too, so tokens
+    # already handed out stop working now rather than within the hour.
+    sessions.end_all(user["firebase_uid"], "password")
     log.info("Admin %s set a new password for user %s", admin.get("_id"), user["_id"])
     return {"ok": True}
 

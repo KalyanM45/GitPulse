@@ -4,7 +4,7 @@ import { ArrowRight, Eye } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { RequestAccessDialog } from "@/components/access/request-access";
+import { RequestAccessButton } from "@/components/access/request-access";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Button } from "@/components/ui/button";
 import { demoApi, type DemoInfo } from "@/lib/auth";
@@ -61,11 +61,7 @@ export function DemoBanner() {
           </Link>
         </Button>
       ) : (
-        <RequestAccessDialog>
-          <Button variant="primary" size="sm" className="shrink-0">
-            Request access for your account <ArrowRight className="size-3.5" />
-          </Button>
-        </RequestAccessDialog>
+        <RequestAccessButton label="Request access for your account" className="shrink-0" />
       )}
     </div>
   );
