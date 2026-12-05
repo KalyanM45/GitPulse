@@ -19,6 +19,7 @@ from ..tenant import tenant_db as get_db
 
 RANGES = (7, 30, 90, 0)  # days; 0 = everything recorded
 _TRAFFIC_WINDOW = 14  # days of traffic GitHub returns on each sync
+_CHECK_GAP = 2  # days a follower change can wait for the next check on Free (30th -> 2nd)
 _MIN_COVERAGE = 0.8  # share of a period that must be recorded to compare it
 
 
@@ -76,12 +77,14 @@ def _traffic(db, days: list[date], prev: list[date], sync_days: list[date]) -> t
             repo_views[r["repo"]][r["date"]] = r.get("views") or 0
             repo_clones[r["repo"]] += r.get("clones") or 0
 
-    # A day is recorded if a sync ran within GitHub's 14-day window after it.
+    # A day is recorded if we hold traffic for it, or a sync ran within GitHub's
+    # window after it (GitHub leaves out days with no views, so a missing row
+    # there means 0). The window is the sync's own day plus the 14 before it.
     start = _as_date(earliest["date"]) if earliest else None
-    covered: set[date] = set()
+    covered: set[date] = {d for d in (_as_date(k) for k in by_day) if d}
     if start:
         for s in sync_days:
-            covered.update(d for d in _span(s - timedelta(days=_TRAFFIC_WINDOW - 1), s) if d >= start)
+            covered.update(d for d in _span(s - timedelta(days=_TRAFFIC_WINDOW), s) if d >= start)
 
     def series(span):
         return [
@@ -135,14 +138,21 @@ def _stars(db, days: list[date], repos: dict[str, dict]) -> tuple[list[dict], di
     ]):
         per_day[r["_id"]["day"]][r["_id"]["repo"]] = r["stars"]
 
-    known = {name: baseline[name] for name in repos if name in baseline}
-    first_seen = dict(known)
+    # A repository first snapshotted inside the range (no history from before it:
+    # too many stars to backfill, or added later) counts at that first value from
+    # the start, rather than dropping its whole total into the day it appeared.
+    first_in_range: dict[str, int] = {}
+    for day in sorted(per_day):
+        for name, stars in per_day[day].items():
+            first_in_range.setdefault(name, stars)
+    first_seen = {name: baseline.get(name, first_in_range.get(name)) for name in repos}
+    first_seen = {name: v for name, v in first_seen.items() if v is not None}
+    known = dict(first_seen)
     series = []
     for d in days:
         for name, stars in per_day.get(d.isoformat(), {}).items():
             if name in repos:
                 known[name] = stars
-                first_seen.setdefault(name, stars)
         series.append({"date": d.isoformat(), "stars": sum(known.values()) if known else None})
 
     gained = {
@@ -183,13 +193,28 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
         for d in days
     ]
 
+    # Follow/unfollow is noticed by the next check, so a stretch with no check
+    # says nothing (its changes land on the next check's day). A day is recorded
+    # if a check ran on it or within the following _CHECK_GAP days (Free's
+    # longest wait between syncs), or it is no more than that since the last check.
+    checks = set(sync_days) | set(net_by_day)
+    last_check = max(checks) if checks else None
+
+    def recorded(d: date) -> bool:
+        if last_check is None or (baseline and d < baseline):
+            return False
+        if d > last_check:
+            return (d - last_check).days <= _CHECK_GAP
+        return any(d + timedelta(days=k) in checks for k in range(_CHECK_GAP + 1))
+
     buckets = []
     for i in range(0, len(days), bucket):
         chunk = days[i:i + bucket]
+        seen = any(recorded(d) for d in chunk)
         buckets.append({
             "start": chunk[0].isoformat(), "end": chunk[-1].isoformat(),
-            "gained": sum(gained_by_day[d] for d in chunk),
-            "lost": sum(lost_by_day[d] for d in chunk),
+            "gained": sum(gained_by_day[d] for d in chunk) if seen else None,
+            "lost": sum(lost_by_day[d] for d in chunk) if seen else None,
         })
 
     gained = sum(gained_by_day[d] for d in days)

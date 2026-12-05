@@ -177,7 +177,7 @@ export function TotalArea({
 /* ── Followers gained (up) and lost (down), per day or week ─────────────────── */
 
 export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
-  const data = useMemo(() => audience.buckets.map((b) => ({ ...b, down: -b.lost })), [audience.buckets]);
+  const data = useMemo(() => audience.buckets.map((b) => ({ ...b, down: b.lost == null ? null : -b.lost })), [audience.buckets]);
   const weekly = audience.bucket_days > 1;
   return (
     <>
@@ -197,10 +197,14 @@ export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
                 return (
                   <TipBox
                     title={title}
-                    rows={[
-                      { label: "Gained", value: `+${comma(b.gained)}`, color: GAINED },
-                      { label: "Lost", value: `−${comma(b.lost)}`, color: LOST },
-                    ]}
+                    rows={
+                      b.gained == null || b.lost == null
+                        ? [{ label: "Not recorded", value: "no sync ran" }]
+                        : [
+                            { label: "Gained", value: `+${comma(b.gained)}`, color: GAINED },
+                            { label: "Lost", value: `−${comma(b.lost)}`, color: LOST },
+                          ]
+                    }
                   />
                 );
               }}

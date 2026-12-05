@@ -268,7 +268,8 @@ export interface Insights {
   stars: { series: { date: string; stars: number | null }[]; gained: number; total: number | null };
   audience: {
     series: { date: string; followers: number | null }[];
-    buckets: { start: string; end: string; gained: number; lost: number }[];
+    /** gained/lost are null for a stretch no sync checked: not recorded, not zero. */
+    buckets: { start: string; end: string; gained: number | null; lost: number | null }[];
     bucket_days: number;
     total: number;
     gained: number;

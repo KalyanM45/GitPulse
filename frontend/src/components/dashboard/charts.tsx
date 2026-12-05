@@ -17,7 +17,7 @@ import {
 } from "recharts";
 import { Skeleton } from "@/components/ui/primitives";
 import { ACCENT, CHART_INK, RAMP_6, SERIES } from "@/lib/chart-palette";
-import { bytes, comma, compact, formatDate, parseApiDate } from "@/lib/format";
+import { bytes, comma, compact, parseApiDate } from "@/lib/format";
 import type { ContributionYearSummary, StarPoint } from "@/lib/types";
 
 export const SURFACE = "#0B0F14";
@@ -285,10 +285,33 @@ export function StarHistory({
     );
   }
 
+  return <StarHistoryChart points={points} />;
+}
+
+const DAY_MS = 86_400_000;
+
+function StarHistoryChart({ points }: { points: StarPoint[] }) {
+  // A time axis, not one slot per point: backfilled history is thinned over years
+  // while recent syncs are daily, so evenly spaced points would bend the line.
+  // The backend groups points by UTC day, so the labels are UTC too.
+  const data = useMemo(
+    () =>
+      points
+        .map((p) => ({ ...p, t: parseApiDate(p.captured_at)?.getTime() ?? NaN }))
+        .filter((p) => Number.isFinite(p.t)),
+    [points],
+  );
+  const span = data.length ? data[data.length - 1].t - data[0].t : 0;
+  const tick = (t: number) =>
+    new Date(t).toLocaleDateString("en-US", {
+      timeZone: "UTC",
+      ...(span > 300 * DAY_MS ? { month: "short", year: "2-digit" } : { month: "short", day: "numeric" }),
+    });
+
   return (
     <div className="h-48">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="star-fill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={ACCENT} stopOpacity={0.28} />
@@ -297,15 +320,12 @@ export function StarHistory({
           </defs>
           <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
           <XAxis
-            dataKey="captured_at"
+            dataKey="t"
+            type="number"
+            scale="time"
+            domain={["dataMin", "dataMax"]}
             {...axisProps}
-            tickFormatter={(v: string) =>
-              // parseApiDate, not new Date — these timestamps carry no timezone.
-              parseApiDate(v)?.toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              }) ?? ""
-            }
+            tickFormatter={tick}
             minTickGap={28}
           />
           <YAxis
@@ -318,10 +338,12 @@ export function StarHistory({
             cursor={{ stroke: CHART_INK.axis, strokeDasharray: "3 3" }}
             content={({ active, payload }) => {
               if (!active || !payload?.length) return null;
-              const p = payload[0].payload as StarPoint;
+              const p = payload[0].payload as StarPoint & { t: number };
               return (
                 <TipBox
-                  title={formatDate(p.captured_at)}
+                  title={new Date(p.t).toLocaleDateString("en-US", {
+                    timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
+                  })}
                   rows={[{ label: "Stars", value: comma(p.stars) }]}
                 />
               );

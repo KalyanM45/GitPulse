@@ -48,11 +48,22 @@ def test_traffic_marks_days_no_sync_recorded_and_compares_periods(db):
     assert out["traffic"]["previous_views"] == 70
     assert out["traffic"]["views_change"] == round((90 - 70) / 70, 4)
 
-    # Over 30 days, Nov 4-5 fall in no sync's window: not recorded, not zero.
+    # Over 30 days: nothing is known before the first stored day (Nov 6), so
+    # Nov 4-5 are not recorded, not zero.
     out = ins.get_insights(30)
     by = {p["date"]: p["views"] for p in out["traffic"]["days"]}
     assert by["2026-11-04"] is None and by["2026-11-05"] is None
     assert by["2026-11-06"] == 10
+
+
+def test_a_day_with_stored_traffic_is_recorded_even_outside_sync_windows(db):
+    d, _ = db
+    d["repo_snapshots"].insert_one({"name": "r", "stars": 1})
+    d["star_snapshots"].insert_one({"repo": "r", "stars": 1, "captured_at": at("2026-12-03")})
+    d["traffic_daily"].insert_one({"repo": "r", "date": "2026-11-10", "views": 7, "clones": 0})
+    by = {p["date"]: p["views"] for p in ins.get_insights(30)["traffic"]["days"]}
+    assert by["2026-11-10"] == 7
+    assert by["2026-11-11"] is None
 
 
 def test_star_totals_carry_forward_between_syncs_and_ignore_deleted_repos(db):
@@ -70,6 +81,24 @@ def test_star_totals_carry_forward_between_syncs_and_ignore_deleted_repos(db):
     assert by["2026-12-03"] == 17
     assert out["stars"]["gained"] == 4
     assert {t["name"]: t["stars_gained"] for t in out["trending"]} == {"a": 4}
+
+
+def test_a_repo_first_seen_mid_range_does_not_jump_the_total(db):
+    d, _ = db
+    d["repo_snapshots"].insert_many([{"name": "small", "stars": 6}, {"name": "big", "stars": 5001}])
+    # "small" has history from before the range; "big" was first snapshotted on Nov 30
+    # (too many stars to backfill), already at 5,000.
+    d["star_snapshots"].insert_one({"repo": "small", "stars": 4, "captured_at": at("2026-11-20")})
+    d["star_snapshots"].insert_one({"repo": "big", "stars": 5000, "captured_at": at("2026-11-30")})
+    d["star_snapshots"].insert_one({"repo": "small", "stars": 6, "captured_at": at("2026-12-02")})
+    d["star_snapshots"].insert_one({"repo": "big", "stars": 5001, "captured_at": at("2026-12-02")})
+
+    out = ins.get_insights(7)  # Nov 27 - Dec 3
+    by = {p["date"]: p["stars"] for p in out["stars"]["series"]}
+    assert by["2026-11-27"] == 5004  # big counted at its first value from the start
+    assert by["2026-12-03"] == 5007
+    assert out["stars"]["gained"] == 3
+    assert {t["name"]: t["stars_gained"] for t in out["trending"]} == {"small": 2, "big": 1}
 
 
 def test_first_syncs_followers_are_the_baseline_not_new_followers(db):
@@ -118,3 +147,19 @@ def test_sources_combine_repositories(db):
     s = ins.get_insights(30)["sources"]
     assert s["referrers"][0] == {"referrer": "google.com", "count": 15, "uniques": 5, "repos": 2}
     assert s["referral_views"] == 22 and s["paths"][0]["repo"] == "a"
+
+
+def test_follower_buckets_with_no_check_are_not_recorded(db):
+    d, _ = db
+    d["repo_snapshots"].insert_one({"name": "r", "stars": 1})
+    for day in ("2026-11-10", "2026-11-26", "2026-12-03"):
+        d["star_snapshots"].insert_one({"repo": "r", "stars": 1, "captured_at": at(day)})
+    d["follower_events"].insert_one({"login": "base", "event_type": "followed", "event_at": at("2026-11-10")})
+    d["follower_events"].insert_one({"login": "new", "event_type": "followed", "event_at": at("2026-11-26")})
+    d["follower_snapshots"].insert_many([{"login": "base"}, {"login": "new"}])
+
+    by = {b["start"]: b["gained"] for b in ins.get_insights(30)["audience"]["buckets"]}
+    assert by["2026-11-15"] is None   # no check within 2 days: unknown, not 0
+    assert by["2026-11-24"] == 0      # the Nov 26 check covers it: nothing changed
+    assert by["2026-11-26"] == 1
+    assert by["2026-12-03"] == 0
