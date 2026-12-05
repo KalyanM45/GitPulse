@@ -2,7 +2,7 @@
 
 > **Scope:** what GitPulse is for, the requirements that shaped it, its major
 > components and how they fit together, and the main design decisions with their
-> trade-offs. Module-level detail is in the [Low-Level Design](lld.md).
+> trade-offs. Module-level detail is in the [Low-Level Design](low-level-design.md).
 
 ## 1. Problem
 
@@ -82,7 +82,7 @@ flowchart LR
 
 ## 5. Key flows
 
-Each flow is described step by step in [workflows.md](workflows.md).
+Each flow is described step by step in [workflows.md](../product/workflows.md).
 
 1. **Visitor → demo:** View demo → read-only dashboard of the demo account, no sign-in.
 2. **Sign-up and onboarding:** sign up → verify email → connect GitHub (OAuth popup, confirm the link) → first sync with live progress → dashboard.
@@ -120,7 +120,7 @@ flowchart TB
 ```
 
 - The API and the worker are the same code (`backend/app`), deployed as two
-  functions by [`template.yaml`](../template.yaml) (AWS SAM).
+  functions by [`template.yaml`](../../template.yaml) (AWS SAM).
 - The browser talks only to the app's own origin. Vercel forwards `/gitpulse/api/*`
   to the API's Function URL, so production needs no CORS.
 - A sync never runs inside an API request: the API queues it on the worker and the
@@ -153,7 +153,7 @@ flowchart TB
 | Dimension | Today | Path to scale |
 |---|---|---|
 | Users | Open sign-up; sized for hundreds of accounts | Stateless API scales horizontally on Lambda |
-| Sync throughput | One worker run per account, 8 repositories fetched in parallel within a run | Skip unchanged repositories; fetch fewer contribution years ([Future Scope](Future%20Scope.md)) |
+| Sync throughput | One worker run per account, 8 repositories fetched in parallel within a run | Skip unchanged repositories; fetch fewer contribution years ([Future Scope](../product/future-scope.md)) |
 | Hourly follower check | Paid accounts in one worker run, within its time budget | One worker run per account |
 | GitHub rate limits | Each user's own token (5,000 calls an hour each); `Retry-After` honoured | Already scales per user |
 | Storage | One star snapshot per repository per sync | Snapshot only on change; archive old events |
@@ -166,4 +166,4 @@ flowchart TB
 - Syncing organisation repositories (organisation work appears through
   contributions by repository instead)
 
-Planned work is listed in [Future Scope](Future%20Scope.md).
+Planned work is listed in [Future Scope](../product/future-scope.md).

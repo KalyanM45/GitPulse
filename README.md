@@ -75,7 +75,7 @@ flowchart LR
    the changes as history.
 4. The dashboard reads that history, scoped strictly to your account.
 
-The full design is in the [High-Level Design](docs/hld.md).
+The full design is in the [High-Level Design](docs/architecture/high-level-design.md).
 
 ## Tech stack
 
@@ -93,12 +93,12 @@ The full design is in the [High-Level Design](docs/hld.md).
 
 | Document | What you'll find |
 |---|---|
-| [**High-Level Design**](docs/hld.md) | Problem, requirements, architecture, deployment, design decisions |
-| [**Low-Level Design**](docs/lld.md) | Code structure, API reference, database schemas, core algorithms |
-| [**Workflows**](docs/workflows.md) | Demo, sign-up, onboarding, syncing, step by step |
-| [**Scenarios**](docs/scenarios.md) | Every user situation and what the app should do |
+| [**High-Level Design**](docs/architecture/high-level-design.md) | Problem, requirements, architecture, deployment, design decisions |
+| [**Low-Level Design**](docs/architecture/low-level-design.md) | Code structure, API reference, database schemas, core algorithms |
+| [**Workflows**](docs/product/workflows.md) | Demo, sign-up, onboarding, syncing, step by step |
+| [**Scenarios**](docs/product/scenarios.md) | Every user situation and what the app should do |
 | [**System design**](docs/README.md#system-design-deep-dives) | Deep-dives: authentication, multi-tenancy, sync engine, access control, demo, security |
-| [**Future Scope**](docs/Future%20Scope.md) | The roadmap: what's planned next and why |
+| [**Future Scope**](docs/product/future-scope.md) | The roadmap: what's planned next and why |
 
 ## Project structure
 

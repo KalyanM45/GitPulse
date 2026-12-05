@@ -1,8 +1,8 @@
 # Workflows
 
 Every journey through GitPulse, step by step: what the person sees and what the
-system does underneath. Components are described in the [HLD](hld.md); endpoints
-and schemas in the [LLD](lld.md).
+system does underneath. Components are described in the [HLD](../architecture/high-level-design.md); endpoints
+and schemas in the [LLD](../architecture/low-level-design.md).
 
 | # | Workflow | Who |
 |---|---|---|

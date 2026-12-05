@@ -1,7 +1,7 @@
 # Low-Level Design
 
 > **Scope:** code structure, request guards, the API contract, data schemas and
-> the key algorithms. Read the [High-Level Design](hld.md) first for the big picture.
+> the key algorithms. Read the [High-Level Design](high-level-design.md) first for the big picture.
 
 ## 1. Backend modules
 
@@ -397,7 +397,7 @@ src/lib/
 
 **Auth state machine** (`AuthProvider`):
 `loading → anonymous | unverified | forbidden | authenticated`. Each layout maps
-these states to a redirect or a screen (see [workflows.md](workflows.md)).
+these states to a redirect or a screen (see [workflows.md](../product/workflows.md)).
 
 **Failure handling:** every dashboard section is wrapped in `QueryGate`. When its
 data failed to load it shows what happened and a Retry button; when a refresh

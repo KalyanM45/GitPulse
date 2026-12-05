@@ -53,4 +53,4 @@ Details live in the linked design docs.
   GitPulse in their GitHub settings. When GitHub refuses a token, the account is
   marked for reconnection and syncs stop until it is reconnected.
 - Hardening planned next (Content-Security-Policy, a proxy-only API, a read-only
-  GitHub App, key rotation) is listed in [Future Scope](../Future%20Scope.md#security).
+  GitHub App, key rotation) is listed in [Future Scope](../../product/future-scope.md#security).
