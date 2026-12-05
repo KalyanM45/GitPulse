@@ -26,7 +26,7 @@ import {
   YAxis,
 } from "recharts";
 import { ACCENT, CHART_INK, SERIES } from "@/lib/chart-palette";
-import type { Insights, TrafficPoint } from "@/lib/types";
+import type { Insights, TrafficBucket } from "@/lib/types";
 import { Legend, SURFACE, TipBox, axisProps } from "./charts";
 import { comma, compact, dayLabel } from "@/lib/format";
 
@@ -36,29 +36,87 @@ const GAINED = SERIES.commits; // indigo
 const LOST = SERIES.issues; // amber
 
 const MARGIN = { top: 12, right: 16, left: 4, bottom: 0 };
-const xAxis = (key: string) => ({
+
+/** "Mar '26" on spans over ~10 months (day numbers mean little there), else "Mar 4". */
+function tickLabel(long: boolean) {
+  return (v: string) =>
+    long
+      ? new Date(`${v.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-US", {
+          month: "short",
+          year: "2-digit",
+          timeZone: "UTC",
+        })
+      : dayLabel(v);
+}
+
+function spanDays(first?: string, last?: string) {
+  if (!first || !last) return 0;
+  return (Date.parse(`${last.slice(0, 10)}T00:00:00Z`) - Date.parse(`${first.slice(0, 10)}T00:00:00Z`)) / 86_400_000;
+}
+
+const xAxis = (key: string, long = false) => ({
   dataKey: key,
   ...axisProps,
-  tickFormatter: (v: string) => dayLabel(v),
+  tickFormatter: tickLabel(long),
   minTickGap: 56,
   tickMargin: 10,
 });
+
+/** Drop the stretch before anything was recorded: a 90-day view of 10 days of
+ * data should show those 10 days, not 80 empty ones first. */
+function fromFirstRecorded<T>(rows: T[], recorded: (r: T) => boolean): T[] {
+  const i = rows.findIndex(recorded);
+  return i <= 0 ? rows : rows.slice(i);
+}
+
+function bucketRange(start: string, end: string) {
+  return start === end ? dayLabel(start, true) : `${dayLabel(start)} – ${dayLabel(end, true)}`;
+}
+
+export function bucketNoun(bucketDays: number) {
+  return bucketDays <= 1 ? "day" : bucketDays === 7 ? "week" : `${bucketDays / 7} weeks`;
+}
 /** Full numbers while they're short, so a narrow range never shows "1.6k" three times. */
 const yTick = (v: number) => (Math.abs(v) < 10_000 ? comma(Math.round(v)) : compact(Math.round(v)));
 const yAxis = { ...axisProps, width: 52, tickMargin: 6, allowDecimals: false, tickCount: 4, tickFormatter: yTick };
 
 /* ── Traffic over time: total (area) + unique (line), one axis ─────────────── */
 
-export function TrafficChart({ traffic, metric }: { traffic: Insights["traffic"]; metric: "views" | "clones" }) {
+type TrafficRow = Omit<TrafficBucket, "days"> & { span: number };
+
+export function TrafficChart({
+  traffic,
+  metric,
+  bucketDays,
+}: {
+  traffic: Insights["traffic"];
+  metric: "views" | "clones";
+  bucketDays: number;
+}) {
   const id = useId().replace(/:/g, "");
   const uniq = metric === "views" ? "views_uniques" : "clones_uniques";
   const noun = metric === "views" ? "Views" : "Clones";
+  const grouped = bucketDays > 1 && traffic.buckets?.length > 0;
+  // One shape for both: a day is a bucket of one.
+  const rows = useMemo<TrafficRow[]>(() => {
+    const all: TrafficRow[] = grouped
+      ? traffic.buckets.map(({ days, ...b }) => ({ ...b, span: days }))
+      : traffic.days.map((d) => ({
+          ...d,
+          start: d.date,
+          end: d.date,
+          span: 1,
+          recorded_days: d.views === null ? 0 : 1,
+        }));
+    return fromFirstRecorded(all, (r) => r.views !== null);
+  }, [grouped, traffic.buckets, traffic.days]);
+  const long = spanDays(rows[0]?.start, rows[rows.length - 1]?.end) > 300;
 
   return (
     <>
       <div className="h-80 min-w-0 px-4">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={traffic.days} margin={MARGIN}>
+          <ComposedChart data={rows} margin={MARGIN}>
             <defs>
               <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={TOTAL} stopOpacity={0.3} />
@@ -66,21 +124,23 @@ export function TrafficChart({ traffic, metric }: { traffic: Insights["traffic"]
               </linearGradient>
             </defs>
             <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-            <XAxis {...xAxis("date")} />
+            <XAxis {...xAxis("start", long)} />
             <YAxis {...yAxis} />
             <RTooltip
               cursor={{ stroke: CHART_INK.axis, strokeDasharray: "3 3" }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
-                const p = payload[0].payload as TrafficPoint;
-                const title = dayLabel(p.date, true);
+                const p = payload[0].payload as TrafficRow;
+                const title = bucketRange(p.start, p.end);
                 if (p[metric] === null) return <TipBox title={title} rows={[{ label: noun, value: "No data" }]} />;
+                const partial = p.span > 1 && p.recorded_days < p.span;
                 return (
                   <TipBox
                     title={title}
                     rows={[
                       { label: noun, value: comma(p[metric]), color: TOTAL },
-                      { label: "Unique", value: comma(p[uniq]), color: UNIQUE },
+                      { label: p.span > 1 ? "Unique, added up by day" : "Unique", value: comma(p[uniq]), color: UNIQUE },
+                      ...(partial ? [{ label: "Days recorded", value: `${p.recorded_days} of ${p.span}` }] : []),
                     ]}
                   />
                 );
@@ -112,7 +172,7 @@ export function TrafficChart({ traffic, metric }: { traffic: Insights["traffic"]
       </div>
       <Legend
         items={[
-          { label: noun, color: TOTAL },
+          { label: grouped ? `${noun} per ${bucketNoun(bucketDays)}` : noun, color: TOTAL },
           { label: metric === "views" ? "Unique visitors" : "Unique cloners", color: UNIQUE },
         ]}
       />
@@ -132,10 +192,12 @@ export function TotalArea({
   label: string;
 }) {
   const id = useId().replace(/:/g, "");
+  const rows = useMemo(() => fromFirstRecorded(data, (r) => r[field] !== null), [data, field]);
+  const long = spanDays(rows[0]?.date, rows[rows.length - 1]?.date) > 300;
   return (
     <div className="h-72 min-w-0 px-4">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={MARGIN}>
+        <AreaChart data={rows} margin={MARGIN}>
           <defs>
             <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={ACCENT} stopOpacity={0.28} />
@@ -143,7 +205,7 @@ export function TotalArea({
             </linearGradient>
           </defs>
           <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-          <XAxis {...xAxis("date")} />
+          <XAxis {...xAxis("date", long)} />
           <YAxis {...yAxis} domain={["auto", "auto"]} />
           <RTooltip
             cursor={{ stroke: CHART_INK.axis, strokeDasharray: "3 3" }}
@@ -177,23 +239,30 @@ export function TotalArea({
 /* ── Followers gained (up) and lost (down), per day or week ─────────────────── */
 
 export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
-  const data = useMemo(() => audience.buckets.map((b) => ({ ...b, down: b.lost == null ? null : -b.lost })), [audience.buckets]);
-  const weekly = audience.bucket_days > 1;
+  const data = useMemo(
+    () =>
+      fromFirstRecorded(audience.buckets, (b) => b.gained != null).map((b) => ({
+        ...b,
+        down: b.lost == null ? null : -b.lost,
+      })),
+    [audience.buckets],
+  );
+  const per = bucketNoun(audience.bucket_days);
+  const long = spanDays(data[0]?.start, data[data.length - 1]?.end) > 300;
   return (
     <>
       <div className="h-72 min-w-0 px-4">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} stackOffset="sign" barCategoryGap="20%" margin={MARGIN}>
             <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-            <XAxis {...xAxis("start")} />
+            <XAxis {...xAxis("start", long)} />
             <YAxis {...yAxis} tickFormatter={(v: number) => yTick(Math.abs(v))} />
             <RTooltip
               cursor={{ fill: "rgba(255,255,255,0.035)" }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const b = payload[0].payload as (typeof data)[number];
-                const title =
-                  weekly && b.start !== b.end ? `${dayLabel(b.start)} – ${dayLabel(b.end, true)}` : dayLabel(b.start, true);
+                const title = bucketRange(b.start, b.end);
                 return (
                   <TipBox
                     title={title}
@@ -216,8 +285,8 @@ export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
       </div>
       <Legend
         items={[
-          { label: weekly ? "Gained per week" : "Gained per day", color: GAINED },
-          { label: weekly ? "Lost per week" : "Lost per day", color: LOST },
+          { label: `Gained per ${per}`, color: GAINED },
+          { label: `Lost per ${per}`, color: LOST },
         ]}
       />
     </>

@@ -60,6 +60,11 @@ export const RANGES: { value: InsightRange; label: string }[] = [
 const signed = (n: number) => (n > 0 ? `+${comma(n)}` : n < 0 ? `−${comma(-n)}` : "0");
 const plural = (n: number, one: string, many = `${one}s`) => `${comma(n)} ${n === 1 ? one : many}`;
 
+/** "Daily", "Weekly" or "Fortnightly": how the chart groups a range this long. */
+function bucketTitle(bucketDays: number) {
+  return bucketDays <= 1 ? "Daily" : bucketDays === 7 ? "Weekly" : "Fortnightly";
+}
+
 function rangeName(days: InsightRange) {
   return days === 0 ? "since tracking began" : `in the last ${days} days`;
 }
@@ -190,7 +195,7 @@ function TrafficPanel({ data, loading }: { data: Insights | undefined; loading: 
     <Panel>
       <PanelHeader
         title="Traffic"
-        description={`Daily ${metric} across all your repositories ${rangeName(days)}`}
+        description={`${bucketTitle(data?.range.bucket_days ?? 1)} ${metric} across all your repositories ${rangeName(days)}`}
         action={
           <Tabs value={metric} onValueChange={(v) => setMetric(v as "views" | "clones")}>
             <TabsList>
@@ -223,7 +228,7 @@ function TrafficPanel({ data, loading }: { data: Insights | undefined; loading: 
         <Empty>No traffic in this range yet. Each sync saves the last 14 days GitHub keeps.</Empty>
       ) : (
         <div className="border-t border-hairline pt-5">
-          <TrafficChart traffic={t} metric={metric} />
+          <TrafficChart traffic={t} metric={metric} bucketDays={data?.range.bucket_days ?? 1} />
         </div>
       )}
     </Panel>

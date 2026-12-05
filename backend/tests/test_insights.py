@@ -163,3 +163,23 @@ def test_follower_buckets_with_no_check_are_not_recorded(db):
     assert by["2026-11-24"] == 0      # the Nov 26 check covers it: nothing changed
     assert by["2026-11-26"] == 1
     assert by["2026-12-03"] == 0
+
+
+def test_long_ranges_are_grouped_back_from_today():
+    from datetime import date, timedelta
+    from app.services import insights_service as s
+    assert s._bucket_days(30) == 1 and s._bucket_days(90) == 7 and s._bucket_days(500) == 14
+    days = [date(2026, 9, 7) + timedelta(days=i) for i in range(90)]
+    groups = s._chunks(days, 7)
+    assert groups[-1][-1] == days[-1] and len(groups[-1]) == 7  # newest week is whole
+    assert len(groups[0]) == 90 % 7 and sum(map(len, groups)) == 90  # the short one is oldest
+
+
+def test_weekly_traffic_sums_recorded_days_only():
+    from app.services import insights_service as s
+    series = [{"date": f"2026-11-{d:02d}", "views": None if d < 4 else 2, "views_uniques": None if d < 4 else 1,
+               "clones": None if d < 4 else 0, "clones_uniques": None if d < 4 else 0} for d in range(1, 15)]
+    first, second = s._traffic_buckets(series, 7)
+    assert (first["views"], first["recorded_days"], first["days"]) == (8, 4, 7)
+    assert second["views"] == 14 and second["end"] == "2026-11-14"
+    assert s._traffic_buckets(series[:3], 7)[0]["views"] is None
