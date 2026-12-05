@@ -153,8 +153,8 @@ def list_members() -> list[dict]:
         if u.get("email")
     }
     grants = {g["_id"]: g.get("plan") or "pro" for g in db["pro_grants"].find({}, {"_id": 1, "plan": 1})}
-    # People let in before sign-up was open (the old invite list and approved or
-    # pending access requests): members already, even before their first sign-in.
+    # People let in before sign-up was open are members already, even before
+    # their first sign-in.
     earlier: dict[str, str] = {}
     for i in db["invites"].find({}, {"_id": 1}):
         if isinstance(i["_id"], str) and i["_id"].strip():

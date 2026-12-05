@@ -156,9 +156,9 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
     synced_at = datetime.now(timezone.utc)
 
     # Traffic needs push access on the token. A token without the `repo` /
-    # `public_repo` scope gets a 403 on every repo — which used to be swallowed
-    # and written as 0, making the dashboard look like nobody had ever visited.
-    # Count the failures and report them so the cause is visible.
+    # `public_repo` scope gets a 403 on every repo. Writing that as 0 would make
+    # the dashboard look like nobody ever visited, so the failures are counted and
+    # reported instead, which makes the cause visible.
     traffic_denied = 0
     traffic_ok = 0
     commits_pending = 0
@@ -454,10 +454,9 @@ def get_overview() -> dict:
         "traffic_views_total": 1, "traffic_views_unique": 1, "views_all_time": 1,
     }
 
-    # Everything this endpoint needs from repo_snapshots, in one pass. It used to be
-    # five separate queries — totals, languages, top-by-stars, top-by-views and the
-    # latest synced_at — each a full round trip to a remote database, all scanning
-    # the same documents. $facet forks one scan into the five results.
+    # Everything this endpoint needs from repo_snapshots, in one pass: totals,
+    # languages, top-by-stars, top-by-views and the latest synced_at. $facet forks
+    # one scan into the five results instead of five round trips to the database.
     faceted = list(col.aggregate([
         {"$facet": {
             "stats": [
