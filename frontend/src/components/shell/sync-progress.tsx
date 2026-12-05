@@ -7,7 +7,7 @@ import type { SyncJob } from "@/lib/auth";
  * (several GitHub calls per repository) are nearly all of it; followers and following
  * take ~20 s, contributions a few seconds. Unknown steps count as 1. */
 const STEP_WEIGHT: Record<string, number> = {
-  profile: 1, followers: 4, following: 1, repos: 90, contributions: 4,
+  profile: 1, followers: 4, following: 1, repos: 90, health: 6, contributions: 4,
 };
 
 /** Where a running sync is: the step (of how many), how far into it, and the share

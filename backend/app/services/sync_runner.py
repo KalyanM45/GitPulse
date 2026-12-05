@@ -26,7 +26,7 @@ from .. import database, metrics
 from ..config import SYNC_WORKER_FUNCTION
 from ..tenant import Tenant, current, use
 from . import contributions_service, follower_service, following_service, github_service
-from . import profile_service, repo_service, sync_state
+from . import profile_service, repo_health_service, repo_service, star_service, sync_state
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ STEPS = [
     ("followers", "Followers"),
     ("following", "Following"),
     ("repos", "Repositories & traffic"),
+    ("health", "Issues, pull requests & releases"),
     ("contributions", "Contributions"),
 ]
 
@@ -109,6 +110,8 @@ def _run_full_sync(progress: Callable[..., None]) -> dict:
     progress("repos")
     repos = repo_service.sync_repos(
         on_repo=lambda done, total, name: progress("repos", {"done": done, "total": total, "item": name}))
+    progress("health")
+    extras = _optional(repo_health_service.sync_health) | _optional(star_service.backfill_star_history)
     progress("contributions")
     contrib = contributions_service.sync_contributions()
 
@@ -120,7 +123,22 @@ def _run_full_sync(progress: Callable[..., None]) -> dict:
         "total_following": following_count,
         "total_repos": repos["total_repos"],
         "total_contributions": contrib["total_contributions"],
+        **extras,
     }
+
+
+def _optional(step: Callable[[], dict]) -> dict:
+    """Run an extra step whose failure shouldn't fail the whole sync (the core
+    data is already stored). A 401 still propagates: the token is the problem."""
+    try:
+        return step() or {}
+    except requests.HTTPError as e:
+        if is_unauthorized(e):
+            raise
+        log.warning("Sync step %s failed.", step.__qualname__, exc_info=True)
+    except Exception:
+        log.warning("Sync step %s failed.", step.__qualname__, exc_info=True)
+    return {}
 
 
 # ── Background jobs ──────────────────────────────────────────────────────────

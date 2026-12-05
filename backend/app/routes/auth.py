@@ -7,7 +7,7 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import access, config, database
+from .. import access, database
 from ..auth import sessions, users
 from ..auth.crypto import EncryptionUnavailable
 from ..auth.deps import require_session, require_user
@@ -54,6 +54,14 @@ def sign_out(request: Request, claims: dict = Depends(require_session)):
     """End this device's session before the browser forgets its tokens, so a
     copy of the token stops working too (not just this browser's)."""
     sessions.end(request.state.session_id, "self")
+    return {"ok": True}
+
+
+@router.post("/api/auth/ping")
+def ping(claims: dict = Depends(require_session)):
+    """The browser checks in about once a minute while someone is using the app,
+    so "online" and time spent stay accurate between page loads (the session
+    check in require_session records it)."""
     return {"ok": True}
 
 
@@ -153,15 +161,17 @@ def start_sync(user: dict = Depends(require_user)):
             "code": "github_reconnect_required",
             "message": "GitHub no longer accepts GitPulse's access. Reconnect your GitHub account.",
         })
-    wait = plans.manual_sync_wait(user)
-    if wait is not None:
-        hours = max(1, round(wait.total_seconds() / 3600))
-        raise HTTPException(429, {
-            "code": "sync_limit",
-            "message": f"On the Free plan you can sync once every {config.FREE_SYNC_INTERVAL_HOURS} hours. "
-                       f"Try again in about {hours}h, or upgrade to Pro.",
-        })
+    blocked = plans.sync_now_blocked(user)
+    if blocked:
+        raise HTTPException(429, blocked)
+    if (sync_runner.job_status(account_id(user)) or {}).get("status") == "running":
+        raise HTTPException(409, {"code": "sync_running", "message": "A sync is already running."})
+    # Counted before starting, so two quick presses can't both use the last one.
+    if not plans.count_manual_sync(user):
+        raise HTTPException(429, plans.sync_now_blocked(database.get_db()["users"].find_one({"_id": user["_id"]})
+                                                        or user) or {"code": "sync_limit", "message": "No syncs left today."})
     if not sync_runner.start_job(tenant):
+        plans.refund_manual_sync(user)
         raise HTTPException(409, {"code": "sync_running", "message": "A sync is already running."})
     return sync_runner.job_status(account_id(user))
 

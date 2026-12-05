@@ -78,6 +78,8 @@ def ensure_indexes() -> None:
     db["traffic_daily"].create_index([O, ("date", -1)])
 
     db["contributions"].create_index([O, ("year", 1)], unique=True)
+    db["contribution_repos"].create_index([O, ("kind", 1)], unique=True)
+    db["attention_items"].create_index([O, ("waiting_since", 1)])
 
     # ── Users and jobs ──
     ensure_user_indexes()
@@ -93,6 +95,10 @@ def ensure_indexes() -> None:
     db["sessions"].create_index([("last_seen_at", -1)])
     db["sessions"].create_index([("signed_in_at", -1)])
     db["sessions"].create_index("expires_at", expireAfterSeconds=0)
+    db["sessions"].create_index([("uid", 1), ("device_id", 1)])
+    # ── Time spent, per person per day ──
+    db["activity"].create_index([("day", 1)])
+    db["activity"].create_index("expires_at", expireAfterSeconds=0)
 
     log.info("Indexes ensured.")
 

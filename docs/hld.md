@@ -73,8 +73,8 @@ flowchart LR
 | **Identity provider** | Accounts, passwords, email verification and reset, GitHub OAuth | Firebase Authentication |
 | **API** | Verifies identity, enforces access, serves data, starts syncs, takes payments | Python, FastAPI on AWS Lambda (Function URL, via Mangum) |
 | **Sync engine** | Pulls GitHub data and turns it into history | The same code, run by a separate sync-worker Lambda (up to 15 minutes per user) |
-| **Scheduler** | Starts each user's sync when their plan says it's due; hourly follower sync for Pro | Amazon EventBridge schedules → sync worker |
-| **Billing** | Free and Pro plans, 6-monthly subscriptions; admins can give Pro for free. Pro belongs to one person and the GitHub account they had connected when they got it | Razorpay (India) and Stripe (international), via their webhooks |
+| **Scheduler** | Starts each user's sync when their plan says it's due; hourly follower sync for paid plans | Amazon EventBridge schedules → sync worker |
+| **Billing** | Free, Pro and Pro Max plans, 6-monthly subscriptions; admins can give a plan for free. A paid plan belongs to one person and the GitHub account they had connected when they got it | Razorpay (India) and Stripe (international), via their webhooks |
 | **Monitoring** | Logs, sync and payment metrics, alarms | Amazon CloudWatch (JSON logs, Embedded Metric Format, alarms, dashboard) |
 | **Database** | Users, invites, snapshots, events, daily traffic | MongoDB Atlas |
 | **Mail** | Notifies the owner of access requests | Any SMTP server (e.g. Gmail) |

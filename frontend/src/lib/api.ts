@@ -1,4 +1,6 @@
 import type {
+  Attention,
+  ContributionsByRepo,
   ContributionsSummary,
   ContributionYear,
   FollowerEvent,
@@ -8,6 +10,8 @@ import type {
   Insights,
   Paginated,
   Profile,
+  Relationship,
+  RepeatFollower,
   Repo,
   ReposOverview,
   StarPoint,
@@ -103,6 +107,15 @@ export const api = {
       signal,
     ),
 
+  relationship: (kind: Relationship, { page = 1, per_page = 24, search }: ListArgs, signal?: AbortSignal) =>
+    get<Paginated<GitHubUser>>(
+      `/followers/relationships/${kind}${query({ page, per_page, search })}`,
+      signal,
+    ),
+
+  repeat: ({ page = 1, per_page = 24, search }: ListArgs, signal?: AbortSignal) =>
+    get<Paginated<RepeatFollower>>(`/followers/repeat${query({ page, per_page, search })}`, signal),
+
   followerStats: (signal?: AbortSignal) => get<FollowerStats>("/followers/stats", signal),
 
   followerHistory: (login: string, signal?: AbortSignal) =>
@@ -126,6 +139,8 @@ export const api = {
       signal,
     ),
 
+  attention: (signal?: AbortSignal) => get<Attention>("/repos/attention", signal),
+
   repoTraffic: (name: string, signal?: AbortSignal) =>
     get<TrafficDay[]>(`/repos/${encodeURIComponent(name)}/traffic`, signal),
 
@@ -143,6 +158,9 @@ export const api = {
 
   contributionYear: (year: number, signal?: AbortSignal) =>
     get<ContributionYear>(`/contributions/${year}`, signal),
+
+  contributionsByRepo: (signal?: AbortSignal) =>
+    get<ContributionsByRepo>("/contributions/repositories", signal),
 
   insights: (days: InsightRange, signal?: AbortSignal) =>
     get<Insights>(`/insights?days=${days}`, signal),

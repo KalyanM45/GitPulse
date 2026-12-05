@@ -252,7 +252,7 @@ export function TabsTrigger({
     <TabsPrimitive.Trigger
       value={value}
       className={cn(
-        "relative flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium",
+        "relative flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap",
         "text-ink-3 transition-colors duration-200 outline-none",
         "hover:text-ink-2",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift",

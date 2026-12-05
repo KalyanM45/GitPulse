@@ -55,8 +55,37 @@ export interface FollowerEvent {
 
 export interface FollowerStats {
   total_followers: number;
+  total_following: number;
   total_followed_events: number;
   total_unfollowed_events: number;
+  /** You follow each other. */
+  mutual: number;
+  /** You follow them; they don't follow you. */
+  not_following_back: number;
+  /** They follow you; you don't follow them. */
+  fans: number;
+  /** People who followed and unfollowed more than once. */
+  repeat: number;
+  repeat_following_now: number;
+}
+
+export type Relationship = "not_following_back" | "fans" | "mutual";
+
+/** Someone who followed and unfollowed more than once. */
+export interface RepeatFollower {
+  github_id: number | null;
+  login: string;
+  name?: string;
+  avatar_url: string;
+  html_url: string;
+  follows: number;
+  unfollows: number;
+  /** Times they switched: follows + unfollows - 1. */
+  changes: number;
+  first_at: string;
+  last_at: string;
+  last_type: FollowerEventType;
+  following_now: boolean;
 }
 
 export interface Repo {
@@ -100,6 +129,18 @@ export interface Repo {
   popular_paths: { path: string; title: string; count: number; uniques: number }[];
   stars_since_last_sync: number;
   synced_at: string;
+  /** From the health step (GraphQL). Missing until the first sync that runs it. */
+  license?: string;
+  open_issues_only?: number;
+  open_prs?: number;
+  bot_prs_open?: number;
+  waiting_count?: number;
+  median_issue_close_hours?: number | null;
+  median_pr_merge_hours?: number | null;
+  releases_count?: number;
+  release_downloads?: number;
+  latest_release?: { tag: string; name: string; published_at: string | null; url: string } | null;
+  health_synced_at?: string;
 }
 
 export type RepoSummary = Pick<
@@ -149,8 +190,77 @@ export interface ReposOverview {
   /** How many distinct days of traffic we have on record. */
   traffic_days_recorded: number;
   top_languages: { name: string; bytes: number; count: number }[];
+  /** Repositories by their main language (forks left out). */
+  primary_languages: { name: string; count: number }[];
+  hygiene: RepoHygiene;
   most_starred: RepoSummary[];
   most_viewed: RepoSummary[];
+  synced_at: string | null;
+}
+
+export interface RepoLink {
+  name: string;
+  html_url: string;
+}
+
+export interface RepoHygiene {
+  checked: number;
+  archived: number;
+  public: number;
+  /** No push for a year, not archived. */
+  stale: RepoLink[];
+  no_description: RepoLink[];
+  /** Public repositories only. */
+  no_license: RepoLink[];
+  no_topics: RepoLink[];
+}
+
+export interface AttentionItem {
+  repo: string;
+  kind: "issue" | "pr";
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  created_at: string;
+  waiting_since: string;
+  comments: number;
+  /** Someone had commented, but not you, and not since their last word. */
+  replied: boolean;
+}
+
+export interface Attention {
+  items: AttentionItem[];
+  totals: {
+    open_issues: number;
+    open_prs: number;
+    bot_prs_open: number;
+    waiting: number;
+    release_downloads: number;
+    releases: number;
+    median_issue_close_hours: number | null;
+    median_pr_merge_hours: number | null;
+    repos_checked: number;
+  };
+}
+
+export interface RepoContribution {
+  name: string;
+  url: string;
+  owner: string;
+  is_private: boolean;
+  own: boolean;
+  commits: number;
+  prs: number;
+  issues: number;
+  reviews: number;
+  total: number;
+}
+
+export interface ContributionsByRepo {
+  repos: RepoContribution[];
+  total: number;
+  outside_total: number;
   synced_at: string | null;
 }
 

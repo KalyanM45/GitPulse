@@ -1,17 +1,29 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronRight, Eye, EyeOff, Github, Inbox, KeyRound, LogOut, Sparkles, UserMinus, UserPlus, UserRound, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Eye, EyeOff, Github, Inbox, KeyRound, LogOut, Sparkles, UserMinus, UserPlus, UserRound, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
-import { Dialog, DialogContent, Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
+import {
+  Dialog,
+  DialogContent,
+  Dropdown,
+  DropdownContent,
+  DropdownItem,
+  DropdownLabel,
+  DropdownTrigger,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/overlays";
 import { Badge, EmptyState, Input, Skeleton } from "@/components/ui/primitives";
-import { adminApi, authApi, authMessage, type AccessRequest, type Member } from "@/lib/auth";
+import { adminApi, authApi, authMessage, type AccessRequest, type Member, type Plan } from "@/lib/auth";
 import { relativeTime } from "@/lib/format";
+import { PLAN_NAMES } from "@/lib/plans";
 
 type RequestFilter = "pending" | "approved" | "rejected" | "all";
 
@@ -150,7 +162,7 @@ function useMembers() {
   return useQuery({ queryKey: ["admin", "members"], queryFn: adminApi.members });
 }
 
-/** Make Pro / Make Free and Remove, shared by the member rows and the pop-up. */
+/** Give a plan, and Remove, shared by the member rows and the pop-up. */
 function useMemberActions(setError: (msg: string) => void) {
   const qc = useQueryClient();
   const revoke = useMutation({
@@ -159,14 +171,14 @@ function useMemberActions(setError: (msg: string) => void) {
     onError: (e) => setError(authMessage(e)),
   });
   const setPlan = useMutation({
-    mutationFn: ({ email, plan }: { email: string; plan: "free" | "pro" }) => adminApi.setPlan(email, plan),
+    mutationFn: ({ email, plan }: { email: string; plan: Plan }) => adminApi.setPlan(email, plan),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "members"] }),
     onError: (e) => setError(authMessage(e)),
   });
   return { revoke, setPlan };
 }
 
-// Admins are always Pro; a paying member stays Pro whatever is set here.
+// Admins are always Pro Max; a paying member keeps their paid plan whatever is set here.
 const canChangePlan = (m: Member) => m.role !== "admin" && !m.paid;
 
 function Members({ onOpen }: { onOpen: (m: Member) => void }) {
@@ -247,7 +259,7 @@ function MemberRow({
   busy: boolean;
   onRevoke: () => void;
   planBusy: boolean;
-  onSetPlan: (plan: "free" | "pro") => void;
+  onSetPlan: (plan: Plan) => void;
   onOpen: () => void;
 }) {
   return (
@@ -276,16 +288,7 @@ function MemberRow({
         <Button variant="ghost" size="sm" onClick={onOpen} className="gap-1.5">
           <UserRound className="size-3.5" /> Profile
         </Button>
-        {canChangePlan(m) &&
-          (m.granted ? (
-            <Button variant="ghost" size="sm" onClick={() => onSetPlan("free")} loading={planBusy}>
-              Make Free
-            </Button>
-          ) : (
-            <Button variant="secondary" size="sm" onClick={() => onSetPlan("pro")} loading={planBusy} className="gap-1.5">
-              {!planBusy && <Sparkles className="size-3.5" />} Make Pro
-            </Button>
-          ))}
+        {canChangePlan(m) && <PlanPicker m={m} busy={planBusy} onPick={onSetPlan} />}
         {m.role === "invited" && (
           <Button variant="ghost" size="sm" onClick={onRevoke} loading={busy} className="gap-1.5 text-negative hover:text-negative">
             {!busy && <UserMinus className="size-3.5" />} Remove
@@ -430,8 +433,8 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
               <GitHubLink login={request.github} />
             </Detail>
           )}
-          {m?.pro_github_login && (m.plan === "pro" || m.pro_on_other_github) && (
-            <Detail label="Pro tied to">
+          {m?.pro_github_login && (m.plan === "pro" || m.plan === "pro_max" || m.pro_on_other_github) && (
+            <Detail label="Plan tied to">
               <GitHubLink login={m.pro_github_login} />
               {m.pro_on_other_github && (
                 <span className="text-warning"> · paused: another GitHub account is connected</span>
@@ -549,33 +552,19 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => setPlan.mutate({ email: m.email, plan: "pro" })}
+              onClick={() => setPlan.mutate({ email: m.email, plan: m.plan === "pro_max" ? "pro_max" : "pro" })}
               loading={setPlan.isPending}
             >
-              Move Pro to @{m.github_login}
+              Move plan to @{m.github_login}
             </Button>
           )}
-          {m && canChangePlan(m) &&
-            (m.granted ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setPlan.mutate({ email: m.email, plan: "free" })}
-                loading={setPlan.isPending}
-              >
-                Make Free
-              </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setPlan.mutate({ email: m.email, plan: "pro" })}
-                loading={setPlan.isPending}
-                className="gap-1.5"
-              >
-                {!setPlan.isPending && <Sparkles className="size-3.5" />} Make Pro
-              </Button>
-            ))}
+          {m && canChangePlan(m) && (
+            <PlanPicker
+              m={m}
+              busy={setPlan.isPending}
+              onPick={(plan) => setPlan.mutate({ email: m.email, plan })}
+            />
+          )}
           {removable && (
             <Button
               variant="ghost"
@@ -677,11 +666,36 @@ function formatDate(iso: string): string {
 }
 
 function PlanBadge({ m }: { m: Member }) {
-  if (m.pro_on_other_github) return <Badge tone="warning">Pro · paused</Badge>;
-  if (m.plan === "free") return <Badge tone="neutral">Free</Badge>;
-  if (m.subscription?.status === "past_due") return <Badge tone="warning">Pro · payment due</Badge>;
-  if (m.paid) return <Badge tone="positive">Pro · paid</Badge>;
-  return <Badge tone="brand">{m.granted ? "Pro · given" : "Pro"}</Badge>;
+  if (m.pro_on_other_github) return <Badge tone="warning">Paid plan · paused</Badge>;
+  if (!m.plan || m.plan === "free") return <Badge tone="neutral">Free</Badge>;
+  const name = PLAN_NAMES[m.plan];
+  if (m.subscription?.status === "past_due") return <Badge tone="warning">{name} · payment due</Badge>;
+  if (m.paid) return <Badge tone="positive">{name} · paid</Badge>;
+  return <Badge tone="brand">{m.granted ? `${name} · given` : name}</Badge>;
+}
+
+/** Give a member Free, Pro or Pro Max without paying. */
+function PlanPicker({ m, busy, onPick }: { m: Member; busy: boolean; onPick: (plan: Plan) => void }) {
+  const current: Plan = m.granted && m.plan ? m.plan : "free";
+  return (
+    <Dropdown>
+      <DropdownTrigger asChild>
+        <Button variant="secondary" size="sm" loading={busy} className="gap-1.5">
+          {!busy && <Sparkles className="size-3.5" />}
+          {current === "free" ? "Give plan" : PLAN_NAMES[current]}
+          <ChevronDown className="size-3.5 text-ink-3" />
+        </Button>
+      </DropdownTrigger>
+      <DropdownContent>
+        <DropdownLabel>Plan, without paying</DropdownLabel>
+        {(["free", "pro", "pro_max"] as Plan[]).map((p) => (
+          <DropdownItem key={p} selected={p === current} onSelect={() => p !== current && onPick(p)}>
+            {PLAN_NAMES[p]}
+          </DropdownItem>
+        ))}
+      </DropdownContent>
+    </Dropdown>
+  );
 }
 
 function subscriptionText(m: Member): string {
@@ -691,7 +705,7 @@ function subscriptionText(m: Member): string {
   const end = s.current_period_end ? new Date(s.current_period_end).toLocaleDateString() : null;
   if (s.status === "canceled" || s.cancel_at_period_end) {
     return end && new Date(s.current_period_end!) > new Date()
-      ? ` · ${via}, cancelled, Pro until ${end}`
+      ? ` · ${via}, cancelled, paid plan until ${end}`
       : ` · ${via}, cancelled`;
   }
   return end ? ` · ${via}, renews ${end}` : ` · ${via}`;

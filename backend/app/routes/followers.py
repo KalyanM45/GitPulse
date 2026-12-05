@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query, HTTPException
 from ..services import follower_service, following_service
 from ..services import sync_runner
 from ..services import profile_service, sync_state
-from .. import config, database
+from .. import database
 from ..billing import plans
 from ..tenant import current
 
@@ -43,10 +43,12 @@ def trigger_sync():
     """Sync in this request. Local use and scripts; the app itself starts a
     background job (POST /api/github/sync), which also works on Lambda."""
     user = database.get_db()["users"].find_one({"_id": current().token_owner})
-    if user and plans.manual_sync_wait(user) is not None:
-        raise HTTPException(429, {"code": "sync_limit",
-                                  "message": f"On the Free plan you can sync once every {config.FREE_SYNC_INTERVAL_HOURS} hours. "
-                                             "Upgrade to Pro to sync any time."})
+    blocked = plans.sync_now_blocked(user) if user else None
+    if blocked:
+        raise HTTPException(429, blocked)
+    if user and not plans.count_manual_sync(user):
+        raise HTTPException(429, plans.sync_now_blocked(database.get_db()["users"].find_one({"_id": user["_id"]})
+                                                        or user) or {"code": "sync_limit", "message": "No syncs left today."})
     try:
         # `synced_at` lets the browser recognise this sync when it next polls
         # /api/sync-status and skip a redundant refresh.
@@ -77,6 +79,21 @@ def stats():
 @router.get("/followers/unfollowed")
 def unfollowed(page: int = Query(1, ge=1), per_page: int = Query(30, ge=1, le=100), search: str = Query("")):
     return follower_service.get_current_unfollowed(page=page, per_page=per_page, search=search)
+
+
+@router.get("/followers/relationships/{kind}")
+def relationships(kind: str, page: int = Query(1, ge=1), per_page: int = Query(30, ge=1, le=100),
+                  search: str = Query("")):
+    """not_following_back, fans or mutual."""
+    if kind not in follower_service.RELATIONSHIPS:
+        raise HTTPException(status_code=404, detail="Unknown relationship")
+    return follower_service.get_relationship(kind, page=page, per_page=per_page, search=search)
+
+
+@router.get("/followers/repeat")
+def repeat(page: int = Query(1, ge=1), per_page: int = Query(30, ge=1, le=100), search: str = Query("")):
+    """People who unfollowed and followed again, most back-and-forth first."""
+    return follower_service.get_repeat(page=page, per_page=per_page, search=search)
 
 
 @router.get("/followers/{login}/history")

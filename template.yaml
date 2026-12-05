@@ -73,7 +73,7 @@ Parameters:
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
-    Description: false = everyone gets Pro features, no payment pages
+    Description: false = everyone gets every feature (Pro Max), no payment pages
   RazorpayKeyId:
     Type: String
     Default: ""
@@ -92,6 +92,13 @@ Parameters:
     Type: String
     Default: ""
     Description: Shown on the billing page; empty means "₹199 / 6 months"
+  RazorpayPlanIdProMax:
+    Type: String
+    Default: ""
+  RazorpayPriceLabelProMax:
+    Type: String
+    Default: ""
+    Description: Shown on the billing page; empty means "₹499 / 6 months"
   StripeSecretKey:
     Type: String
     Default: ""
@@ -107,12 +114,13 @@ Parameters:
     Type: String
     Default: ""
     Description: Shown on the billing page; empty means "$9 / 6 months"
-  FreeSyncIntervalHours:
-    Type: Number
-    Default: 48
-  ProSyncIntervalHours:
-    Type: Number
-    Default: 3
+  StripePriceIdProMax:
+    Type: String
+    Default: ""
+  StripePriceLabelProMax:
+    Type: String
+    Default: ""
+    Description: Shown on the billing page; empty means "$19 / 6 months"
 
   SchedulesEnabled:
     Type: String
@@ -175,8 +183,10 @@ Globals:
         STRIPE_WEBHOOK_SECRET: !Ref StripeWebhookSecret
         STRIPE_PRICE_ID: !Ref StripePriceId
         STRIPE_PRICE_LABEL: !Ref StripePriceLabel
-        FREE_SYNC_INTERVAL_HOURS: !Ref FreeSyncIntervalHours
-        PRO_SYNC_INTERVAL_HOURS: !Ref ProSyncIntervalHours
+        RAZORPAY_PLAN_ID_PRO_MAX: !Ref RazorpayPlanIdProMax
+        RAZORPAY_PRICE_LABEL_PRO_MAX: !Ref RazorpayPriceLabelProMax
+        STRIPE_PRICE_ID_PRO_MAX: !Ref StripePriceIdProMax
+        STRIPE_PRICE_LABEL_PRO_MAX: !Ref StripePriceLabelProMax
         # Optional SecureString with a Firebase service account key, so admins
         # can set members' passwords (see backend/app/auth/firebase_admin.py).
         FIREBASE_ADMIN_KEY_PARAM: !Sub /${AWS::StackName}/firebase-admin-key
@@ -243,16 +253,17 @@ Resources:
           Type: Schedule
           Properties:
             Description: Start each user's full sync when their plan says it's due
-            # Every 3 hours: 02:30, 05:30, ... 23:30 UTC (08:00, 11:00, 14:00, 17:00,
-            # 20:00, 23:00, 02:00, 05:00 IST). Each run syncs the accounts that are due
-            # (Pro every 3h, Free every 48h) and stops syncs that stopped progressing.
-            Schedule: cron(30 2/3 * * ? *)
+            # Every 2 hours on the hour UTC (00:00, 02:00 ... 22:00). Each run syncs
+            # the accounts whose plan has a slot due (billing/plans.py: Pro Max every
+            # run, Pro at 00:00 and 12:00, Free at 00:00 on even dates) and stops
+            # syncs that stopped progressing.
+            Schedule: cron(0 0/2 * * ? *)
             State: !If [SchedulesOn, ENABLED, DISABLED]
             Input: '{"task": "sync_all"}'
         FollowerSync:
           Type: Schedule
           Properties:
-            Description: Hourly follower sync for Pro users
+            Description: Hourly follower sync for Pro and Pro Max users
             Schedule: rate(1 hour)
             State: !If [SchedulesOn, ENABLED, DISABLED]
             Input: '{"task": "sync_followers"}'

@@ -1,0 +1,217 @@
+"""Issues, pull requests and releases of the user's repositories.
+
+Run after the repository sync. For each owned repository that isn't a fork or
+archived, one batched GraphQL request (a few repositories at a time) brings:
+
+  - open issues and open pull requests (GitHub's `open_issues_count` lumps the two
+    together, so the repository list over-counts issues without this);
+  - which open items are waiting for the owner: someone else opened it, it isn't a
+    bot, and the owner wasn't the last to comment or review;
+  - median time to close an issue and to merge a pull request opened by someone
+    else, over the 30 most recently updated ones (the owner's own and bots' are
+    left out: they say nothing about how quickly others get an answer; medians,
+    so one ancient issue doesn't swamp the number);
+  - releases and how often their files were downloaded;
+  - the license.
+
+The figures are written onto each repo_snapshots document, and the waiting items
+are replaced as a whole in `attention_items` on every sync.
+"""
+
+import logging
+from datetime import datetime, timezone
+from statistics import median
+
+from ..tenant import current, tenant_db as get_db
+from .github_service import fetch_repos_health
+
+log = logging.getLogger(__name__)
+
+# Items that have been quiet this long are probably abandoned rather than waiting.
+_MAX_WAITING_DAYS = 365
+
+
+def _parse(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def _is_bot(author: dict | None) -> bool:
+    if not author:
+        return True  # a deleted account ("ghost"): nobody to answer
+    return author.get("__typename") == "Bot" or author.get("login", "").endswith("[bot]")
+
+
+def _hours(pairs: list[tuple[datetime | None, datetime | None]]) -> float | None:
+    spans = [(b - a).total_seconds() / 3600 for a, b in pairs if a and b and b >= a]
+    return round(median(spans), 1) if spans else None
+
+
+def _last(conn: dict | None) -> dict | None:
+    nodes = (conn or {}).get("nodes") or []
+    return nodes[-1] if nodes else None
+
+
+def _waiting(node: dict, kind: str, me: str, now: datetime) -> dict | None:
+    """The item, if it is waiting for the owner; None otherwise."""
+    author = node.get("author")
+    if _is_bot(author) or (author or {}).get("login", "").lower() == me:
+        return None
+    if kind == "pr" and node.get("isDraft"):
+        return None
+
+    # The latest word on it: a comment, or for a pull request also a review.
+    latest = [x for x in (_last(node.get("comments")), _last(node.get("reviews"))) if x]
+    latest.sort(key=lambda x: x.get("createdAt") or "")
+    last = latest[-1] if latest else None
+    if last and (last.get("author") or {}).get("login", "").lower() == me:
+        return None  # the owner answered last: the ball is in the other court
+    if last and _is_bot(last.get("author")):
+        last = None  # a bot's comment (CI, auto-reply) isn't an answer
+
+    since = _parse((last or {}).get("createdAt")) or _parse(node.get("createdAt"))
+    if not since or (now - since).days > _MAX_WAITING_DAYS:
+        return None
+    return {
+        "kind": kind,
+        "number": node.get("number"),
+        "title": node.get("title", ""),
+        "url": node.get("url", ""),
+        "author": (author or {}).get("login", ""),
+        "created_at": _parse(node.get("createdAt")),
+        "waiting_since": since,
+        "comments": ((node.get("comments") or {}).get("totalCount")) or 0,
+        "replied": bool(last),
+    }
+
+
+def _by_others(nodes: list[dict], me: str) -> list[dict]:
+    return [n for n in nodes
+            if not _is_bot(n.get("author")) and (n.get("author") or {}).get("login", "").lower() != me]
+
+
+def summarize(raw: dict, me: str, now: datetime) -> tuple[dict, list[dict]]:
+    """One repository's figures, and the items waiting for the owner."""
+    issues = (raw.get("issueList") or {}).get("nodes") or []
+    prs = (raw.get("prList") or {}).get("nodes") or []
+    waiting = [w for w in (_waiting(n, "issue", me, now) for n in issues) if w]
+    waiting += [w for w in (_waiting(n, "pr", me, now) for n in prs) if w]
+
+    releases = (raw.get("releases") or {}).get("nodes") or []
+    downloads = sum(
+        a.get("downloadCount", 0)
+        for r in releases for a in ((r.get("releaseAssets") or {}).get("nodes") or [])
+    )
+    latest = next((r for r in releases if not r.get("isPrerelease")), releases[0] if releases else None)
+
+    license_info = raw.get("licenseInfo") or {}
+    figures = {
+        "open_issues_only": (raw.get("openIssues") or {}).get("totalCount", 0),
+        "open_prs": (raw.get("openPrs") or {}).get("totalCount", 0),
+        "bot_prs_open": sum(1 for n in prs if _is_bot(n.get("author"))),
+        "waiting_count": len(waiting),
+        "median_issue_close_hours": _hours([
+            (_parse(n.get("createdAt")), _parse(n.get("closedAt")))
+            for n in _by_others((raw.get("closedIssues") or {}).get("nodes") or [], me)
+        ]),
+        "median_pr_merge_hours": _hours([
+            (_parse(n.get("createdAt")), _parse(n.get("mergedAt")))
+            for n in _by_others((raw.get("mergedPrs") or {}).get("nodes") or [], me)
+        ]),
+        "releases_count": (raw.get("releases") or {}).get("totalCount", 0),
+        "release_downloads": downloads,
+        "latest_release": {
+            "tag": latest.get("tagName", ""),
+            "name": latest.get("name") or latest.get("tagName", ""),
+            "published_at": latest.get("publishedAt"),
+            "url": latest.get("url", ""),
+        } if latest else None,
+        # NOASSERTION: a license file GitHub couldn't identify. Still a license.
+        "license": license_info.get("spdxId") or license_info.get("name") or "",
+    }
+    return figures, waiting
+
+
+def sync_health() -> dict:
+    db = get_db()
+    col = db["repo_snapshots"]
+    me = current().github_login.lower()
+    now = datetime.now(timezone.utc)
+
+    repos = list(col.find(
+        {"is_fork": {"$ne": True}, "is_archived": {"$ne": True}},
+        {"_id": 0, "name": 1, "full_name": 1},
+    ))
+    by_full = {r["full_name"]: r["name"] for r in repos if r.get("full_name")}
+    if not by_full:
+        db["attention_items"].delete_many({})
+        return {"repos_checked": 0, "waiting": 0}
+
+    raw = fetch_repos_health(list(by_full))
+
+    items: list[dict] = []
+    for full, data in raw.items():
+        name = by_full.get(full)
+        if not name:
+            continue
+        figures, waiting = summarize(data, me, now)
+        col.update_one({"name": name}, {"$set": {**figures, "health_synced_at": now}})
+        items += [{**w, "repo": name} for w in waiting]
+
+    # Replaced as a whole: an item answered or closed since the last sync is gone.
+    db["attention_items"].delete_many({})
+    if items:
+        db["attention_items"].insert_many(items)
+    return {"repos_checked": len(raw), "waiting": len(items)}
+
+
+def _iso(v):
+    return v.isoformat() if hasattr(v, "isoformat") else v
+
+
+def get_attention(limit: int = 50) -> dict:
+    """What is waiting for the owner, longest-waiting first, with repository totals."""
+    db = get_db()
+    items = list(db["attention_items"].find({}, {"_id": 0, "owner_id": 0})
+                 .sort("waiting_since", 1).limit(limit))
+    for it in items:
+        for k in ("created_at", "waiting_since"):
+            it[k] = _iso(it.get(k))
+
+    totals = list(db["repo_snapshots"].aggregate([
+        {"$match": {"health_synced_at": {"$exists": True}}},
+        {"$group": {
+            "_id": None,
+            "open_issues": {"$sum": "$open_issues_only"},
+            "open_prs": {"$sum": "$open_prs"},
+            "bot_prs_open": {"$sum": "$bot_prs_open"},
+            "waiting": {"$sum": "$waiting_count"},
+            "release_downloads": {"$sum": "$release_downloads"},
+            "releases": {"$sum": "$releases_count"},
+            "issue_close": {"$push": "$median_issue_close_hours"},
+            "pr_merge": {"$push": "$median_pr_merge_hours"},
+            "checked": {"$sum": 1},
+        }},
+    ]))
+    t = totals[0] if totals else {}
+
+    def mid(values):
+        vals = [v for v in values or [] if v is not None]
+        return round(median(vals), 1) if vals else None
+
+    return {
+        "items": items,
+        "totals": {
+            "open_issues": t.get("open_issues", 0),
+            "open_prs": t.get("open_prs", 0),
+            "bot_prs_open": t.get("bot_prs_open", 0),
+            "waiting": t.get("waiting", 0),
+            "release_downloads": t.get("release_downloads", 0),
+            "releases": t.get("releases", 0),
+            # The median across repositories of each one's median.
+            "median_issue_close_hours": mid(t.get("issue_close")),
+            "median_pr_merge_hours": mid(t.get("pr_merge")),
+            "repos_checked": t.get("checked", 0),
+        },
+    }

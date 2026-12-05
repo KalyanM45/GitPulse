@@ -13,7 +13,7 @@ import { StarHistory } from "@/components/dashboard/charts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DrawerContent } from "@/components/ui/overlays";
 import { Badge } from "@/components/ui/primitives";
-import { bytes, comma, formatDate, languageColor } from "@/lib/format";
+import { bytes, comma, durationLabel, formatDate, languageColor, relativeTime } from "@/lib/format";
 import { useStarHistory } from "@/lib/hooks";
 import type { Repo } from "@/lib/types";
 
@@ -33,6 +33,28 @@ function Stat({
         <span className="text-[10px] font-medium tracking-wide uppercase">{label}</span>
       </div>
       <p className="tnum mt-1.5 text-lg font-semibold text-ink">{value}</p>
+    </div>
+  );
+}
+
+function Row({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint?: string;
+  tone?: "warning";
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+      <dt className="text-ink-3">{label}</dt>
+      <dd className={tone === "warning" ? "tnum font-medium text-warning" : "tnum font-medium text-ink"}>
+        {value}
+        {hint && <span className="ml-1.5 font-normal text-ink-3">{hint}</span>}
+      </dd>
     </div>
   );
 }
@@ -73,6 +95,52 @@ export function RepoDrawer({ repo, onClose }: { repo: Repo | null; onClose: () =
               />
               <Stat icon={Users} label="Watchers" value={comma(repo.watchers)} />
             </div>
+
+            {repo.health_synced_at && (
+              <div>
+                <h3 className="mb-3 text-[13px] font-semibold text-ink">Issues, pull requests & releases</h3>
+                <dl className="divide-y divide-hairline rounded-xl border border-hairline bg-white/[0.02] text-[12.5px]">
+                  <Row label="Open issues" value={comma(repo.open_issues_only ?? 0)} />
+                  <Row
+                    label="Open pull requests"
+                    value={comma(repo.open_prs ?? 0)}
+                    hint={repo.bot_prs_open ? `${comma(repo.bot_prs_open)} from bots` : undefined}
+                  />
+                  <Row
+                    label="Waiting for your reply"
+                    value={comma(repo.waiting_count ?? 0)}
+                    tone={repo.waiting_count ? "warning" : undefined}
+                  />
+                  <Row label="Typical time to close an issue" value={durationLabel(repo.median_issue_close_hours)} />
+                  <Row label="Typical time to merge a PR" value={durationLabel(repo.median_pr_merge_hours)} />
+                  <Row
+                    label="Latest release"
+                    value={
+                      repo.latest_release ? (
+                        <a href={repo.latest_release.url} target="_blank" rel="noreferrer" className="hover:text-indigo-lift">
+                          {repo.latest_release.tag}
+                        </a>
+                      ) : (
+                        "None"
+                      )
+                    }
+                    hint={repo.latest_release?.published_at ? relativeTime(repo.latest_release.published_at) : undefined}
+                  />
+                  {!!repo.releases_count && (
+                    <Row
+                      label="Release downloads"
+                      value={comma(repo.release_downloads ?? 0)}
+                      hint={`${comma(repo.releases_count)} releases`}
+                    />
+                  )}
+                  <Row
+                    label="License"
+                    value={repo.license || "None"}
+                    tone={!repo.license && !repo.is_private ? "warning" : undefined}
+                  />
+                </dl>
+              </div>
+            )}
 
             <div>
               <h3 className="mb-3 text-[13px] font-semibold text-ink">Star history</h3>

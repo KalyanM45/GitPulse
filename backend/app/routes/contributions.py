@@ -12,6 +12,13 @@ def sync_contributions():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# Declared before /contributions/{year}: FastAPI tries routes in order, and
+# "repositories" would otherwise fail the int check there with a 422.
+@router.get("/contributions/repositories")
+def get_contributions_by_repository():
+    return contributions_service.get_contributions_by_repository()
+
+
 @router.get("/contributions/{year}")
 def get_contributions_year(year: int):
     try:

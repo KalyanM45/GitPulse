@@ -2,22 +2,19 @@
 
 import {
   BookMarked,
-  Copy,
+  Download,
   Eye,
-  GitCommitHorizontal,
   GitFork,
-  Globe,
-  // `Lock` alone collides with the DOM's Web Locks API type.
-  Lock as LockIcon,
+  GitPullRequest,
+  MessageSquare,
   Star,
-  UserMinus,
-  UserRoundCheck,
   Users,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
+import { AttentionPanel, HygienePanel, OpenWorkStrip, WorkByRepoPanel } from "@/components/dashboard/health";
 import { ContributionHeatmap } from "@/components/dashboard/heatmap";
 import { RangeTabs, RhythmPanel, SourcesPanels, TrendsPanels } from "@/components/dashboard/insights";
 import { KpiGrid, type Kpi } from "@/components/dashboard/kpi";
@@ -36,25 +33,22 @@ import { comma, dayLabel } from "@/lib/format";
 import { useBasePath } from "@/lib/paths";
 import type { InsightRange } from "@/lib/types";
 import {
+  useAttention,
   useContributionYear,
   useContributions,
+  useContributionsByRepo,
   useFollowerStats,
   useInsights,
-  useProfile,
   useReposOverview,
 } from "@/lib/hooks";
 
 /**
- * Recharts is ~120kB of the dashboard's JavaScript and neither of these charts is
+ * Recharts is ~120kB of the dashboard's JavaScript and the donut isn't
  * visible on first paint — they sit below the KPI rows and the heatmap. Loading
  * them on their own chunk lets the numbers at the top render while the chart code
  * is still arriving. `ssr: false` because Recharts measures the DOM to size itself
  * and has nothing useful to render on the server anyway.
  */
-const ContributionsByYear = dynamic(
-  () => import("@/components/dashboard/charts").then((m) => m.ContributionsByYear),
-  { ssr: false, loading: () => <Skeleton className="mx-6 mb-6 h-64" /> },
-);
 const LanguageDonut = dynamic(
   () => import("@/components/dashboard/charts").then((m) => m.LanguageDonut),
   { ssr: false, loading: () => <Skeleton className="mx-6 mb-6 h-64" /> },
@@ -63,9 +57,10 @@ const LanguageDonut = dynamic(
 export default function DashboardPage() {
   // "" on the real dashboard, "/demo" in the demo: keeps links in the same section.
   const base = useBasePath();
-  const profile = useProfile();
   const stats = useFollowerStats();
   const repos = useReposOverview();
+  const attention = useAttention();
+  const work = useContributionsByRepo();
   const contrib = useContributions();
   const [range, setRange] = useState<InsightRange>(30);
   const insights = useInsights(range);
@@ -81,93 +76,62 @@ export default function DashboardPage() {
 
   const yearData = useContributionYear(activeYear);
 
+  const t = attention.data?.totals;
+  // Eight cards in two even rows: reach first, then what needs doing.
   const kpis: Kpi[] = [
     {
       label: "Followers",
       value: stats.data?.total_followers,
       icon: Users,
-      tone: "brand",
-      sub: "People following you",
+      sub: stats.data ? `${comma(stats.data.mutual)} you follow back` : undefined,
     },
     {
-      label: "Following",
-      value: profile.data?.following,
-      icon: UserRoundCheck,
-      tone: "brand",
-      sub: "Accounts you follow",
-    },
-    {
-      label: "Lost followers",
-      value: stats.data?.total_unfollowed_events,
-      icon: UserMinus,
-      tone: "negative",
-      sub: "Unfollowed and not returned",
-    },
-  ];
-
-  // Kept as its own row of three. Folding these into the audience row made six
-  // cards, which wrapped and left "Private repos" orphaned on a line of its own.
-  const countKpis: Kpi[] = [
-    {
-      label: "Repositories",
-      value: repos.data?.total_repos,
-      icon: BookMarked,
-      tone: "brand",
-      sub: "Owned by you",
-    },
-    {
-      label: "Public repos",
-      value: repos.data?.public_repos,
-      icon: Globe,
-      tone: "positive",
-      sub: "Visible to everyone",
-    },
-    {
-      label: "Private repos",
-      value: repos.data?.private_repos,
-      icon: LockIcon,
-      tone: "negative",
-      sub: "Visible only to you",
-    },
-  ];
-
-  const repoKpis: Kpi[] = [
-    {
-      label: "Total stars",
+      label: "Stars",
       value: repos.data?.total_stars,
       icon: Star,
-      tone: "brand",
-      sub: repos.data ? `across ${comma(repos.data.total_repos)} repos` : undefined,
-    },
-    {
-      label: "Forks",
-      value: repos.data?.total_forks,
-      icon: GitFork,
-      sub: repos.data ? `${comma(repos.data.total_watchers)} watchers` : undefined,
+      sub: repos.data ? `across ${comma(repos.data.total_repos)} repositories` : undefined,
     },
     {
       label: "Repository views",
       value: repos.data?.total_views,
       icon: Eye,
-      // Say what the window actually is — this is accumulated history, not GitHub's 14 days.
+      // Accumulated history, not GitHub's 14 days: say what the window is.
       sub: repos.data
-        ? `${comma(repos.data.total_views_unique)} unique · ${repos.data.traffic_days_recorded}d recorded`
+        ? `${comma(repos.data.total_views_unique)} unique · ${repos.data.traffic_days_recorded} days recorded`
         : undefined,
     },
     {
-      label: "Clones",
-      value: repos.data?.total_clones,
-      icon: Copy,
-      sub: repos.data ? `${comma(repos.data.total_clones_unique)} unique` : undefined,
+      label: "Repositories",
+      value: repos.data?.total_repos,
+      icon: BookMarked,
+      sub: repos.data
+        ? `${comma(repos.data.public_repos)} public · ${comma(repos.data.private_repos)} private`
+        : undefined,
     },
     {
-      label: "Commits",
-      value: repos.data?.total_commits,
-      icon: GitCommitHorizontal,
-      // All-time, with the last-52-weeks figure as context rather than as the headline.
-      sub: repos.data
-        ? `${comma(repos.data.total_commits_year)} in the last year`
-        : undefined,
+      label: "Needs your reply",
+      value: t?.waiting,
+      icon: MessageSquare,
+      tone: t && t.waiting > 0 ? "negative" : "positive",
+      sub: t ? (t.waiting ? "Issues and PRs waiting on you" : "Nobody is waiting on you") : undefined,
+    },
+    {
+      label: "Open pull requests",
+      value: t?.open_prs,
+      icon: GitPullRequest,
+      sub: t ? (t.bot_prs_open ? `${comma(t.bot_prs_open)} from bots` : `${comma(t.open_issues)} open issues`) : undefined,
+    },
+    {
+      label: "Release downloads",
+      value: t?.release_downloads,
+      icon: Download,
+      sub: t ? `${comma(t.releases)} releases` : undefined,
+    },
+    {
+      label: "Forks",
+      value: repos.data?.total_forks,
+      icon: GitFork,
+      sub: repos.data ? `${comma(repos.data.total_watchers)} watching` : undefined,
     },
   ];
 
@@ -177,12 +141,20 @@ export default function DashboardPage() {
     <div className="space-y-14">
       <PageHeading
         title="Overview"
-        description="Your audience, repositories and contribution history — all from the last sync."
+        description="Your reach, what needs you, and where your work goes. All from the last sync."
         action={<LastSynced at={repos.data?.synced_at} />}
       />
 
       <Section title="Snapshot" description="Where things stand as of the last sync">
-        <KpiGrid fourUp kpis={[...kpis, ...repoKpis]} loading={stats.isLoading || repos.isLoading} />
+        <KpiGrid fourUp kpis={kpis} loading={stats.isLoading || repos.isLoading || attention.isLoading} />
+      </Section>
+
+      <Section title="Needs attention" description="What is waiting on you, and what could use a tidy-up">
+        <OpenWorkStrip data={attention.data} loading={attention.isLoading} />
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <AttentionPanel data={attention.data} loading={attention.isLoading} />
+          <HygienePanel data={repos.data?.hygiene} loading={repos.isLoading} />
+        </div>
       </Section>
 
       <Section
@@ -198,7 +170,6 @@ export default function DashboardPage() {
       </Section>
 
       <Section title="Repositories" description="What you own, what people read and how they find it">
-        <KpiGrid kpis={countKpis} loading={repos.isLoading} />
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <Panel>
             <PanelHeader
@@ -213,8 +184,8 @@ export default function DashboardPage() {
             <TopRepos repos={repos.data?.most_starred} loading={repos.isLoading} />
           </Panel>
           <Panel>
-            <PanelHeader title="Languages" description="Share of code across every repository you own" />
-            <LanguageDonut languages={repos.data?.top_languages} loading={repos.isLoading} />
+            <PanelHeader title="Languages" description="Your repositories by main language. Forks left out." />
+            <LanguageDonut by="count" languages={repos.data?.primary_languages} loading={repos.isLoading} />
           </Panel>
         </div>
         <SourcesPanels data={insights.data} loading={insights.isLoading} />
@@ -251,10 +222,7 @@ export default function DashboardPage() {
           <ContributionHeatmap weeks={yearData.data?.weeks} loading={contrib.isLoading || yearData.isLoading} />
         </Panel>
         <RhythmPanel data={insights.data} loading={insights.isLoading} />
-        <Panel>
-          <PanelHeader title="Contributions by year" description="Split by commits, reviews, issues and pull requests" />
-          <ContributionsByYear years={contrib.data?.years} loading={contrib.isLoading} />
-        </Panel>
+        <WorkByRepoPanel data={work.data} loading={work.isLoading} />
       </Section>
     </div>
   );
@@ -273,7 +241,7 @@ function Section({
   action?: ReactNode;
   children: ReactNode;
 }) {
-  const id = `section-${title.toLowerCase()}`;
+  const id = `section-${title.toLowerCase().replace(/\s+/g, "-")}`;
   return (
     <section aria-labelledby={id} className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-hairline pb-4">

@@ -4,10 +4,12 @@ Scheduled syncs, without the web server.
 On AWS Lambda the sync worker (lambda_handler.worker) runs these on EventBridge
 schedules (template.yaml):
 
-    dispatch()               every 3h: start a background sync for each GitHub
-                             account that is due one (Pro every 3h, Free every 48h),
-                             after stopping jobs that made no progress for 10 min
-    sync_followers_for_pro() hourly: followers only, for accounts with a Pro user
+    dispatch()               every 2h on the hour UTC: start a background sync for
+                             each GitHub account that is due one (billing/plans.py:
+                             Pro Max every 2h, Pro at 00:00 and 12:00 UTC, Free at
+                             00:00 UTC on even dates), after stopping jobs that made
+                             no progress for 10 min
+    sync_followers_for_pro() hourly: followers only, for accounts with a paid user
 
 Several users may share one GitHub account's data; it's synced once for all of
 them, as often as the best plan among them allows.
@@ -105,7 +107,7 @@ def sync_followers_for_pro(remaining_ms: Callable[[], int] = lambda: 10**9) -> d
     until time runs low."""
     done = failed = 0
     for users, tenants in iter_accounts():
-        if not any(plans.is_pro(u) for u in users):
+        if not any(plans.limits(plans.plan_of(u))["hourly_followers"] for u in users):
             continue
         tenant = tenants[0]
         if remaining_ms() < 90_000:

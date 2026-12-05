@@ -3,6 +3,7 @@
 Each user document carries at most one subscription, under `billing`:
 
     provider               "stripe" | "razorpay"
+    plan                   "pro" | "pro_max": the tier the subscription pays for
     subscription_id        the gateway's id
     customer_id            Stripe customer (reused for later checkouts and the portal)
     status                 normalized: active | past_due | canceled | incomplete
@@ -90,22 +91,25 @@ def user_for_stripe_customer(customer_id: str) -> ObjectId | None:
 # ── What the app shows ───────────────────────────────────────────────────────
 
 def available_providers() -> list[dict]:
-    """Both gateways, always: one that isn't configured yet is shown as "coming soon"."""
+    """Both gateways, always: one that isn't configured yet is shown as "coming soon".
+    `plans` says which tiers each one can sell, and at what price."""
+    rzp_keys = bool(config.RAZORPAY_KEY_ID and config.RAZORPAY_KEY_SECRET)
+    stripe_key = bool(config.STRIPE_SECRET_KEY)
+    rzp = {
+        "pro": {"price": config.RAZORPAY_PRICE_LABEL, "available": rzp_keys and bool(config.RAZORPAY_PLAN_ID)},
+        "pro_max": {"price": config.RAZORPAY_PRICE_LABEL_PRO_MAX,
+                    "available": rzp_keys and bool(config.RAZORPAY_PLAN_ID_PRO_MAX)},
+    }
+    stp = {
+        "pro": {"price": config.STRIPE_PRICE_LABEL, "available": stripe_key and bool(config.STRIPE_PRICE_ID)},
+        "pro_max": {"price": config.STRIPE_PRICE_LABEL_PRO_MAX,
+                    "available": stripe_key and bool(config.STRIPE_PRICE_ID_PRO_MAX)},
+    }
     return [
-        {
-            "id": "razorpay",
-            "label": "UPI, cards & netbanking",
-            "region": "India",
-            "price": config.RAZORPAY_PRICE_LABEL,
-            "available": bool(config.RAZORPAY_KEY_ID and config.RAZORPAY_KEY_SECRET and config.RAZORPAY_PLAN_ID),
-        },
-        {
-            "id": "stripe",
-            "label": "International cards",
-            "region": "Outside India",
-            "price": config.STRIPE_PRICE_LABEL,
-            "available": bool(config.STRIPE_SECRET_KEY and config.STRIPE_PRICE_ID),
-        },
+        {"id": "razorpay", "label": "UPI, cards & netbanking", "region": "India",
+         "price": rzp["pro"]["price"], "available": any(p["available"] for p in rzp.values()), "plans": rzp},
+        {"id": "stripe", "label": "International cards", "region": "Outside India",
+         "price": stp["pro"]["price"], "available": any(p["available"] for p in stp.values()), "plans": stp},
     ]
 
 
@@ -116,28 +120,35 @@ def _iso(dt) -> str | None:
 
 def public_billing(user: dict) -> dict:
     b = user.get("billing") or {}
-    wait = plans.manual_sync_wait(user)
+    plan = plans.plan_of(user)
+    left = plans.manual_syncs_left(user)
+    blocked = plans.sync_now_blocked(user)
     return {
         "enabled": config.BILLING_ENABLED,
-        "plan": plans.plan_of(user),
-        # Pro given by an admin, without paying.
+        "plan": plan,
+        # Given by an admin, without paying, and which tier.
         "granted": bool(user.get("pro_granted")),
-        # The GitHub account their Pro is tied to, and whether a different one is
-        # connected now (then Pro is paused until they connect that one again).
+        "granted_plan": plans.granted_plan(user) if user.get("pro_granted") else None,
+        # The GitHub account their plan is tied to, and whether a different one is
+        # connected now (then it's paused until they connect that one again).
         "pro_github_login": user.get("pro_github_login"),
         "pro_on_other_github": plans.pro_on_other_github(user),
         "subscription": {
             "provider": b.get("provider"),
+            "plan": b.get("plan") or "pro",
             "status": b.get("status"),
             "current_period_end": _iso(b.get("current_period_end")),
             "cancel_at_period_end": bool(b.get("cancel_at_period_end")),
             "can_manage_payment": b.get("provider") == "stripe" and bool(b.get("customer_id")),
         } if b else None,
         "providers": available_providers() if config.BILLING_ENABLED else [],
-        "limits": {
-            "free_sync_hours": config.FREE_SYNC_INTERVAL_HOURS,
-            "pro_sync_hours": config.PRO_SYNC_INTERVAL_HOURS,
+        # Every plan's allowance, for the comparison table.
+        "plans": {p: plans.limits(p) for p in plans.PLANS},
+        "sync": {
+            # When this user's plan next syncs on its own.
+            "next_scheduled_at": plans.next_slot(plan).isoformat(),
+            "manual_per_day": plans.limits(plan)["manual_syncs_per_day"],
+            "manual_left_today": left,
+            "manual_blocked": blocked,  # {code, message} or None
         },
-        # Seconds until a Free user's "Sync now" works again; 0 = it works now.
-        "manual_sync_available_in": int(wait.total_seconds()) if wait else 0,
     }

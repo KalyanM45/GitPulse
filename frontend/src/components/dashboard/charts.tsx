@@ -169,23 +169,26 @@ export function ContributionsByYear({
 export function LanguageDonut({
   languages,
   loading,
+  by = "bytes",
 }: {
-  languages: { name: string; bytes: number }[] | undefined;
+  languages: { name: string; bytes?: number; count?: number }[] | undefined;
   loading?: boolean;
+  /** bytes: share of code. count: share of repositories (each counted by its main language). */
+  by?: "bytes" | "count";
 }) {
   const { slices, total } = useMemo(() => {
     if (!languages?.length) return { slices: [], total: 0 };
-    const sorted = [...languages].sort((a, b) => b.bytes - a.bytes);
-    const t = sorted.reduce((s, l) => s + l.bytes, 0);
+    const val = (l: { bytes?: number; count?: number }) => l[by] ?? 0;
+    // An "Other" from the server always goes last, folded into ours.
+    const sorted = languages.filter((l) => l.name !== "Other").sort((a, b) => val(b) - val(a));
+    const t = languages.reduce((s, l) => s + val(l), 0);
 
     const top = sorted.slice(0, 6);
-    const rest = sorted.slice(6);
-    const out = top.map((l) => ({ name: l.name, bytes: l.bytes }));
-    if (rest.length) {
-      out.push({ name: "Other", bytes: rest.reduce((s, l) => s + l.bytes, 0) });
-    }
+    const restTotal = t - top.reduce((s, l) => s + val(l), 0);
+    const out = top.map((l) => ({ name: l.name, bytes: val(l) }));
+    if (restTotal > 0) out.push({ name: "Other", bytes: restTotal });
     return { slices: out, total: t };
-  }, [languages]);
+  }, [languages, by]);
 
   if (loading) return <Skeleton className="mx-6 mb-6 h-64" />;
   if (!slices.length)
@@ -229,7 +232,9 @@ export function LanguageDonut({
                     title={String(p.name)}
                     rows={[
                       { label: "Share", value: pct(b) },
-                      { label: "Size", value: bytes(b) },
+                      by === "count"
+                        ? { label: "Repositories", value: String(b) }
+                        : { label: "Size", value: bytes(b) },
                     ]}
                   />
                 );

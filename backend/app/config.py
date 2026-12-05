@@ -92,31 +92,32 @@ APP_URL = os.getenv("APP_URL", "http://localhost:3000").rstrip("/")
 
 
 # ── Billing (Pro subscription) ──
-# Off: everyone gets every feature, exactly as before billing existed.
-# On:  users are on Free unless they hold an active Pro subscription; admins are
-#      always Pro. Pro subscriptions are sold through Razorpay (India: UPI, cards,
-#      netbanking) and/or Stripe (international cards), whichever are configured.
+# Off: everyone gets every feature (Pro Max), exactly as before billing existed.
+# On:  users are on Free unless they hold an active Pro or Pro Max subscription;
+#      admins always have Pro Max. What each plan gets is in billing/plans.py.
+#      Subscriptions are sold through Razorpay (India: UPI, cards, netbanking)
+#      and/or Stripe (international cards), whichever are configured.
 BILLING_ENABLED = os.getenv("BILLING_ENABLED", "false").lower() in ("1", "true", "yes")
 
-# Razorpay: Dashboard → Account & Settings → API Keys, and Subscriptions → Plans.
+# Razorpay: Dashboard → Account & Settings → API Keys, and Subscriptions → Plans
+# (one plan per tier).
 RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
 RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
 RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
-RAZORPAY_PLAN_ID = os.getenv("RAZORPAY_PLAN_ID", "")
+RAZORPAY_PLAN_ID = os.getenv("RAZORPAY_PLAN_ID", "")                  # Pro
+RAZORPAY_PLAN_ID_PRO_MAX = os.getenv("RAZORPAY_PLAN_ID_PRO_MAX", "")  # Pro Max
 # Razorpay subscriptions need a fixed number of billing cycles (of the plan's period).
 RAZORPAY_TOTAL_COUNT = int(os.getenv("RAZORPAY_TOTAL_COUNT", "120"))
 # Shown on the billing page and the upgrade prompt. The amount actually charged is
 # the plan's, set in Razorpay / Stripe. The USD price matches the INR one by cost of
 # living, not by exchange rate.
 RAZORPAY_PRICE_LABEL = os.getenv("RAZORPAY_PRICE_LABEL") or "₹199 / 6 months"
+RAZORPAY_PRICE_LABEL_PRO_MAX = os.getenv("RAZORPAY_PRICE_LABEL_PRO_MAX") or "₹499 / 6 months"
 
-# Stripe: Developers → API keys, a recurring Price, and a webhook endpoint.
+# Stripe: Developers → API keys, a recurring Price per tier, and a webhook endpoint.
 STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
-STRIPE_PRICE_ID = os.getenv("STRIPE_PRICE_ID", "")
+STRIPE_PRICE_ID = os.getenv("STRIPE_PRICE_ID", "")                  # Pro
+STRIPE_PRICE_ID_PRO_MAX = os.getenv("STRIPE_PRICE_ID_PRO_MAX", "")  # Pro Max
 STRIPE_PRICE_LABEL = os.getenv("STRIPE_PRICE_LABEL") or "$9 / 6 months"
-
-# How often each plan's data is fully re-synced by the scheduled worker, and the
-# least time between manual "Sync now" presses on Free.
-FREE_SYNC_INTERVAL_HOURS = int(os.getenv("FREE_SYNC_INTERVAL_HOURS", "48"))
-PRO_SYNC_INTERVAL_HOURS = int(os.getenv("PRO_SYNC_INTERVAL_HOURS", "3"))
+STRIPE_PRICE_LABEL_PRO_MAX = os.getenv("STRIPE_PRICE_LABEL_PRO_MAX") or "$19 / 6 months"

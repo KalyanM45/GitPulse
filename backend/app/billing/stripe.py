@@ -4,12 +4,16 @@ Talks to Stripe's REST API with `requests` rather than the stripe SDK: four call
 and one signature check don't justify another dependency in the Lambda package.
 
 Stripe setup (Dashboard):
-  1. Product catalogue → a product with a recurring monthly Price → STRIPE_PRICE_ID
+  1. Product catalogue → a product per tier, each with a recurring Price →
+     STRIPE_PRICE_ID (Pro) and STRIPE_PRICE_ID_PRO_MAX (Pro Max)
   2. Developers → API keys → secret key → STRIPE_SECRET_KEY
   3. Developers → Webhooks → endpoint <API>/api/billing/webhooks/stripe, events
      checkout.session.completed and customer.subscription.created / .updated /
      .deleted → its signing secret → STRIPE_WEBHOOK_SECRET
   4. Settings → Billing → Customer portal → activate (for "Manage payment")
+
+Switching tier changes the existing subscription's price in place, prorated, so
+nobody pays twice for the same months.
 """
 
 import hashlib
@@ -54,14 +58,25 @@ def _call(method: str, path: str, data: dict | None = None) -> dict:
     return r.json()
 
 
-def start_checkout(user: dict) -> dict:
-    """A Stripe-hosted Checkout page for the Pro subscription."""
-    if not config.STRIPE_PRICE_ID:
+def price_for(plan: str) -> str:
+    return config.STRIPE_PRICE_ID_PRO_MAX if plan == "pro_max" else config.STRIPE_PRICE_ID
+
+
+def plan_for(price_id: str | None) -> str:
+    if price_id and price_id == config.STRIPE_PRICE_ID_PRO_MAX:
+        return "pro_max"
+    return "pro"
+
+
+def start_checkout(user: dict, plan: str = "pro") -> dict:
+    """A Stripe-hosted Checkout page for a Pro or Pro Max subscription."""
+    price = price_for(plan)
+    if not price:
         raise BillingError(400, "provider_unavailable", "Card payments through Stripe aren't set up.")
     uid = str(user["_id"])
     data = {
         "mode": "subscription",
-        "line_items[0][price]": config.STRIPE_PRICE_ID,
+        "line_items[0][price]": price,
         "line_items[0][quantity]": 1,
         "client_reference_id": uid,
         "metadata[user_id]": uid,
@@ -90,6 +105,24 @@ def portal(user: dict) -> dict:
         "return_url": f"{config.APP_URL}/billing",
     })
     return {"url": session["url"]}
+
+
+def change_plan(user: dict, plan: str) -> None:
+    """Move the subscription to the other tier now, prorated."""
+    b = user.get("billing") or {}
+    price = price_for(plan)
+    if not price:
+        raise BillingError(400, "provider_unavailable", "That plan isn't available through Stripe yet.")
+    sub = _call("GET", f"/subscriptions/{b['subscription_id']}")
+    item = ((sub.get("items") or {}).get("data") or [{}])[0]
+    sub = _call("POST", f"/subscriptions/{b['subscription_id']}", {
+        "items[0][id]": item.get("id"),
+        "items[0][price]": price,
+        "proration_behavior": "create_prorations",
+        # Switching tier also takes back a scheduled cancellation.
+        "cancel_at_period_end": "false",
+    })
+    _apply(sub, user["_id"])
 
 
 def cancel(user: dict) -> None:
@@ -147,4 +180,5 @@ def _apply(sub: dict, user_id=None) -> None:
         "provider_status": sub.get("status"),
         "current_period_end": from_timestamp(period_end),
         "cancel_at_period_end": bool(sub.get("cancel_at_period_end")),
+        "plan": plan_for((items[0].get("price") or {}).get("id")),
     })

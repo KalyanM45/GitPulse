@@ -93,17 +93,21 @@ hand after deploying.
 | 5.7 | Two people share a GitHub account, and one token is refused | Only that person is asked to reconnect. Syncs carry on with the other token. | ✅ |
 | 5.8 | Testing **Connect GitHub** locally against the production Firebase project | Can cancel production's token (see 5.3). Use a separate Firebase project for local development (`frontend/.env.example`). | ⚠️ Configuration, not code |
 
-## 6. Plans: Free and Pro
+## 6. Plans: Free, Pro and Pro Max
 
 | # | Action | Expected | Status |
 |---|---|---|---|
 | 6.1 | Free user signs in | Upgrade card bottom-right, once per sign-in. Can be minimised or closed, and never blocks the page. | ✅ |
-| 6.2 | Free user presses **Sync** within 48h of the last sync | The button is disabled, and its tooltip says when it works again | 🔧 You could press it and only then get the "once every 48 hours" error. |
-| 6.3 | Free user, wait over | **Sync** enabled. The wait is recounted every minute from when the account was last read. | 🔧 |
-| 6.4 | Free user calls the sync API anyway | 429 with the same explanation | ✅ |
-| 6.5 | Pro user | **Sync** any time. No upgrade card. | ✅ |
-| 6.6 | Pro given by an admin before the user connected GitHub | Tied to the GitHub account they connect | ✅ |
-| 6.7 | Billing switched off | No Billing link and no upgrade card | ✅ |
+| 6.2 | Free user looks at **Sync** | Disabled; the tooltip says Free syncs automatically at 00:00 UTC on even dates and gives the next time | 🆕 |
+| 6.3 | Free user calls the sync API anyway | 429 `sync_not_in_plan` with the same explanation | 🆕 |
+| 6.4 | Pro user presses **Sync** | Runs; the button shows how many of today's 3 are left. After the 3rd it's disabled until 00:00 UTC (429 `sync_limit` from the API). | 🆕 |
+| 6.5 | Pro user presses **Sync** while a sync is already running | 409, and the press isn't counted | 🆕 |
+| 6.6 | Pro Max user | **Sync** any time, no count shown | 🆕 |
+| 6.7 | Scheduled syncs | Free 00:00 UTC on even dates (30th → 2nd after a 31st); Pro 00:00 and 12:00 UTC; Pro Max every 2 hours. A sync up to 30 min before a slot counts for it. | 🆕 |
+| 6.8 | Pro subscriber picks **Upgrade to Pro Max** on Billing | Same subscription switched to the Pro Max price, prorated (Stripe; Razorpay cards). Razorpay UPI subscriptions can't change plan: 409 asking to cancel and subscribe again. | 🆕 |
+| 6.9 | Plan given by an admin before the user connected GitHub | Tied to the GitHub account they connect | ✅ |
+| 6.10 | Admin picks Free / Pro / Pro Max for a member on **Access** | Saved as a grant; admins themselves are always Pro Max | 🆕 |
+| 6.11 | Billing switched off | No Billing link and no upgrade card; everyone has Pro Max | ✅ |
 
 ## 7. Admin
 
@@ -114,8 +118,10 @@ hand after deploying.
 | 7.3 | Approves, rejects, invites, sets a plan or password | Takes effect on the member's next request | ✅ |
 | 7.4 | Removes a member who is signed in | Their next API call gets 403 `not_invited`, and the app switches to the invite-only screen | 🔧 They used to keep a broken dashboard with errors until they reloaded. |
 | 7.5 | Approving doesn't email the person | The owner lets them know | ⚠️ By design (see `workflows.md` §3) |
-| 7.6 | Opens **Overview** (`/admin`) | Active now / today / this week, members, GitHub connections; **Needs your attention** (waiting requests, broken GitHub connections with the reason, failed syncs, or "All clear"); sign-ins and new accounts over 30 days (chart or table); plans; browsers and systems; GitHub accounts and their last sync; recent sign-ins. Refreshes every minute. | 🆕 |
-| 7.7 | Opens **Sessions** (`/admin/sessions`) | Every sign-in per device: person, browser and system, IP, signed in, last active, state. Filters: Active now, Signed in, Ended, All, plus an email filter. | 🆕 |
+| 7.6 | Opens **Overview** (`/admin`) | Members, GitHub connections, Pro plans, waiting requests; **Needs your attention** (waiting requests, broken GitHub connections with the reason, failed syncs, or "All clear"); GitHub accounts and their last sync; plans. Refreshes every minute. | 🆕 |
+| 7.7 | Opens **Sessions** (`/admin/sessions`) | Everything about usage in one tab. Period 7/30/90 days and an **Include admins** switch. Figures: online now, active today (and 7/30 days), sessions (members vs admins), minutes spent, average session, average day per person, people active, new accounts. **People** table: online/offline, last seen, last device, signed-in devices, sessions, time spent, active days. Day-by-day chart (people, time or sign-ins, or a table), time of day, browsers and systems, **What we store** (records per collection). **Signed-in devices**: Online or All signed in, email filter, End, Sign out everywhere. | 🆕 |
+| 7.7a | Admin signs up, then connects GitHub (a popup) on the same browser | One session for that browser, not two | 🔧 The GitHub popup is a new Firebase sign-in, so it used to leave the first one behind as a second session. The browser now sends a device id, and a new sign-in replaces the old session on the same device. |
+| 7.7b | Looks for signed-out or ended sessions | Not listed. They're kept for 90 days only so a copied token from them stays refused. | 🔧 There used to be an "Ended" filter. |
 | 7.8 | Ends one session | That device is signed out on its next request and lands on sign-in with "You were signed out". The person's other devices carry on. | 🆕 |
 | 7.9 | Ends their own session | Asked to confirm, then signed out of this device | 🆕 |
 | 7.10 | **Sign out everywhere** (Sessions, or a member's profile in Access) | Every session of that person ends, including sign-ins the server hasn't seen yet, and Firebase stops refreshing their tokens | 🆕 |
@@ -139,6 +145,9 @@ hand after deploying.
 | 8.11 | Signs out, and someone had copied the ID token | The copy is refused straight away (401 `session_ended`), not after up to an hour | 🔧 Signing out used to be browser-only, so a copied token kept working until it expired. |
 | 8.12 | Session ended by an admin while the person is using the app | Next request → 401, the retry with a fresh token is refused too → signed out, `/login` says "You were signed out" | 🆕 |
 | 8.13 | Session not used for 90 days | Its record is deleted (TTL index). The person is still signed in, and their next request starts a new record. | 🆕 |
+| 8.14 | Leaves the app open in a visible tab and uses it | It checks in once a minute; each 2-minute block with activity counts as 2 minutes spent, and they show as online | 🆕 |
+| 8.15 | Tab hidden, or no mouse/keyboard for 5 minutes | No check-ins: no time counted, and they show as offline after 5 minutes | 🆕 |
+| 8.16 | Admin ends a session while that tab sits open | Signed out at the next check-in (within a minute), not only on the next click | 🆕 |
 
 ---
 
@@ -147,8 +156,20 @@ hand after deploying.
 - **GitHub tokens:** a 401 is re-checked before the token is flagged, and the reason is recorded and shown (`github_account.mark_token_revoked`, `github_service.token_rejected`).
 - **Request access:** sign-in required. The email comes from the session. No email field. Members see **Open my dashboard** (`routes/access.py`, `components/access/*`).
 - **Mid-session changes:** a 403 `not_invited` or 409 reconnect from any request makes the app re-read the account (`lib/auth.ts` `onAccessChanged`, `auth-provider.tsx`).
-- **Free plan:** **Sync** shows the wait instead of failing (`shell/topbar.tsx`).
+- **Plans:** Free / Pro / Pro Max with fixed UTC sync slots and a daily "Sync now" cap (`billing/plans.py`); the **Sync** button shows what's left or why it's off (`shell/topbar.tsx`); Billing shows three plan cards and switches tiers in place (`POST /api/billing/change-plan`).
 - **Session:** a 401 with nobody signed in no longer triggers a sign-out (`lib/auth.ts` `authFetch`).
 - **Sign-out takes effect on the server:** every sign-in (one device) is a row in the new `sessions` collection, checked on each request (`auth/sessions.py`, `auth/deps.py` `require_session`). Signing out calls `POST /api/auth/signout`. "Sign out everywhere" stores a cutoff in `session_cutoffs` and revokes Firebase refresh tokens.
 - **Admin console:** `/admin` (Overview), `/admin/sessions`, `/admin/access` (`routes/admin.py`, `app/(app)/admin/*`). Access-request emails now link to `/admin/access`.
+- **Usage tracking:** `X-Device-Id` header (`lib/auth.ts`), once-a-minute check-in `POST /api/auth/ping` (`components/auth/presence.tsx`), active minutes per session and per person per day in the new `activity` collection (`auth/sessions.py`), figures from `GET /api/admin/insights` (`insights.py`). Time spent is counted from the deploy onward.
 - **Deploy note:** deploy the backend and the frontend together. The new frontend calls `/api/auth/signout` and `/api/admin/*`.
+
+## Insights added on 2026-12-05 (second round)
+
+- **Needs your reply:** `services/repo_health_service.py` brings open issues and PRs, releases and the license for every owned, non-fork, non-archived repository (`github_service.fetch_repos_health`, GraphQL). An item waits on you when someone else opened it, it isn't a bot or a draft, you weren't the last to comment or review, and it has moved in the last year. It is stored in `attention_items` (replaced on every sync) and served by `GET /api/repos/attention`.
+- **Open issues are now issues only.** GitHub's `open_issues_count` includes pull requests. The new `open_issues_only` and `open_prs` fields are kept apart.
+- **Response times:** median time to close an issue and to merge a PR, counting only those opened by other people (your own and bots' are left out).
+- **Star history from day one:** `services/star_service.py` reads stargazer dates once per repository (up to 4,000 stars) and writes daily points before tracking began, marked `backfilled`. They don't count as sync days.
+- **Upkeep:** `repo_service.repo_hygiene`, in `/api/repos/overview` as `hygiene`. Languages are now counted by repository (`primary_languages`) instead of by bytes.
+- **Where your work went:** contributions by repository over the last 12 months, including organization repositories (`contribution_repos`, `GET /api/contributions/repositories`).
+- **Follow-back and back-and-forth:** `GET /api/followers/relationships/{not_following_back|fans|mutual}` and `GET /api/followers/repeat`. The second lists people with two or more unfollows, or who came back after leaving. `/api/followers/stats` gains the counts.
+- **Organization repositories aren't synced.** That would need access to employer code, traffic needs push access, and it would eat into rate limits. Organization work shows up through contributions by repository instead.

@@ -91,7 +91,7 @@ def admin_members(admin: dict = Depends(require_admin)):
 
 
 class PlanBody(BaseModel):
-    plan: Literal["free", "pro"]
+    plan: Literal["free", "pro", "pro_max"]
 
 
 @router.put("/api/admin/members/{email}/plan")

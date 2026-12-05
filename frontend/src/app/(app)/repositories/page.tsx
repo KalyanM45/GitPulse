@@ -94,7 +94,7 @@ export default function RepositoriesPage() {
       header: "Analysis report",
       width: 150,
       cell: (r) => (
-        <Tooltip content="AI analysis report for this repository: coming soon to Pro">
+        <Tooltip content="AI analysis report for this repository: coming soon (Pro: 5 repositories, Pro Max: all)">
           {/* Deliberately inert: present in the UI so the column exists, but it
               does nothing yet. aria-disabled + disabled keeps it out of the tab
               order and announces it correctly rather than faking a live control. */}

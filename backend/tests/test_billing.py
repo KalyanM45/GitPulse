@@ -32,6 +32,8 @@ def billing_on(monkeypatch):
     monkeypatch.setattr(config, "RAZORPAY_KEY_ID", "rzp_key")
     monkeypatch.setattr(config, "RAZORPAY_KEY_SECRET", "rzp_secret")
     monkeypatch.setattr(config, "RAZORPAY_PLAN_ID", "plan_1")
+    monkeypatch.setattr(config, "STRIPE_PRICE_ID_PRO_MAX", "price_max")
+    monkeypatch.setattr(config, "RAZORPAY_PLAN_ID_PRO_MAX", "plan_max")
     monkeypatch.setattr(config, "RAZORPAY_WEBHOOK_SECRET", "rzp_whsec")
 
 
@@ -61,45 +63,121 @@ def test_who_is_pro(monkeypatch):
     assert plans.is_pro(free)
 
 
+def at(y, mo, d, hh=0, mm=0):
+    return datetime(y, mo, d, hh, mm, tzinfo=timezone.utc)
+
+
+def synced_at(user_id, when: datetime):
+    database.get_db()["meta"].update_one({"_id": f"sync:{user_id}"},
+                                        {"$set": {"last_sync_at": when, "last_full_sync_at": when}}, upsert=True)
+
+
+def test_plan_tiers():
+    assert plans.plan_of({"email": "a@x.com"}) == "free"
+    assert plans.plan_of({"email": "admin@example.com"}) == "pro_max"
+    assert plans.plan_of({"email": "a@x.com", "billing": {"status": "active"}}) == "pro"
+    assert plans.plan_of({"email": "a@x.com", "billing": {"status": "active", "plan": "pro_max"}}) == "pro_max"
+    assert plans.plan_of({"email": "a@x.com", "pro_granted": True}) == "pro"
+    assert plans.plan_of({"email": "a@x.com", "pro_granted": True, "granted_plan": "pro_max"}) == "pro_max"
+    # A grant and a subscription: the better of the two.
+    assert plans.plan_of({"email": "a@x.com", "pro_granted": True,
+                          "billing": {"status": "active", "plan": "pro_max"}}) == "pro_max"
+    # An expired Pro Max subscription gives nothing.
+    assert plans.plan_of({"email": "a@x.com", "billing": {"status": "canceled", "plan": "pro_max",
+                                                          "current_period_end": NOW - timedelta(days=1)}}) == "free"
+
+
+def test_schedule_slots():
+    # Free: 00:00 UTC on even dates; 30th → 2nd across a 31-day month.
+    assert plans.last_slot("free", at(2026, 12, 5, 13)) == at(2026, 12, 4)
+    assert plans.next_slot("free", at(2026, 12, 5, 13)) == at(2026, 12, 6)
+    assert plans.last_slot("free", at(2026, 12, 6)) == at(2026, 12, 6)
+    assert plans.next_slot("free", at(2026, 12, 30, 1)) == at(2027, 1, 2)
+    assert plans.last_slot("free", at(2027, 1, 1, 9)) == at(2026, 12, 30)
+    # Pro: 00:00 and 12:00 UTC.
+    assert plans.last_slot("pro", at(2026, 12, 5, 11, 59)) == at(2026, 12, 5)
+    assert plans.last_slot("pro", at(2026, 12, 5, 12)) == at(2026, 12, 5, 12)
+    assert plans.next_slot("pro", at(2026, 12, 5, 13)) == at(2026, 12, 6)
+    # Pro Max: every 2 hours on the hour.
+    assert plans.last_slot("pro_max", at(2026, 12, 5, 13, 40)) == at(2026, 12, 5, 12)
+    assert plans.next_slot("pro_max", at(2026, 12, 5, 23, 10)) == at(2026, 12, 6)
+
+
 def test_scheduled_sync_due_by_plan():
     free = users().find_one({"_id": make_connected_user("u1", "a@x.com", 1, "alice")})
-    assert plans.is_due(free)  # never synced
-    synced(free["_id"], timedelta(hours=7))
-    assert not plans.is_due(free)
-    synced(free["_id"], timedelta(hours=25))  # Free waits 48h
-    assert not plans.is_due(free)
-    synced(free["_id"], timedelta(hours=47, minutes=30))  # within the slack of a 48h slot
-    assert plans.is_due(free)
+    assert plans.is_due(free, at(2026, 12, 5, 9))  # never synced
+    synced_at(free["_id"], at(2026, 12, 4, 0, 8))   # the Dec 4 slot's sync
+    assert not plans.is_due(free, at(2026, 12, 5, 22))
+    assert plans.is_due(free, at(2026, 12, 6))       # the next even date
+    synced_at(free["_id"], at(2026, 12, 5, 23, 45))  # synced just before the slot: counts for it
+    assert not plans.is_due(free, at(2026, 12, 6))
 
     pro_id = make_connected_user("u2", "b@x.com", 2, "bob")
     users().update_one({"_id": pro_id}, {"$set": {"billing": {"status": "active"}}})
-    synced(pro_id, timedelta(hours=7))
-    assert plans.is_due(users().find_one({"_id": pro_id}))
+    pro = users().find_one({"_id": pro_id})
+    synced_at(pro_id, at(2026, 12, 5, 0, 10))
+    assert not plans.is_due(pro, at(2026, 12, 5, 10))
+    assert plans.is_due(pro, at(2026, 12, 5, 12))
+
+    users().update_one({"_id": pro_id}, {"$set": {"billing.plan": "pro_max"}})
+    pmax = users().find_one({"_id": pro_id})
+    synced_at(pro_id, at(2026, 12, 5, 12, 5))
+    assert not plans.is_due(pmax, at(2026, 12, 5, 13))
+    assert plans.is_due(pmax, at(2026, 12, 5, 14))
 
 
-# ── Sync now: once every 48h on Free ──────────────────────────────────────────────
+# ── Sync now: none on Free, 3 a day on Pro, unlimited on Pro Max ─────────────
 
-def test_free_user_sync_now_is_limited(client, setup):
+def _jobs_done():
+    database.get_db()["sync_jobs"].update_many({}, {"$set": {"status": "done"}})
+
+
+def test_free_user_cannot_sync_now(client, setup):
     uid = make_connected_user("u1", "a@x.com", 1, "alice")
     synced(uid, timedelta(hours=2))
     r = client.post("/api/github/sync", headers=h("u1", "a@x.com"))
-    assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_limit"
+    assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_not_in_plan"
+    assert "Upgrade to Pro" in r.json()["detail"]["message"]
     assert setup == []
     me = client.get("/api/auth/me", headers=h("u1", "a@x.com")).json()
-    assert me["billing"]["plan"] == "free" and me["billing"]["manual_sync_available_in"] > 0
-
-    synced(uid, timedelta(hours=25))
-    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 429
-    synced(uid, timedelta(hours=49))
-    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
-    assert len(setup) == 1
+    assert me["billing"]["plan"] == "free"
+    assert me["billing"]["sync"]["manual_blocked"]["code"] == "sync_not_in_plan"
+    assert me["billing"]["sync"]["next_scheduled_at"].endswith("T00:00:00+00:00")
 
 
-def test_pro_user_syncs_any_time(client, setup):
+def test_pro_user_gets_three_syncs_a_day(client, setup):
     uid = make_connected_user("u1", "a@x.com", 1, "alice")
     users().update_one({"_id": uid}, {"$set": {"billing": {"status": "active"}}})
-    synced(uid, timedelta(minutes=5))
+    for left in (2, 1, 0):
+        assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+        _jobs_done()
+        me = client.get("/api/auth/me", headers=h("u1", "a@x.com")).json()
+        assert me["billing"]["sync"]["manual_left_today"] == left
+    r = client.post("/api/github/sync", headers=h("u1", "a@x.com"))
+    assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_limit"
+    assert len(setup) == 3
+
+    # A new UTC day starts the count again.
+    users().update_one({"_id": uid}, {"$set": {"manual_syncs.day": "2000-01-01"}})
     assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+
+
+def test_pressing_sync_while_one_runs_costs_nothing(client, setup):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    users().update_one({"_id": uid}, {"$set": {"billing": {"status": "active"}}})
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 409  # still running
+    assert users().find_one({"_id": uid})["manual_syncs"]["count"] == 1
+
+
+def test_pro_max_syncs_without_limit(client, setup):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    users().update_one({"_id": uid}, {"$set": {"billing": {"status": "active", "plan": "pro_max"}}})
+    for _ in range(5):
+        assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+        _jobs_done()
+    me = client.get("/api/auth/me", headers=h("u1", "a@x.com")).json()
+    assert me["billing"]["sync"]["manual_left_today"] is None
 
 
 # ── Subscriptions ─────────────────────────────────────────────────────────────
@@ -191,6 +269,72 @@ def test_checkout_refused_when_subscribed_or_disabled(client, monkeypatch):
     assert r.status_code == 404
 
 
+def test_pro_max_checkout_and_tier_from_price(client, monkeypatch):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    sent = {}
+
+    def fake(method, path, data=None):
+        sent.update(data or {})
+        return {"url": "https://checkout.stripe.com/c/2"}
+    monkeypatch.setattr(stp, "_call", fake)
+    r = client.post("/api/billing/checkout", json={"provider": "stripe", "plan": "pro_max"},
+                    headers=h("u1", "a@x.com"))
+    assert r.status_code == 200 and sent["line_items[0][price]"] == "price_max"
+
+    # The subscription that comes back is Pro Max because of its price.
+    stp._apply({"id": "sub_9", "customer": "cus_9", "status": "active", "metadata": {"user_id": str(uid)},
+                "items": {"data": [{"price": {"id": "price_max"}, "current_period_end": int(time.time()) + 86400}]}})
+    me = client.get("/api/billing", headers=h("u1", "a@x.com")).json()
+    assert me["plan"] == "pro_max" and me["subscription"]["plan"] == "pro_max"
+    assert me["sync"]["manual_left_today"] is None
+
+
+def test_switching_tier_with_stripe(client, monkeypatch):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    users().update_one({"_id": uid}, {"$set": {"billing": {
+        "provider": "stripe", "subscription_id": "sub_1", "customer_id": "cus_1", "status": "active", "plan": "pro"}}})
+    calls = []
+
+    def fake(method, path, data=None):
+        calls.append((method, path, data))
+        price = (data or {}).get("items[0][price]", "price_1")
+        return {"id": "sub_1", "customer": "cus_1", "status": "active", "metadata": {"user_id": str(uid)},
+                "items": {"data": [{"id": "si_1", "price": {"id": price}}]}}
+    monkeypatch.setattr(stp, "_call", fake)
+    r = client.post("/api/billing/change-plan", json={"plan": "pro_max"}, headers=h("u1", "a@x.com"))
+    assert r.status_code == 200 and r.json()["plan"] == "pro_max"
+    update = calls[-1][2]
+    assert update["items[0][id]"] == "si_1" and update["proration_behavior"] == "create_prorations"
+    # Already there.
+    assert client.post("/api/billing/change-plan", json={"plan": "pro_max"},
+                       headers=h("u1", "a@x.com")).status_code == 409
+
+
+def test_razorpay_tier_switch_refused_for_upi(client, monkeypatch):
+    from app.billing import BillingError
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    users().update_one({"_id": uid}, {"$set": {"billing": {
+        "provider": "razorpay", "subscription_id": "sub_r", "status": "active", "plan": "pro"}}})
+
+    def refuse(method, path, json=None):
+        raise BillingError(502, "provider_error", "nope")
+    monkeypatch.setattr(rzp, "_call", refuse)
+    r = client.post("/api/billing/change-plan", json={"plan": "pro_max"}, headers=h("u1", "a@x.com"))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "change_not_supported"
+    assert rzp.plan_for("plan_max") == "pro_max" and rzp.plan_for("plan_1") == "pro"
+
+
+def test_admin_can_give_pro_max(client):
+    from app import access
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    access.set_plan("a@x.com", "pro_max", "admin@x.com")
+    assert plans.plan_of(users().find_one({"_id": uid})) == "pro_max"
+    access.set_plan("a@x.com", "pro", "admin@x.com")
+    assert plans.plan_of(users().find_one({"_id": uid})) == "pro"
+    access.set_plan("a@x.com", "free", "admin@x.com")
+    assert plans.plan_of(users().find_one({"_id": uid})) == "free"
+
+
 # ── Razorpay ──────────────────────────────────────────────────────────────────
 
 def test_razorpay_verify_checks_signature_and_owner(client, monkeypatch):
@@ -243,7 +387,7 @@ def test_razorpay_webhook_and_cancel(client, monkeypatch):
 def test_dispatch_starts_only_due_syncs(monkeypatch, setup):
     monkeypatch.setattr(cron, "ensure_indexes", lambda: None)
     fresh = make_connected_user("u1", "a@x.com", 1, "alice")
-    synced(fresh, timedelta(hours=3))  # Free, synced recently: not due
+    synced(fresh, timedelta(minutes=5))  # synced just now: not due at any hour
     make_connected_user("u2", "b@x.com", 2, "bob")  # never synced: due
     assert cron.dispatch() == {"started": 1, "not_due": 1, "already_running": 0}
     assert [t.github_login for t in setup] == ["bob"]
@@ -341,10 +485,10 @@ def test_shared_account_free_user_still_limited(client, monkeypatch, setup):
 def test_follower_only_sync_does_not_delay_the_full_sync():
     pro_id = make_connected_user("u2", "b@x.com", 2, "bob")
     users().update_one({"_id": pro_id}, {"$set": {"billing": {"status": "active"}}})
-    # Full sync 2.5h ago (due on a 3h plan, with the 1h slack), follower sync just now.
+    # Full sync before the 12:00 slot, follower-only sync just after it.
     database.get_db()["meta"].update_one(
         {"_id": f"sync:{pro_id}"},
-        {"$set": {"last_full_sync_at": NOW - timedelta(hours=2, minutes=30), "last_sync_at": NOW}}, upsert=True)
-    assert plans.is_due(users().find_one({"_id": pro_id}))
-    synced(pro_id, timedelta(hours=1))
-    assert not plans.is_due(users().find_one({"_id": pro_id}))
+        {"$set": {"last_full_sync_at": at(2026, 12, 5, 0, 5), "last_sync_at": at(2026, 12, 5, 12, 5)}}, upsert=True)
+    assert plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 12, 10))
+    synced_at(pro_id, at(2026, 12, 5, 12, 20))
+    assert not plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 13))

@@ -1,4 +1,4 @@
-"""/api/billing/* — the user's plan, upgrading to Pro, cancelling, and the
+"""/api/billing/* — the user's plan, upgrading to Pro or Pro Max, switching tier, cancelling, and the
 gateways' webhooks."""
 
 import json
@@ -45,19 +45,48 @@ def billing(user: dict = Depends(require_user)):
 
 class CheckoutBody(BaseModel):
     provider: Literal["razorpay", "stripe"]
+    plan: Literal["pro", "pro_max"] = "pro"
+
+
+def _sells(provider: str, plan: str) -> bool:
+    return any(p["id"] == provider and p["plans"][plan]["available"] for p in public_billing({})["providers"])
 
 
 @router.post("/checkout")
 def checkout(body: CheckoutBody, user: dict = Depends(require_user)):
     _require_enabled()
     if plans.billing_grants_pro(user.get("billing")):
-        raise HTTPException(409, {"code": "already_subscribed", "message": "You already have GitPulse Pro."})
-    if body.provider not in {p["id"] for p in public_billing(user)["providers"] if p["available"]}:
+        raise HTTPException(409, {"code": "already_subscribed",
+                                  "message": "You already have a subscription. Switch plans from the billing page."})
+    if not _sells(body.provider, body.plan):
         raise HTTPException(400, {"code": "provider_unavailable", "message": "That payment method isn't available."})
     try:
-        return _GATEWAYS[body.provider].start_checkout(user)
+        return _GATEWAYS[body.provider].start_checkout(user, body.plan)
     except BillingError as e:
         _raise(e)
+
+
+class ChangePlanBody(BaseModel):
+    plan: Literal["pro", "pro_max"]
+
+
+@router.post("/change-plan")
+def change_plan(body: ChangePlanBody, user: dict = Depends(require_user)):
+    """Switch an active subscription between Pro and Pro Max, with the gateway it
+    was bought through."""
+    _require_enabled()
+    b = user.get("billing") or {}
+    if b.get("status") not in plans.PRO_STATUSES or b.get("provider") not in _GATEWAYS:
+        raise HTTPException(409, {"code": "no_subscription", "message": "There's no active subscription to change."})
+    if plans.billing_plan(b) == body.plan:
+        raise HTTPException(409, {"code": "same_plan", "message": "You're already on that plan."})
+    if not _sells(b["provider"], body.plan):
+        raise HTTPException(400, {"code": "provider_unavailable", "message": "That plan isn't available yet."})
+    try:
+        _GATEWAYS[b["provider"]].change_plan(user, body.plan)
+    except BillingError as e:
+        _raise(e)
+    return public_billing(_reload(user))
 
 
 class RazorpayVerifyBody(BaseModel):

@@ -12,6 +12,7 @@ import { Tooltip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
+import { localTime } from "@/lib/plans";
 import { useProfile, useSync, useSyncWatcher } from "@/lib/hooks";
 import { SyncLine, SyncStatusText } from "./sync-progress";
 import { cn } from "@/lib/utils";
@@ -53,22 +54,11 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const { data: profile, isLoading } = useProfile();
   const sync = useSync();
   const { user, appUser, signOut, reloadAppUser } = useAuth();
-  // Free plan: "Sync" works once every N hours. Say so on the button instead of
-  // letting them press it and be refused. The wait is counted from when the
-  // account was last read, and re-checked every minute.
-  const [availableAt, setAvailableAt] = useState(0);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const wait = appUser?.billing?.manual_sync_available_in ?? 0;
-    setAvailableAt(wait > 0 ? Date.now() + wait * 1000 : 0);
-    setNow(Date.now());
-  }, [appUser]);
-  useEffect(() => {
-    if (!availableAt) return;
-    const t = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(t);
-  }, [availableAt]);
-  const waitHours = availableAt > now ? Math.max(1, Math.round((availableAt - now) / 3_600_000)) : 0;
+  // "Sync now" isn't in Free and is capped on Pro: say so on the button instead
+  // of letting them press it and be refused.
+  const syncInfo = appUser?.billing?.enabled ? appUser.billing.sync : null;
+  const blocked = syncInfo?.manual_blocked ?? null;
+  const left = syncInfo?.manual_left_today;
   // The demo is read-only: no Sync button there.
   const isDemo = useBasePath() === "/demo";
   // Mounted here because the Topbar is on every page of the app, so the watcher
@@ -130,14 +120,15 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         if (r.lost_followers) bits.push(`−${r.lost_followers} lost`);
         if (r.renamed) bits.push(`${r.renamed} renamed`);
         setToast({ tone: "ok", msg: `Synced — ${bits.join(" · ")}` });
-        // Refreshes the account's last sync (and, on Free, when Sync works again).
+        // Refreshes the account's last sync and today's Sync-now count.
         void reloadAppUser();
       },
       onError: (e) => {
         setToast({ tone: "err", msg: e instanceof Error ? e.message : "Sync failed" });
         // GitHub rejected the token. Re-reading the account picks up
         // needs_reconnect, and the app layout moves to the Reconnect GitHub screen.
-        // (A Free user over the daily limit gets a 429 with an explanation instead.)
+        // (A press the plan doesn't allow gets a 429 with an explanation instead.)
+        if (e instanceof ApiError && e.status === 429) void reloadAppUser();
         if (e instanceof ApiError && e.code === "github_reconnect_required") void reloadAppUser();
       },
     });
@@ -162,22 +153,29 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             {/* The span keeps the tooltip working while the button is disabled. */}
             <Tooltip
               content={
-                waitHours && !running
-                  ? `On the Free plan you can sync once every ${appUser?.billing?.limits.free_sync_hours ?? 48} hours. Available again in about ${waitHours}h.`
-                  : "Pull the latest data from GitHub"
+                running
+                  ? "Pulling the latest data from GitHub"
+                  : blocked
+                    ? `${blocked.message} Next automatic sync: ${localTime(syncInfo!.next_scheduled_at)}.`
+                    : typeof left === "number"
+                      ? `Pull the latest data from GitHub. ${left} of ${syncInfo!.manual_per_day} left today (resets 00:00 UTC).`
+                      : "Pull the latest data from GitHub"
               }
             >
-              <span tabIndex={waitHours && !running ? 0 : undefined} className="inline-flex">
+              <span tabIndex={blocked && !running ? 0 : undefined} className="inline-flex">
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={runSync}
                   loading={running}
-                  disabled={!!waitHours && !running}
+                  disabled={!!blocked && !running}
                   className="gap-2"
                 >
                   {!running && <RefreshCw className="size-3.5" />}
                   {running ? "Syncing…" : "Sync"}
+                  {!running && typeof left === "number" && left > 0 && (
+                    <span className="tnum rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-ink-3">{left}</span>
+                  )}
                 </Button>
               </span>
             </Tooltip>

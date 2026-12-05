@@ -1,18 +1,19 @@
 "use client";
 
-import { ExternalLink, PartyPopper, SearchX, UserRound, Users } from "lucide-react";
+import { ArrowLeftRight, ExternalLink, Handshake, PartyPopper, SearchX, UserRound, UserX, Users } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { HistoryDrawer } from "@/components/audience/history-drawer";
 import { Panel } from "@/components/ui/card";
 import { Column, DataTable, Pagination } from "@/components/ui/data-table";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
-import { Badge, EmptyState, PageHeading, SearchInput } from "@/components/ui/primitives";
-import { formatDate, relativeTime } from "@/lib/format";
+import { Badge, EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
+import { comma, formatDate, relativeTime } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import {
   isEvent,
+  isRepeat,
   useAudience,
   useDebounced,
   useFollowerStats,
@@ -32,12 +33,41 @@ const COPY: Record<AudienceView, { title: string; empty: string; emptyHint: stri
     empty: "Not following anyone",
     emptyHint: "Run a sync to pull the accounts you follow.",
   },
+  not_following_back: {
+    title: "Not following back",
+    empty: "Everyone follows you back",
+    emptyHint: "Every account you follow also follows you.",
+  },
+  fans: {
+    title: "Fans",
+    empty: "No one-way followers",
+    emptyHint: "You follow back everyone who follows you.",
+  },
+  repeat: {
+    title: "Back and forth",
+    empty: "No back-and-forth yet",
+    emptyHint: "People who follow and unfollow more than once show up here, from the second change on.",
+  },
   unfollowed: {
     title: "Lost followers",
     empty: "Nobody has unfollowed you",
     emptyHint: "Everyone who followed you is still here.",
   },
 };
+
+/** One line under the tabs, so each view says exactly who is in it. */
+const EXPLAIN: Record<AudienceView, string> = {
+  followers: "Everyone following you now, newest first.",
+  following: "Every account you follow.",
+  not_following_back: "Accounts you follow that don't follow you.",
+  fans: "People who follow you that you don't follow back.",
+  repeat: "People who followed and unfollowed you more than once. Most changes first.",
+  unfollowed: "People who unfollowed you and haven't come back.",
+};
+
+function times(n: number) {
+  return n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
+}
 
 function UserCell({ row }: { row: AudienceRow }) {
   const previous =
@@ -110,6 +140,36 @@ export default function AudiencePage() {
   // so this is what tells us a refresh is in flight.
   const busy = q.isFetching;
 
+  const repeatColumns: Column<AudienceRow>[] =
+    view === "repeat"
+      ? [
+          {
+            id: "pattern",
+            header: "Pattern",
+            width: 230,
+            cell: (row) =>
+              isRepeat(row) ? (
+                <span className="text-[12.5px] text-ink-2">
+                  Followed {times(row.follows)}, left {times(row.unfollows)}
+                </span>
+              ) : null,
+          },
+          {
+            id: "status",
+            header: "Now",
+            width: 140,
+            cell: (row) =>
+              isRepeat(row) ? (
+                row.following_now ? (
+                  <StatusPill tone="positive">Following</StatusPill>
+                ) : (
+                  <StatusPill tone="neutral">Not following</StatusPill>
+                )
+              ) : null,
+          },
+        ]
+      : [];
+
   const columns: Column<AudienceRow>[] = [
     {
       id: "user",
@@ -117,14 +177,15 @@ export default function AudiencePage() {
       minWidth: 200,
       cell: (row) => <UserCell row={row} />,
     },
+    ...repeatColumns,
     // No status column: the tab already says what these rows are. Repeating
     // "Follower" on all 1,217 rows of the Followers tab is pure noise.
     {
       id: "when",
-      header: isEventView(view) ? "Unfollowed" : "First seen",
-      width: 190,
+      header: view === "unfollowed" ? "Unfollowed" : view === "repeat" ? "Last change" : "First seen",
+      width: 170,
       cell: (row) => {
-        const iso = isEvent(row) ? row.event_at : row.captured_at;
+        const iso = isEvent(row) ? row.event_at : isRepeat(row) ? row.last_at : row.captured_at;
         return (
           <span className="text-[12.5px] text-ink-3" title={formatDate(iso)}>
             {relativeTime(iso)}
@@ -169,18 +230,68 @@ export default function AudiencePage() {
     <div className="space-y-8">
       <PageHeading
         title="Audience"
-        description="Everyone who follows you, everyone you follow, and everyone who left."
+        description="Who follows you, who you follow, who follows back, and who keeps coming and going."
       />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Summary
+          label="Followers"
+          value={stats.data?.total_followers}
+          sub={stats.data ? `${comma(stats.data.fans)} you don't follow back` : undefined}
+          icon={<Users className="size-3.5" />}
+          active={view === "followers"}
+          onClick={() => setView("followers")}
+        />
+        <Summary
+          label="Following"
+          value={stats.data?.total_following}
+          sub={stats.data ? `${comma(stats.data.mutual)} follow you back` : undefined}
+          icon={<Handshake className="size-3.5" />}
+          active={view === "following"}
+          onClick={() => setView("following")}
+        />
+        <Summary
+          label="Not following back"
+          value={stats.data?.not_following_back}
+          sub="You follow them, they don't follow you"
+          icon={<UserX className="size-3.5" />}
+          active={view === "not_following_back"}
+          onClick={() => setView("not_following_back")}
+        />
+        <Summary
+          label="Back and forth"
+          value={stats.data?.repeat}
+          sub={
+            stats.data
+              ? stats.data.repeat
+                ? `${comma(stats.data.repeat_following_now)} following you right now`
+                : "Followed and unfollowed more than once"
+              : undefined
+          }
+          icon={<ArrowLeftRight className="size-3.5" />}
+          active={view === "repeat"}
+          onClick={() => setView("repeat")}
+        />
+      </div>
 
       <Panel className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline px-5 py-4">
-          <Tabs value={view} onValueChange={(v) => setView(v as AudienceView)}>
-            <TabsList>
+          <Tabs value={view} onValueChange={(v) => setView(v as AudienceView)} className="max-w-full min-w-0">
+            <TabsList className="max-w-full overflow-x-auto">
               <TabsTrigger value="followers" count={stats.data?.total_followers}>
                 Followers
               </TabsTrigger>
               <TabsTrigger value="following" count={profile.data?.following}>
                 Following
+              </TabsTrigger>
+              <TabsTrigger value="not_following_back" count={stats.data?.not_following_back}>
+                Not following back
+              </TabsTrigger>
+              <TabsTrigger value="fans" count={stats.data?.fans}>
+                Fans
+              </TabsTrigger>
+              <TabsTrigger value="repeat" count={stats.data?.repeat}>
+                Back and forth
               </TabsTrigger>
               <TabsTrigger value="unfollowed" count={stats.data?.total_unfollowed_events}>
                 Lost
@@ -196,6 +307,7 @@ export default function AudiencePage() {
             className="w-full sm:w-72"
           />
         </div>
+        <p className="border-b border-hairline px-5 py-2.5 text-[12.5px] text-ink-3">{EXPLAIN[view]}</p>
 
         <DataTable
           columns={columns}
@@ -217,8 +329,10 @@ export default function AudiencePage() {
             ) : (
               <EmptyState
                 icon={
-                  view === "unfollowed" ? (
+                  view === "unfollowed" || view === "not_following_back" ? (
                     <PartyPopper className="size-6" />
+                  ) : view === "repeat" ? (
+                    <ArrowLeftRight className="size-6" />
                   ) : view === "following" ? (
                     <UserRound className="size-6" />
                   ) : (
@@ -246,6 +360,42 @@ export default function AudiencePage() {
   );
 }
 
-function isEventView(v: AudienceView) {
-  return v === "unfollowed";
+/** A figure at the top that doubles as a shortcut to its tab. */
+function Summary({
+  label,
+  value,
+  sub,
+  icon,
+  active,
+  onClick,
+}: {
+  label: string;
+  value: number | undefined;
+  sub?: string;
+  icon: ReactNode;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={
+        "group rounded-card border bg-glass px-5 py-4 text-left backdrop-blur-2xl transition-colors " +
+        (active ? "border-indigo-2/40 bg-indigo-2/[0.07]" : "border-hairline hover:border-hairline-strong")
+      }
+    >
+      <span className="flex items-center justify-between text-[12px] text-ink-3">
+        {label}
+        <span className={active ? "text-indigo-lift" : "text-ink-3 group-hover:text-ink-2"}>{icon}</span>
+      </span>
+      {value === undefined ? (
+        <Skeleton className="mt-2 h-7 w-16" />
+      ) : (
+        <span className="tnum mt-1.5 block text-[24px] leading-tight font-semibold text-ink">{comma(value)}</span>
+      )}
+      {sub && <span className="mt-1 block truncate text-[11.5px] text-ink-3">{sub}</span>}
+    </button>
+  );
 }

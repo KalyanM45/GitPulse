@@ -137,3 +137,36 @@ export function dayLabel(day: string | null | undefined, withYear = false): stri
     ...(withYear ? { year: "numeric" } : {}),
   });
 }
+
+/** Minutes as "45m", "3h 20m" or "12h". */
+export function minutesLabel(m: number | null | undefined): string {
+  if (m == null) return "—";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  return rest ? `${h}h ${rest}m` : `${h}h`;
+}
+
+/** A span in hours, in the unit a person would say: "40 min", "6 hours", "3 days". */
+export function durationLabel(hours: number | null | undefined): string {
+  if (hours === null || hours === undefined) return "—";
+  if (hours * 60 < 1) return "< 1 min";
+  if (hours < 1) return `${Math.round(hours * 60)} min`;
+  if (hours < 48) {
+    const h = Math.round(hours);
+    return `${h} ${h === 1 ? "hour" : "hours"}`;
+  }
+  const d = Math.round(hours / 24);
+  if (d < 60) return `${d} days`;
+  const m = Math.round(d / 30);
+  return `${m} months`;
+}
+
+/** Whole days since an ISO time ("today", "1 day", "12 days"). */
+export function daysSince(iso: string | null | undefined): string {
+  const d = parseApiDate(iso);
+  if (!d) return "—";
+  const days = Math.floor((Date.now() - d.getTime()) / 86_400_000);
+  if (days <= 0) return "today";
+  return days === 1 ? "1 day" : `${days} days`;
+}

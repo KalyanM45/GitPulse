@@ -125,13 +125,26 @@ sequenceDiagram
 
 ## 5. Using the dashboard
 
-- **Overview**: totals, traffic and follower charts, top repositories, contribution heatmap.
-- **Audience**: followers, following, and people who unfollowed, with each
-  person's follow/unfollow history.
-- **Repositories**: sortable table; open a repository for daily traffic, referrers,
-  popular files and star history.
+- **Overview**, top to bottom:
+  - **Snapshot:** eight figures (followers, stars, views, repositories, needs your
+    reply, open pull requests, release downloads, forks).
+  - **Needs attention:** open issues and PRs, typical time to close an issue or
+    merge a PR, the issues and PRs waiting on your reply (longest wait first), and
+    an upkeep checklist (not touched in a year; no description; public without a
+    license or topics).
+  - **Trends**, then **Repositories** (top repositories, languages by repository
+    count, where visitors come from).
+  - **Contributions:** heatmap, rhythm, and where your work went over the last 12
+    months, by repository, with organization repositories marked.
+- **Audience:** four summary cards that double as shortcuts. Tabs: Followers,
+  Following, Not following back, Fans (follow you, you don't follow back), Back and
+  forth (followed and unfollowed more than once), Lost. Each person's full
+  follow/unfollow history is one click away.
+- **Repositories**: sortable table. Open a repository for daily traffic, referrers,
+  popular files, issues/PRs/releases/license and its star history (from the first
+  star, not just from when we started tracking).
 - **Sync**: refreshes everything now, as a background job whose progress the
-  button follows (Free plan: once every 48 hours; Pro: any time). Open tabs notice syncs that ran elsewhere
+  button follows (Free: not available, scheduled syncs only; Pro: 3 a day; Pro Max: any time). Open tabs notice syncs that ran elsewhere
   (scheduled or another tab) by polling `/api/sync-status`, and refresh themselves.
 
 Data shown on load comes from the browser's saved cache (so it appears instantly)
@@ -147,16 +160,19 @@ sequenceDiagram
     participant W as Sync worker (Lambda)
     participant D as MongoDB
     participant G as GitHub
-    S->>W: sync_all, 5 & 11 AM, 5 & 11 PM IST
+    S->>W: sync_all, every 2 hours on the hour (UTC)
     W->>D: Ensure indexes
     W->>D: Every user with a connected GitHub account
-    loop each user whose plan says a sync is due (Free 48h, Pro 3h)
+    loop each user whose plan has a slot since their last sync (Free: even dates 00:00, Pro: 00:00/12:00, Pro Max: every 2h)
         W->>W: Start a job, invoke a worker run for that user
     end
     Note over W: Each per-user run, up to 15 minutes:
     W->>W: Decrypt their token, scope to them
-    W->>G: Profile, followers, following, repos, traffic, contributions
-    W->>D: Snapshots, events, daily traffic, star history
+    W->>G: Profile, followers, following, repos, traffic
+    W->>G: Issues, PRs, releases (GraphQL, 8 repos per request)
+    W->>G: Stargazer dates, once per repository (star history backfill)
+    W->>G: Contributions, and contributions by repository
+    W->>D: Snapshots, events, daily traffic, star history, attention items
 ```
 
 - One user's failure (revoked token, rate limit) is logged and skipped; it never
@@ -164,6 +180,13 @@ sequenceDiagram
 - A failed GitHub call never overwrites a stored value with zero. The previous
   value is kept until the next successful sync.
 - Days are upserted, so overlapping runs never double-count traffic.
+- The issues/PRs step and the star backfill are optional: if they fail, the sync
+  still succeeds with everything else (a revoked token still fails the sync).
+- **Followers are never duplicated.** Each person is stored once, keyed by their
+  GitHub id, so a renamed account stays the same person. Every sync compares the
+  current list with the stored one and writes a "followed" or "unfollowed" event
+  only for the differences. GitHub doesn't say when someone followed, so "first
+  seen" is the sync that noticed them.
 
 ## 7. Sessions and signing out
 
@@ -173,17 +196,28 @@ sequenceDiagram
    sign-in time in the Firebase token. That time stays the same when the token is
    refreshed every hour, so one record covers the whole sign-in.
 2. Every API request checks the record (one indexed lookup). The first request
-   of a sign-in creates it. Last active, IP and browser are updated at most every
-   5 minutes.
+   of a sign-in creates it. Last active, IP and browser are updated at most once
+   per 2-minute block.
+   - The browser sends a random device id (`X-Device-Id`, kept in localStorage).
+     A new sign-in from a device that already has a session (connecting GitHub
+     opens a popup, which Firebase counts as a new sign-in) ends the old session
+     as `replaced`, so one browser is one session.
+   - While the app is open, visible and in use, the browser calls
+     `POST /api/auth/ping` once a minute. Each 2-minute block with a request adds
+     2 minutes to the session and to the person's `activity` record for that day.
+     "Online" means a request in the last 5 minutes.
 3. **Sign out** ends the record (`POST /api/auth/signout`), then signs out of
    Firebase in the browser. A copied token is refused from then on.
-4. **Admin → Sessions** lists every device. **End** stops one device.
+4. **Admin → Sessions** shows who's online, last seen, sessions and time spent
+   (with or without admins), and lists every signed-in device. **End** stops one device.
    **Sign out everywhere** ends all of a person's sessions, refuses any sign-in
    from before that moment, and asks Firebase to stop refreshing their tokens.
    Setting a member's password does the same.
 5. A device whose session ended gets a 401 on its next request and lands on the
    sign-in page with "You were signed out".
-6. Records unused for 90 days are deleted automatically.
+6. Records unused for 90 days are deleted automatically. Ended and replaced
+   sessions aren't shown anywhere; they're kept until then only so their tokens
+   stay refused. Daily `activity` records are kept for 400 days.
 
 ## 8. Forgot password
 

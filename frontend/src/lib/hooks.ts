@@ -9,13 +9,17 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, type ListArgs, type RepoListArgs } from "./api";
-import type { FollowerEvent, GitHubUser, InsightRange, Paginated } from "./types";
+import type { FollowerEvent, GitHubUser, InsightRange, Paginated, RepeatFollower } from "./types";
 
-/** Followers/following return snapshots; unfollowed returns events. */
-export type AudienceRow = GitHubUser | FollowerEvent;
+/** Followers/following return snapshots; unfollowed returns events; back-and-forth returns tallies. */
+export type AudienceRow = GitHubUser | FollowerEvent | RepeatFollower;
 
 export function isEvent(row: AudienceRow): row is FollowerEvent {
   return "event_at" in row;
+}
+
+export function isRepeat(row: AudienceRow): row is RepeatFollower {
+  return "changes" in row;
 }
 
 /** Debounce a fast-changing value (search boxes) so we don't hammer the API. */
@@ -40,9 +44,17 @@ export const keys = {
   repos: (args: RepoListArgs) => ["repos", args] as const,
   history: (login: string) => ["history", login] as const,
   starHistory: (name: string) => ["star-history", name] as const,
+  attention: ["attention"] as const,
+  contributionsByRepo: ["contributions-by-repo"] as const,
 };
 
-export type AudienceView = "followers" | "following" | "unfollowed";
+export type AudienceView =
+  | "followers"
+  | "following"
+  | "not_following_back"
+  | "fans"
+  | "repeat"
+  | "unfollowed";
 
 export const useProfile = () =>
   useQuery({ queryKey: keys.profile, queryFn: ({ signal }) => api.profile(signal) });
@@ -110,9 +122,20 @@ export const useAudience = (view: AudienceView, args: ListArgs) =>
     queryFn: async ({ signal }): Promise<Paginated<AudienceRow>> => {
       if (view === "followers") return api.followers(args, signal);
       if (view === "following") return api.following(args, signal);
+      if (view === "repeat") return api.repeat(args, signal);
+      if (view === "not_following_back" || view === "fans") return api.relationship(view, args, signal);
       return api.unfollowed(args, signal);
     },
     placeholderData: keepPreviousData,
+  });
+
+export const useAttention = () =>
+  useQuery({ queryKey: keys.attention, queryFn: ({ signal }) => api.attention(signal) });
+
+export const useContributionsByRepo = () =>
+  useQuery({
+    queryKey: keys.contributionsByRepo,
+    queryFn: ({ signal }) => api.contributionsByRepo(signal),
   });
 
 export const useRepos = (args: RepoListArgs) =>

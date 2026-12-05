@@ -10,6 +10,16 @@ from that sign-in useless at once, refreshed or not.
 
 "Sign out everywhere" also sets a per-user cutoff: any sign-in from before it is
 refused, including one this server has never seen a request from.
+
+Firebase starts a new sign-in (new auth_time) whenever someone re-authenticates
+on the same browser, e.g. the GitHub popup when connecting GitHub. The browser
+sends a random device id (X-Device-Id), so a new sign-in from a device that
+already has an open session replaces it instead of showing up as a second one.
+Replaced and ended sessions are kept (hidden) only so their tokens stay refused.
+
+Time spent: while the app is open and in use, the browser checks in about once a
+minute. Each 2-minute block with a request counts as 2 active minutes, both on
+the session and in `activity` (one document per person per day).
 """
 
 import re
@@ -19,12 +29,18 @@ from fastapi import Request
 
 from .. import database
 
-# Writing on every request would turn every read into a write; the session list
-# is only as fresh as this, which is plenty for "active now".
-_SEEN_RESOLUTION = timedelta(minutes=5)
+# Activity is recorded in blocks of this length: at most one write per session
+# per block, and each block with a request counts as this much time spent.
+SLOT = timedelta(minutes=2)
+SLOT_MINUTES = 2
+SLOTS_PER_DAY = 24 * 60 // SLOT_MINUTES
 # Sessions nobody has used in this long are deleted (TTL index on expires_at).
 KEEP_FOR = timedelta(days=90)
-ACTIVE_WINDOW = timedelta(minutes=15)
+# Day-by-day activity is kept this long.
+ACTIVITY_KEEP_FOR = timedelta(days=400)
+# "Online": a request within this long. The browser checks in every minute while in use.
+ACTIVE_WINDOW = timedelta(minutes=5)
+_DEVICE_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
 def _col():
@@ -33,6 +49,10 @@ def _col():
 
 def _cutoffs():
     return database.get_db()["session_cutoffs"]
+
+
+def _activity():
+    return database.get_db()["activity"]
 
 
 def _now() -> datetime:
@@ -57,42 +77,85 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def device_id(request: Request) -> str | None:
+    value = request.headers.get("x-device-id", "")
+    return value if _DEVICE_ID.match(value) else None
+
+
+def slot_of(now: datetime) -> int:
+    """The number of the 2-minute block `now` falls in (since 1970)."""
+    return int(now.timestamp()) // int(SLOT.total_seconds())
+
+
+def _record_activity(uid: str, email: str, now: datetime) -> None:
+    day = now.date().isoformat()
+    _activity().update_one(
+        {"_id": f"{uid}:{day}"},
+        {
+            "$addToSet": {"slots": slot_of(now) % SLOTS_PER_DAY},
+            "$set": {"email": email, "last_at": now, "expires_at": now + ACTIVITY_KEEP_FOR},
+            "$setOnInsert": {"uid": uid, "day": day},
+        },
+        upsert=True,
+    )
+
+
 def touch(claims: dict, request: Request) -> bool:
     """Record this request against its session. False if the session was ended."""
     sid = session_id(claims)
     now = _now()
-    doc = _col().find_one({"_id": sid}, {"ended_at": 1, "last_seen_at": 1})
+    slot = slot_of(now)
+    email = (claims.get("email") or "").strip().lower()
+    doc = _col().find_one({"_id": sid}, {"ended_at": 1, "last_slot": 1})
     if doc is not None:
         if doc.get("ended_at"):
             return False
-        seen = aware(doc.get("last_seen_at"))
-        if seen is None or now - seen > _SEEN_RESOLUTION:
-            _col().update_one({"_id": sid}, {"$set": {
-                "last_seen_at": now, "expires_at": now + KEEP_FOR,
-                "ip": client_ip(request), "user_agent": request.headers.get("user-agent", "")[:400],
-            }})
+        if doc.get("last_slot") != slot:
+            # First request in this 2-minute block: 2 more active minutes.
+            _col().update_one({"_id": sid}, {
+                "$set": {
+                    "last_seen_at": now, "last_slot": slot, "expires_at": now + KEEP_FOR,
+                    "ip": client_ip(request), "user_agent": request.headers.get("user-agent", "")[:400],
+                },
+                "$inc": {"active_slots": 1},
+            })
+            _record_activity(claims["sub"], email, now)
         return True
 
     started = datetime.fromtimestamp(int(claims.get("auth_time") or claims.get("iat") or 0), timezone.utc)
     cutoff = _cutoffs().find_one({"_id": claims["sub"]})
     if cutoff and started <= aware(cutoff["valid_after"]):
         return False  # signed in before "sign out everywhere"
-    _col().update_one({"_id": sid}, {"$setOnInsert": {
+    device = device_id(request)
+    res = _col().update_one({"_id": sid}, {"$setOnInsert": {
         "uid": claims["sub"],
-        "email": (claims.get("email") or "").strip().lower(),
+        "email": email,
+        "device_id": device,
         "signed_in_at": started,
         "first_seen_at": now,
         "last_seen_at": now,
+        "last_slot": slot,
+        "active_slots": 1,
         "expires_at": now + KEEP_FOR,
         "ip": client_ip(request),
         "user_agent": request.headers.get("user-agent", "")[:400],
         "ended_at": None,
     }}, upsert=True)
+    if res.upserted_id is not None:
+        if device:
+            # Same browser, new sign-in (e.g. after the GitHub popup): the old
+            # session is over, so there's one row per device, not one per popup.
+            _col().update_many(
+                {"uid": claims["sub"], "device_id": device, "ended_at": None,
+                 "signed_in_at": {"$lt": started}},
+                {"$set": {"ended_at": now, "ended_by": "replaced"}},
+            )
+        _record_activity(claims["sub"], email, now)
     return True
 
 
 def end(sid: str, by: str) -> bool:
-    """End one session. `by` is "self", "admin:<email>" or "password"."""
+    """End one session. `by` is "self", "admin:<email>", "password" or "replaced"."""
     res = _col().update_one({"_id": sid, "ended_at": None}, {"$set": {"ended_at": _now(), "ended_by": by}})
     return res.modified_count == 1
 
@@ -138,6 +201,7 @@ def public_session(doc: dict, current: str | None = None) -> dict:
         "email": doc.get("email", ""),
         "signed_in_at": _iso(doc.get("signed_in_at")),
         "last_seen_at": _iso(last),
+        "active_minutes": int(doc.get("active_slots") or 0) * SLOT_MINUTES,
         "ip": doc.get("ip", ""),
         "user_agent": doc.get("user_agent", ""),
         **device(doc.get("user_agent", "")),

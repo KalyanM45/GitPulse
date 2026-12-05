@@ -320,3 +320,142 @@ def fetch_repo_commit_activity(full_name: str, retries: int = 3) -> list | None:
         return resp.json() or []
 
     return None
+
+
+def _graphql(query: str, variables: dict | None = None, timeout: int = 45) -> dict:
+    """POST one GraphQL query. Returns `data`; partial errors (one deleted repo in a
+    batch) are tolerated as long as some data came back."""
+    resp = requests.post(
+        "https://api.github.com/graphql",
+        headers={**_headers(), "Accept": "application/json"},
+        json={"query": query, "variables": variables or {}},
+        timeout=timeout,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    if payload.get("data") is None and payload.get("errors"):
+        raise ValueError(payload["errors"][0].get("message", "GraphQL error"))
+    return payload.get("data") or {}
+
+
+# Per repository: open work (with who spoke last, to tell what is waiting for the
+# owner), recent closed issues and merged pull requests (for median times), releases
+# with their download counts, and the license. Open lists are capped at 30 each:
+# enough to find what needs a reply without making the query expensive.
+_HEALTH_FIELDS = """
+  nameWithOwner
+  licenseInfo { spdxId name }
+  openIssues: issues(states: OPEN) { totalCount }
+  openPrs: pullRequests(states: OPEN) { totalCount }
+  issueList: issues(states: OPEN, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    nodes { number title url createdAt updatedAt
+      author { __typename login }
+      comments(last: 1) { totalCount nodes { createdAt author { __typename login } } } }
+  }
+  prList: pullRequests(states: OPEN, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    nodes { number title url createdAt updatedAt isDraft
+      author { __typename login }
+      comments(last: 1) { totalCount nodes { createdAt author { __typename login } } }
+      reviews(last: 1) { nodes { createdAt author { __typename login } } } }
+  }
+  closedIssues: issues(states: CLOSED, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    nodes { createdAt closedAt author { __typename login } }
+  }
+  mergedPrs: pullRequests(states: MERGED, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    nodes { createdAt mergedAt author { __typename login } }
+  }
+  releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) {
+    totalCount
+    nodes { tagName name publishedAt url isPrerelease
+      releaseAssets(first: 30) { nodes { downloadCount } } }
+  }
+"""
+
+
+def fetch_repos_health(full_names: list[str], batch: int = 8) -> dict[str, dict]:
+    """Issues, pull requests, releases and license for many repositories, a few per
+    GraphQL request (aliases). Returns {full_name: raw repository data}; a repository
+    GitHub can't return (deleted, no access) is simply missing."""
+    out: dict[str, dict] = {}
+    for i in range(0, len(full_names), batch):
+        chunk = full_names[i:i + batch]
+        parts, variables, decls = [], {}, []
+        for n, full in enumerate(chunk):
+            owner, name = full.split("/", 1)
+            variables[f"o{n}"], variables[f"n{n}"] = owner, name
+            decls.append(f"$o{n}: String!, $n{n}: String!")
+            parts.append(f"r{n}: repository(owner: $o{n}, name: $n{n}) {{ {_HEALTH_FIELDS} }}")
+        query = f"query ({', '.join(decls)}) {{ {' '.join(parts)} }}"
+        data = _graphql(query, variables, timeout=60)
+        for value in data.values():
+            if value and value.get("nameWithOwner"):
+                out[value["nameWithOwner"]] = value
+    return out
+
+
+def fetch_stargazer_dates(full_name: str, max_pages: int = 40) -> list[str] | None:
+    """When each current stargazer starred the repository (ISO timestamps, oldest
+    first). The `star+json` media type adds `starred_at`, which the plain list lacks.
+    None when the repository has more than max_pages × 100 stars (too costly)."""
+    dates: list[str] = []
+    for page in range(1, max_pages + 1):
+        resp = requests.get(
+            f"https://api.github.com/repos/{full_name}/stargazers",
+            headers={**_headers(), "Accept": "application/vnd.github.star+json"},
+            params={"per_page": 100, "page": page},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        rows = resp.json() or []
+        dates.extend(r["starred_at"] for r in rows if r.get("starred_at"))
+        if len(rows) < 100:
+            return dates
+    return None
+
+
+def fetch_contributions_by_repository(username: str) -> list[dict]:
+    """Where the last 12 months of contributions went, per repository, including
+    organization and other people's repositories. Private repositories you have no
+    access to come back without a name and are left out."""
+    query = """
+    query ($login: String!) { user(login: $login) { contributionsCollection {
+      commitContributionsByRepository(maxRepositories: 25) {
+        repository { nameWithOwner url isPrivate isFork owner { login } }
+        contributions { totalCount } }
+      pullRequestContributionsByRepository(maxRepositories: 25) {
+        repository { nameWithOwner url isPrivate isFork owner { login } }
+        contributions { totalCount } }
+      issueContributionsByRepository(maxRepositories: 25) {
+        repository { nameWithOwner url isPrivate isFork owner { login } }
+        contributions { totalCount } }
+      pullRequestReviewContributionsByRepository(maxRepositories: 25) {
+        repository { nameWithOwner url isPrivate isFork owner { login } }
+        contributions { totalCount } }
+    } } }
+    """
+    data = _graphql(query, {"login": username})
+    coll = ((data.get("user") or {}).get("contributionsCollection")) or {}
+    kinds = {
+        "commitContributionsByRepository": "commits",
+        "pullRequestContributionsByRepository": "prs",
+        "issueContributionsByRepository": "issues",
+        "pullRequestReviewContributionsByRepository": "reviews",
+    }
+    repos: dict[str, dict] = {}
+    for key, kind in kinds.items():
+        for row in coll.get(key) or []:
+            repo = row.get("repository") or {}
+            name = repo.get("nameWithOwner")
+            if not name:
+                continue
+            entry = repos.setdefault(name, {
+                "name": name,
+                "url": repo.get("url", ""),
+                "owner": (repo.get("owner") or {}).get("login", ""),
+                "is_private": bool(repo.get("isPrivate")),
+                "commits": 0, "prs": 0, "issues": 0, "reviews": 0,
+            })
+            entry[kind] += (row.get("contributions") or {}).get("totalCount", 0)
+    for e in repos.values():
+        e["total"] = e["commits"] + e["prs"] + e["issues"] + e["reviews"]
+    return sorted(repos.values(), key=lambda e: -e["total"])

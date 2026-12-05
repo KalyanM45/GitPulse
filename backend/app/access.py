@@ -210,14 +210,16 @@ def revoke(email: str) -> None:
     _set_grant(email, None)
 
 
-def _set_grant(email: str, admin_email: str | None) -> None:
-    """Record (admin_email) or clear (None) a free Pro grant. Kept by email in
+def _set_grant(email: str, admin_email: str | None, plan: str = "pro") -> None:
+    """Record (admin_email) or clear (None) a free Pro or Pro Max grant. Kept by email in
     `pro_grants` too, so it also works for people who haven't signed up yet:
     users.get_or_create applies it when they do."""
     db = _db()
     if admin_email:
-        grant = {"pro_granted": True, "pro_granted_by": admin_email, "pro_granted_at": _now()}
-        db["pro_grants"].update_one({"_id": email}, {"$set": {k[4:]: v for k, v in grant.items()}}, upsert=True)
+        grant = {"pro_granted": True, "granted_plan": plan, "pro_granted_by": admin_email, "pro_granted_at": _now()}
+        db["pro_grants"].update_one({"_id": email}, {"$set": {
+            "granted": True, "plan": plan, "granted_by": admin_email, "granted_at": grant["pro_granted_at"]}},
+            upsert=True)
         # Tied to the GitHub account connected now (giving Pro again is how an
         # admin moves it to another one); without one, to the next they connect.
         for u in db["users"].find({"email": email}, {"github": 1}):
@@ -228,7 +230,8 @@ def _set_grant(email: str, admin_email: str | None) -> None:
     else:
         db["pro_grants"].delete_one({"_id": email})
         db["users"].update_many({"email": email},
-                                {"$unset": {"pro_granted": "", "pro_granted_by": "", "pro_granted_at": ""}})
+                                {"$unset": {"pro_granted": "", "granted_plan": "", "pro_granted_by": "",
+                                            "pro_granted_at": ""}})
 
 
 def pending_grant(email: str) -> dict | None:
@@ -236,18 +239,20 @@ def pending_grant(email: str) -> dict | None:
     g = _db()["pro_grants"].find_one({"_id": email}) if email else None
     if not g:
         return None
-    return {"pro_granted": True, "pro_granted_by": g.get("granted_by"), "pro_granted_at": g.get("granted_at")}
+    return {"pro_granted": True, "granted_plan": g.get("plan") or "pro",
+            "pro_granted_by": g.get("granted_by"), "pro_granted_at": g.get("granted_at")}
 
 
 def set_plan(email: str, plan: str, admin_email: str) -> None:
-    """Give a member Pro without paying, or take that back; before or after they
-    sign up. A paid subscription keeps granting Pro either way; admins are always Pro."""
+    """Give a member Pro or Pro Max without paying, or take that back; before or
+    after they sign up. A paid subscription keeps granting its plan either way;
+    admins are always Pro Max."""
     email = normalize_email(email)
     if is_admin(email):
-        raise AccessError(400, "admin_always_pro", "Admins are always Pro.")
+        raise AccessError(400, "admin_always_pro", "Admins always have Pro Max.")
     if not has_access(email) and not _db()["users"].find_one({"email": email}, {"_id": 1}):
         raise AccessError(404, "not_a_member", "They aren't a member. Invite them first.")
-    _set_grant(email, admin_email if plan == "pro" else None)
+    _set_grant(email, admin_email if plan in ("pro", "pro_max") else None, plan)
 
 
 def list_members() -> list[dict]:
@@ -264,7 +269,8 @@ def list_members() -> list[dict]:
     for inv in db["invites"].find():
         rows.setdefault(inv["_id"], {"email": inv["_id"], "role": "invited", "invited_at": _iso(inv.get("invited_at"))})
 
-    grants = {g["_id"] for g in db["pro_grants"].find({"_id": {"$in": list(rows)}}, {"_id": 1})}
+    grants = {g["_id"]: g.get("plan") or "pro"
+              for g in db["pro_grants"].find({"_id": {"$in": list(rows)}}, {"_id": 1, "plan": 1})}
     invites = {i["_id"]: i for i in db["invites"].find({"_id": {"$in": list(rows)}})}
     requests = {}
     for r in db["access_requests"].find({"email": {"$in": list(rows)}}).sort("created_at", 1):
@@ -274,7 +280,7 @@ def list_members() -> list[dict]:
         for u in db["users"].find(
             {"email": {"$in": list(rows)}},
             {"email": 1, "name": 1, "github.id": 1, "github.login": 1, "github.avatar_url": 1, "github.data_id": 1,
-             "last_seen_at": 1, "created_at": 1, "billing": 1, "pro_granted": 1, "pro_granted_at": 1,
+             "last_seen_at": 1, "created_at": 1, "billing": 1, "pro_granted": 1, "granted_plan": 1, "pro_granted_at": 1,
              "pro_github_id": 1, "pro_github_login": 1},
         )
     }
@@ -303,7 +309,8 @@ def list_members() -> list[dict]:
             # The plan they have, or will have once they sign up. "paid" means a
             # subscription grants Pro (as opposed to admins, a grant, or everyone
             # while billing is switched off).
-            "plan": plans.plan_of({**u, "email": email, "pro_granted": granted}),
+            "plan": plans.plan_of({**u, "email": email, "pro_granted": granted,
+                                   "granted_plan": u.get("granted_plan") or grants.get(email)}),
             "paid": paid,
             "granted": granted,
             # Everyone else connected to the same GitHub account (they share its data).

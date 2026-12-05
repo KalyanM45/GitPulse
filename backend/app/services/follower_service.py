@@ -330,14 +330,110 @@ def get_follower_history(login: str) -> list[dict]:
     return docs
 
 
+# ── Relationships: who follows back ───────────────────────────────────────
+#
+# Followers and following are both stored by GitHub id, so comparing the two sets
+# answers "who doesn't follow me back" and "who do I not follow back" without any
+# GitHub call.
+
+RELATIONSHIPS = ("not_following_back", "fans", "mutual")
+_PERSON = {"_id": 0, "github_id": 1, "login": 1, "name": 1, "avatar_url": 1, "html_url": 1,
+           "captured_at": 1, "previous_logins": 1}
+
+
+def _ids(col: str) -> set:
+    return {d["github_id"] for d in get_db()[col].find({}, {"_id": 0, "github_id": 1}) if d.get("github_id")}
+
+
+def _matches(row: dict, search: str) -> bool:
+    q = search.strip().lower()
+    return not q or q in (row.get("login") or "").lower() or q in (row.get("name") or "").lower()
+
+
+def get_relationship(kind: str, page: int = 1, per_page: int = 30, search: str = "") -> dict:
+    """not_following_back: you follow them, they don't follow you.
+    fans: they follow you, you don't follow them. mutual: both."""
+    db = get_db()
+    if kind == "fans":
+        following = _ids("following_snapshots")
+        rows = [r for r in db["follower_snapshots"].find({}, _PERSON).sort([("captured_at", -1), ("login", 1)])
+                if r.get("github_id") not in following]
+    else:
+        followers = _ids("follower_snapshots")
+        want = kind == "mutual"
+        rows = [r for r in db["following_snapshots"].find({}, _PERSON).sort([("position", 1), ("login", 1)])
+                if (r.get("github_id") in followers) == want]
+    rows = [r for r in rows if _matches(r, search)]
+    start = (page - 1) * per_page
+    data = rows[start:start + per_page]
+    for d in data:
+        if isinstance(d.get("captured_at"), datetime):
+            d["captured_at"] = d["captured_at"].isoformat()
+    return {"total": len(rows), "page": page, "per_page": per_page, "data": data}
+
+
+# ── People who followed, unfollowed and came back ──────────────────────────
+
+def _repeat_rows() -> list[dict]:
+    """Everyone who unfollowed and followed again at least once (or unfollowed
+    twice), most back-and-forth first. Every person's first sighting is a
+    "followed" event, so two of those means they came back."""
+    rows = list(_events_col().aggregate([
+        {"$sort": {"event_at": 1}},
+        {"$group": {
+            "_id": {"$ifNull": ["$github_id", "$login"]},
+            "github_id": {"$last": "$github_id"},
+            "login": {"$last": "$login"},
+            "name": {"$last": "$name"},
+            "avatar_url": {"$last": "$avatar_url"},
+            "html_url": {"$last": "$html_url"},
+            "follows": {"$sum": {"$cond": [{"$eq": ["$event_type", "followed"]}, 1, 0]}},
+            "unfollows": {"$sum": {"$cond": [{"$eq": ["$event_type", "unfollowed"]}, 1, 0]}},
+            "first_at": {"$first": "$event_at"},
+            "last_at": {"$last": "$event_at"},
+            "last_type": {"$last": "$event_type"},
+        }},
+        {"$match": {"$or": [
+            {"unfollows": {"$gte": 2}},
+            {"unfollows": {"$gte": 1}, "follows": {"$gte": 2}},
+        ]}},
+        {"$project": {"_id": 0}},
+    ]))
+    for r in rows:
+        r["changes"] = r["follows"] + r["unfollows"] - 1  # the first follow isn't a change
+        r["following_now"] = r["last_type"] == "followed"
+    rows.sort(key=lambda r: (-r["changes"], -(r["last_at"].timestamp() if isinstance(r["last_at"], datetime) else 0)))
+    return rows
+
+
+def get_repeat(page: int = 1, per_page: int = 30, search: str = "") -> dict:
+    rows = [r for r in _repeat_rows() if _matches(r, search)]
+    start = (page - 1) * per_page
+    data = [dict(r) for r in rows[start:start + per_page]]
+    for d in data:
+        for k in ("first_at", "last_at"):
+            if isinstance(d.get(k), datetime):
+                d[k] = d[k].isoformat()
+    return {"total": len(rows), "page": page, "per_page": per_page, "data": data}
+
+
 def get_stats() -> dict:
     db = get_db()
 
     # unique users who unfollowed and have NOT re-followed
     unfollowed_count = len(_unfollowed_rows())
+    followers = _ids("follower_snapshots")
+    following = _ids("following_snapshots")
+    repeat = _repeat_rows()
 
     return {
         "total_followers": db["follower_snapshots"].count_documents({}),
+        "total_following": db["following_snapshots"].count_documents({}),
         "total_followed_events": db["follower_events"].count_documents({"event_type": "followed"}),
         "total_unfollowed_events": unfollowed_count,
+        "mutual": len(followers & following),
+        "not_following_back": len(following - followers),
+        "fans": len(followers - following),
+        "repeat": len(repeat),
+        "repeat_following_now": sum(1 for r in repeat if r["following_now"]),
     }

@@ -92,13 +92,38 @@ export function onSessionExpired(fn: () => void): () => void {
   return () => expiredListeners.delete(fn);
 }
 
+const DEVICE_KEY = "gitpulse-device";
+
+/**
+ * A random id for this browser, kept in localStorage. The API uses it to tell
+ * "the same browser signed in again" (e.g. after the GitHub popup) from a new
+ * device, so one browser shows up as one session. It identifies nothing else.
+ */
+function deviceId(): string | null {
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id) {
+      id = crypto.randomUUID().replace(/-/g, "");
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  } catch {
+    return null; // storage blocked: the API falls back to one session per sign-in
+  }
+}
+
 /** fetch() for protected API routes: adds the ID token, retries once on 401. */
 export async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const user = firebaseAuth().currentUser;
+  const device = deviceId();
   const send = (token: string | null) =>
     fetch(url, {
       ...init,
-      headers: { ...(init.headers ?? {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: {
+        ...(init.headers ?? {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(device ? { "X-Device-Id": device } : {}),
+      },
     });
 
   // getIdToken() returns the cached token, refreshing it only when near expiry.
@@ -180,37 +205,59 @@ export interface AppUser {
   billing: Billing;
 }
 
-export type Plan = "free" | "pro";
+export type Plan = "free" | "pro" | "pro_max";
+export type PaidPlan = Exclude<Plan, "free">;
 
 export interface PaymentProvider {
   id: "razorpay" | "stripe";
   label: string;
   region: string;
+  /** Pro's price label */
   price: string;
-  /** false: not set up yet, shown as "coming soon" */
+  /** false: no tier is set up yet, shown as "coming soon" */
   available: boolean;
+  /** Price and availability of each paid tier with this gateway */
+  plans: Record<PaidPlan, { price: string; available: boolean }>;
+}
+
+export interface PlanLimits {
+  sync_every_hours: number;
+  /** null = no limit */
+  manual_syncs_per_day: number | null;
+  /** null = every repository */
+  analysis_repos: number | null;
+  hourly_followers: boolean;
 }
 
 export interface Billing {
   enabled: boolean;
   plan: Plan;
-  /** Pro given by an admin, without paying */
+  /** A plan given by an admin, without paying */
   granted: boolean;
-  /** The GitHub account their Pro is tied to */
+  granted_plan: PaidPlan | null;
+  /** The GitHub account their plan is tied to */
   pro_github_login: string | null;
-  /** Entitled to Pro, but a different GitHub account is connected now, so it's paused */
+  /** Entitled to a paid plan, but a different GitHub account is connected now, so it's paused */
   pro_on_other_github: boolean;
   subscription: {
     provider: "razorpay" | "stripe" | null;
+    plan: PaidPlan;
     status: "active" | "past_due" | "canceled" | "incomplete" | null;
     current_period_end: string | null;
     cancel_at_period_end: boolean;
     can_manage_payment: boolean;
   } | null;
   providers: PaymentProvider[];
-  limits: { free_sync_hours: number; pro_sync_hours: number };
-  /** Seconds until a Free user's "Sync now" works again; 0 = now. */
-  manual_sync_available_in: number;
+  plans: Record<Plan, PlanLimits>;
+  sync: {
+    /** When this user's plan next syncs on its own (UTC, ISO) */
+    next_scheduled_at: string;
+    manual_per_day: number | null;
+    /** null = no limit */
+    manual_left_today: number | null;
+    /** Why "Sync now" can't run, or null */
+    manual_blocked: { code: "sync_not_in_plan" | "sync_limit"; message: string } | null;
+  };
 }
 
 export type CheckoutStart =
@@ -225,11 +272,17 @@ export interface RazorpaySuccess {
 
 export const billingApi = {
   get: () => apiCall<Billing>("/api/billing"),
-  checkout: (provider: PaymentProvider["id"]) =>
+  checkout: (provider: PaymentProvider["id"], plan: PaidPlan) =>
     apiCall<CheckoutStart>("/api/billing/checkout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider }),
+      body: JSON.stringify({ provider, plan }),
+    }),
+  changePlan: (plan: PaidPlan) =>
+    apiCall<Billing>("/api/billing/change-plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan }),
     }),
   verifyRazorpay: (reply: RazorpaySuccess) =>
     apiCall<Billing>("/api/billing/razorpay/verify", {
@@ -287,8 +340,8 @@ export interface Member {
   avatar_url: string | null;
   last_seen_at: string | null;
   /** The plan they have, or will have when they sign up */
-  plan: "free" | "pro" | null;
-  /** Pro because of a subscription (not because they're an admin, or billing is off) */
+  plan: Plan | null;
+  /** On a paid plan because of a subscription (not because they're an admin, or billing is off) */
   paid: boolean;
   /** Pro given by an admin on the Access page */
   granted: boolean;
@@ -362,6 +415,11 @@ export const adminApi = {
   revoke: (email: string) =>
     apiCall<{ status: string }>(`/api/admin/invites/${encodeURIComponent(email)}`, { method: "DELETE" }),
   overview: () => apiCall<AdminOverview>("/api/admin/overview"),
+  /** Who's online, sessions, time spent; days and hours in this browser's time zone. */
+  insights: (days: number, includeAdmins: boolean) =>
+    apiCall<AdminInsights>(
+      `/api/admin/insights?days=${days}&include_admins=${includeAdmins}&tz=${-new Date().getTimezoneOffset()}`,
+    ),
   sessions: (status: SessionFilter, email?: string) =>
     apiCall<Session[]>(
       `/api/admin/sessions?status=${status}${email ? `&email=${encodeURIComponent(email)}` : ""}`,
@@ -378,7 +436,7 @@ export const adminApi = {
 
 // ── Admin console ───────────────────────────────────────────────────────────
 
-export type SessionFilter = "active" | "signed_in" | "ended" | "all";
+export type SessionFilter = "active" | "signed_in";
 
 /** One sign-in on one device (every token refreshed from it shares it). */
 export interface Session {
@@ -386,15 +444,17 @@ export interface Session {
   email: string;
   signed_in_at: string | null;
   last_seen_at: string | null;
+  /** Time spent on this device in this sign-in (counted in 2-minute blocks). */
+  active_minutes: number;
   ip: string;
   user_agent: string;
   browser: string;
   os: string;
   mobile: boolean;
-  /** Used in the last 15 minutes and not ended. */
+  /** Used in the last 5 minutes and not ended. */
   active: boolean;
   ended_at: string | null;
-  /** "self" (signed out), "admin:<email>", or "password" (an admin set a new one). */
+  /** "self" (signed out), "admin:<email>", "password" (an admin set a new one) or "replaced". */
   ended_by: string | null;
   /** The admin's own session, on this device. */
   current: boolean;
@@ -409,11 +469,14 @@ export interface AdminOverview {
     github_connected: number;
     needs_reconnect: number;
   };
-  plans: { free: number; pro_paid: number; pro_granted: number; pro_other: number };
-  activity: { active_now: number; day: number; week: number; month: number };
-  daily: { day: string; signups: number; sign_ins: number }[];
-  browsers: { name: string; count: number }[];
-  systems: { name: string; count: number }[];
+  plans: {
+    free: number;
+    /** On a paid plan (either tier) through a subscription / an admin's grant / admins and billing off */
+    pro_paid: number;
+    pro_granted: number;
+    pro_other: number;
+    by_tier: Record<Plan, number>;
+  };
   reconnect: {
     email: string;
     login: string | null;
@@ -429,7 +492,51 @@ export interface AdminOverview {
     error: string | null;
     finished_at: string | null;
   }[];
-  recent_sign_ins: Session[];
+}
+
+export interface PersonUsage {
+  email: string;
+  admin: boolean;
+  /** Used GitPulse in the last 5 minutes. */
+  online: boolean;
+  last_seen_at: string | null;
+  /** Devices still signed in. */
+  devices: number;
+  last_device: string | null;
+  /** Sign-ins in the period. */
+  sessions: number;
+  minutes: number;
+  active_days: number;
+  joined_at: string | null;
+}
+
+export interface AdminInsights {
+  days: number;
+  include_admins: boolean;
+  totals: {
+    online_now: number;
+    open_devices: number;
+    /** Sign-ins in the period, admins included; the split is always given. */
+    sessions: number;
+    sessions_admins: number;
+    sessions_members: number;
+    minutes: number;
+    avg_session_minutes: number;
+    /** Average minutes per person on the days they used it. */
+    avg_daily_minutes: number;
+    people_active: number;
+    dau: number;
+    wau: number;
+    mau: number;
+    new_accounts: number;
+  };
+  daily: { day: string; people: number; minutes: number; sessions: number }[];
+  hours: { hour: number; minutes: number }[];
+  browsers: { name: string; count: number }[];
+  systems: { name: string; count: number }[];
+  people: PersonUsage[];
+  tracked: { name: string; count: number; about: string }[];
+  tracking_since: string | null;
 }
 
 export type GitHubPreview = {
@@ -464,6 +571,8 @@ export const githubApi = {
 export const authApi = {
   /** The API's record of the signed-in user; 403 means signed in but no access. */
   me: () => apiCall<AppUser>("/api/auth/me"),
+  /** "Still here": keeps online status and time spent current (see Presence). */
+  ping: () => apiCall<{ ok: boolean }>("/api/auth/ping", { method: "POST" }),
 
   signUp: async (email: string, password: string, name: string) => {
     const cred = await createUserWithEmailAndPassword(firebaseAuth(), email.trim(), password);

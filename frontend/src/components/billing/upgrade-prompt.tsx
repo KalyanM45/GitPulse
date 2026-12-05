@@ -75,7 +75,7 @@ export function UpgradePrompt() {
                   <Sparkles className="size-4 text-indigo-lift" /> Upgrade to Pro
                 </div>
                 <p className="mt-1 text-[12.5px] text-ink-3">
-                  You&apos;re on Free: GitHub analytics only, no AI analysis.
+                  You&apos;re on Free: data refreshes every other day, and there&apos;s no &ldquo;Sync now&rdquo;.
                 </p>
               </div>
               <div className="flex shrink-0 gap-0.5">
@@ -115,7 +115,7 @@ export function UpgradePrompt() {
                       {p.id === "razorpay" ? "Razorpay" : "Stripe"} <span className="text-ink-3">· {p.region}</span>
                     </div>
                     <div className="text-[12px] text-ink-3">
-                      {p.price} · {p.label}
+                      Pro {p.plans.pro.price} · Pro Max {p.plans.pro_max.price}
                     </div>
                   </div>
                   {p.available ? (

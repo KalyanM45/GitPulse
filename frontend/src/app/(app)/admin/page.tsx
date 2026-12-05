@@ -1,36 +1,18 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Github,
-  Inbox,
-  RefreshCw,
-  UserRound,
-  Users,
-  Zap,
-} from "lucide-react";
-import dynamic from "next/dynamic";
+import { AlertTriangle, CheckCircle2, Crown, Github, Inbox, RefreshCw, Users } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
-import { ActivityTable } from "@/components/admin/activity-chart-table";
-import { DeviceIcon, SessionState } from "@/components/admin/session-bits";
+import type { ReactNode } from "react";
+import { Bars } from "@/components/admin/bars";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { KpiGrid } from "@/components/dashboard/kpi";
 import { Panel, PanelHeader } from "@/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Skeleton, StatusPill } from "@/components/ui/primitives";
-import { adminApi, authMessage, type AdminOverview, type Session } from "@/lib/auth";
-import { ACCENT } from "@/lib/chart-palette";
+import { adminApi, authMessage, type AdminOverview } from "@/lib/auth";
 import { relativeTime } from "@/lib/format";
 
-// Recharts on its own chunk: the figures above render first.
-const ActivityChart = dynamic(() => import("@/components/admin/activity-chart").then((m) => m.ActivityChart), {
-  ssr: false,
-  loading: () => <div className="mx-6 h-64 animate-pulse rounded-xl bg-white/[0.03]" />,
-});
-
+/** Members, GitHub connections, plans and syncs. Who's online and usage live in Sessions. */
 export default function AdminOverviewPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin", "overview"],
@@ -47,19 +29,6 @@ export default function AdminOverviewPage() {
         loading={isLoading}
         kpis={[
           {
-            label: "Active now",
-            value: data?.activity.active_now,
-            icon: Zap,
-            tone: "positive",
-            sub: "Used GitPulse in the last 15 minutes",
-          },
-          {
-            label: "Active today",
-            value: data?.activity.day,
-            icon: UserRound,
-            sub: data ? `${data.activity.week} this week · ${data.activity.month} this month` : undefined,
-          },
-          {
             label: "Members",
             value: data?.people.members,
             icon: Users,
@@ -75,21 +44,28 @@ export default function AdminOverviewPage() {
                 : "All connections working"
               : undefined,
           },
+          {
+            label: "Paid plans",
+            value: data ? data.plans.pro_paid + data.plans.pro_granted + data.plans.pro_other : undefined,
+            icon: Crown,
+            sub: data
+              ? `${data.plans.by_tier.pro} Pro · ${data.plans.by_tier.pro_max} Pro Max · ${data.plans.pro_paid} paying`
+              : undefined,
+          },
+          {
+            label: "Access requests",
+            value: data?.people.pending_requests,
+            icon: Inbox,
+            sub: "Waiting for a decision",
+          },
         ]}
       />
 
       {data ? <Attention data={data} /> : <Skeleton className="h-28 w-full rounded-2xl" />}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Activity data={data} />
+        <SyncHealth data={data} />
         <Plans data={data} />
-      </div>
-
-      <SyncHealth data={data} />
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Devices data={data} />
-        <RecentSignIns sessions={data?.recent_sign_ins} />
       </div>
     </div>
   );
@@ -166,51 +142,16 @@ function AttentionRow({ icon, title, detail, action }: { icon: ReactNode; title:
   );
 }
 
-// ── Activity over time ──────────────────────────────────────────────────────
-
-function Activity({ data }: { data: AdminOverview | undefined }) {
-  const [view, setView] = useState<"chart" | "table">("chart");
-  const total = data?.daily.reduce((n, d) => n + d.sign_ins, 0) ?? 0;
-  return (
-    <Panel className="pb-4">
-      <PanelHeader
-        title="Sign-ins and new accounts"
-        description={
-          data
-            ? `${total} sign-in${total === 1 ? "" : "s"} in the last 30 days. Sign-ins are counted from when session tracking was switched on.`
-            : undefined
-        }
-        action={
-          <Tabs value={view} onValueChange={(v) => setView(v as "chart" | "table")}>
-            <TabsList>
-              <TabsTrigger value="chart">Chart</TabsTrigger>
-              <TabsTrigger value="table">Table</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        }
-      />
-      {!data ? (
-        <div className="px-6">
-          <Skeleton className="h-64 w-full" />
-        </div>
-      ) : view === "chart" ? (
-        <ActivityChart data={data.daily} />
-      ) : (
-        <ActivityTable data={data.daily} />
-      )}
-    </Panel>
-  );
-}
-
 // ── Plans ───────────────────────────────────────────────────────────────────
 
 function Plans({ data }: { data: AdminOverview | undefined }) {
   const rows = data
     ? [
-        { label: "Free", value: data.plans.free, hint: "Sync once every 48 hours" },
-        { label: "Pro, paying", value: data.plans.pro_paid, hint: "Active subscription" },
-        { label: "Pro, given by an admin", value: data.plans.pro_granted, hint: "No payment" },
-        { label: "Pro, other", value: data.plans.pro_other, hint: "Admins, or billing switched off" },
+        { label: "Free", value: data.plans.by_tier.free, hint: "Syncs every 48 hours" },
+        { label: "Pro", value: data.plans.by_tier.pro, hint: "Syncs twice a day, 3 on-demand" },
+        { label: "Pro Max", value: data.plans.by_tier.pro_max, hint: "Every 2 hours; includes admins" },
+        { label: "Paying", value: data.plans.pro_paid, hint: "Active subscription, either tier" },
+        { label: "Given by an admin", value: data.plans.pro_granted, hint: "No payment" },
       ]
     : [];
   return (
@@ -220,35 +161,6 @@ function Plans({ data }: { data: AdminOverview | undefined }) {
         {!data ? <Skeleton className="h-40 w-full" /> : <Bars rows={rows} total={data.people.members} />}
       </div>
     </Panel>
-  );
-}
-
-/** Horizontal bars in one hue: these are amounts, not categories to tell apart. */
-function Bars({ rows, total }: { rows: { label: string; value: number; hint?: string }[]; total: number }) {
-  const max = Math.max(1, ...rows.map((r) => r.value));
-  return (
-    <ul className="space-y-3.5">
-      {rows.map((r) => (
-        <li key={r.label} className="space-y-1.5">
-          <div className="flex items-baseline justify-between gap-3 text-[13px]">
-            <span className="text-ink-2">
-              {r.label}
-              {r.hint && <span className="ml-1.5 text-[11.5px] text-ink-3">{r.hint}</span>}
-            </span>
-            <span className="tabular-nums text-ink">
-              {r.value}
-              {total > 0 && <span className="ml-1 text-[11.5px] text-ink-3">{Math.round((r.value / total) * 100)}%</span>}
-            </span>
-          </div>
-          <div className="h-1.5 rounded-full bg-white/[0.05]">
-            <div
-              className="h-full rounded-full transition-[width] duration-700"
-              style={{ width: `${(r.value / max) * 100}%`, background: ACCENT, minWidth: r.value ? 6 : 0 }}
-            />
-          </div>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -296,78 +208,6 @@ function SyncHealth({ data }: { data: AdminOverview | undefined }) {
             </tbody>
           </table>
         </div>
-      )}
-    </Panel>
-  );
-}
-
-// ── Devices ─────────────────────────────────────────────────────────────────
-
-function Devices({ data }: { data: AdminOverview | undefined }) {
-  const [by, setBy] = useState<"browsers" | "systems">("browsers");
-  const rows = (data?.[by] ?? []).map((r) => ({ label: r.name, value: r.count }));
-  const total = rows.reduce((n, r) => n + r.value, 0);
-  return (
-    <Panel className="pb-5">
-      <PanelHeader
-        title="Devices"
-        description="Sessions used in the last 30 days."
-        action={
-          <Tabs value={by} onValueChange={(v) => setBy(v as "browsers" | "systems")}>
-            <TabsList>
-              <TabsTrigger value="browsers">Browser</TabsTrigger>
-              <TabsTrigger value="systems">System</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        }
-      />
-      <div className="px-6">
-        {!data ? (
-          <Skeleton className="h-32 w-full" />
-        ) : rows.length ? (
-          <Bars rows={rows} total={total} />
-        ) : (
-          <p className="text-[13px] text-ink-3">No sessions recorded yet.</p>
-        )}
-      </div>
-    </Panel>
-  );
-}
-
-// ── Recent sign-ins ─────────────────────────────────────────────────────────
-
-function RecentSignIns({ sessions }: { sessions: Session[] | undefined }) {
-  return (
-    <Panel className="pb-3">
-      <PanelHeader
-        title="Recent sign-ins"
-        action={
-          <Link href="/admin/sessions" className="text-[13px] font-medium text-indigo-lift hover:text-white">
-            All sessions
-          </Link>
-        }
-      />
-      {!sessions ? (
-        <div className="px-6 pb-3">
-          <Skeleton className="h-32 w-full" />
-        </div>
-      ) : !sessions.length ? (
-        <p className="px-6 pb-3 text-[13px] text-ink-3">No sign-ins recorded yet.</p>
-      ) : (
-        <ul className="divide-y divide-hairline">
-          {sessions.map((s) => (
-            <li key={s.id} className="flex items-center gap-3 px-6 py-2.5">
-              <DeviceIcon s={s} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] text-ink">{s.email}</p>
-                <p className="text-[12px] text-ink-3">
-                  {s.browser} on {s.os} · {s.signed_in_at ? relativeTime(s.signed_in_at) : "—"}
-                </p>
-              </div>
-              <SessionState s={s} />
-            </li>
-          ))}
-        </ul>
       )}
     </Panel>
   );

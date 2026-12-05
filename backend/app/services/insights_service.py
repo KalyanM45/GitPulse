@@ -45,6 +45,8 @@ def _as_date(v) -> date | None:
 def _sync_days(db) -> list[date]:
     """Days on which a sync stored repository data (each writes star snapshots)."""
     rows = db["star_snapshots"].aggregate([
+        # Backfilled history (from stargazer dates) isn't a sync.
+        {"$match": {"backfilled": {"$ne": True}}},
         {"$group": {"_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$captured_at"}}}},
     ])
     return sorted(d for d in (_as_date(r["_id"]) for r in rows) if d)

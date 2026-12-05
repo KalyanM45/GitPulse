@@ -22,7 +22,7 @@ backend/app/
 ├── lambda_handler.py    AWS Lambda entry points: api (Mangum) and worker
 ├── metrics.py           CloudWatch custom metrics (Embedded Metric Format log lines)
 ├── billing/
-│   ├── plans.py         Free vs Pro: who is Pro, when a sync is due, the Sync-now limit
+│   ├── plans.py         Free / Pro / Pro Max: who has which, sync slots, the Sync-now cap
 │   ├── service.py       The `billing` field on users; applying gateway updates safely
 │   ├── razorpay.py      Razorpay subscriptions, checkout verification, webhooks
 │   └── stripe.py        Stripe Checkout, Billing Portal, webhooks
@@ -126,8 +126,9 @@ frontend switches on `code` and shows `message`.
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | `/api/billing` | user | `{enabled, plan, subscription, providers[], limits, manual_sync_available_in}` |
-| POST | `/api/billing/checkout` | user | `{provider: razorpay\|stripe}` → Stripe: `{url}` to redirect to; Razorpay: `{key_id, subscription_id}` for Checkout. `409` if already Pro, `404` if billing is off. |
+| GET | `/api/billing` | user | `{enabled, plan, granted, granted_plan, subscription, providers[] (with per-tier plans), plans (limits per tier), sync {next_scheduled_at, manual_per_day, manual_left_today, manual_blocked}}` |
+| POST | `/api/billing/checkout` | user | `{provider: razorpay\|stripe, plan: pro\|pro_max}` → Stripe: `{url}` to redirect to; Razorpay: `{key_id, subscription_id}` for Checkout. `409` if already on a paid plan, `404` if billing is off. |
+| POST | `/api/billing/change-plan` | user | `{plan: pro\|pro_max}` switches the live subscription's tier (Stripe prorated; Razorpay upgrade now / downgrade at cycle end). `409` `no_subscription`, `same_plan` or `change_not_supported` (Razorpay UPI). |
 | POST | `/api/billing/razorpay/verify` | user | Razorpay Checkout's signed reply; verified, then the subscription is read back and must belong to this user (`403` otherwise) |
 | POST | `/api/billing/cancel` | user | Cancel at the end of the paid period (either gateway) |
 | POST | `/api/billing/portal` | user | Stripe Billing Portal URL (card, invoices) |
@@ -177,8 +178,9 @@ billing {                 present once a checkout has started
 }
 ```
 
-Pro = billing enabled is off, or an admin, or `status` active/past_due, or
-canceled with `current_period_end` still ahead. Every update is the subscription
+A paid plan = `status` active/past_due, or canceled with `current_period_end`
+still ahead; its tier is `billing.plan` (pro or pro_max, from the gateway's price
+or plan id). Billing off, or an admin, means Pro Max. Every update is the subscription
 as read back from the gateway's API, and a subscription that doesn't grant Pro
 never replaces a different one that does (late events about an abandoned checkout
 can't take Pro away).

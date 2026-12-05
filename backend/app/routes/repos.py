@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Query, HTTPException
-from ..services import repo_service
+from ..services import repo_health_service, repo_service
 
 router = APIRouter(prefix="/api", tags=["repos"])
 
@@ -18,6 +18,12 @@ def repos_overview():
         return repo_service.get_overview()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/repos/attention")
+def repos_attention():
+    """Issues and pull requests waiting for the owner, with open-work totals."""
+    return repo_health_service.get_attention()
 
 
 @router.get("/repos")

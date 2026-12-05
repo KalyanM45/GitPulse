@@ -53,8 +53,8 @@ flowchart LR
 | Trigger | Mechanism | Notes |
 |---|---|---|
 | Right after connecting GitHub | A background job (`sync_jobs` tracks progress): the API invokes the sync-worker Lambda asynchronously, or starts a thread when run locally | One job per user at a time, enforced atomically; a job stuck for 30 min is treated as dead |
-| "Sync" button | The same background job; the browser polls its progress | Free plan: once per `FREE_SYNC_INTERVAL_HOURS` (429 `sync_limit` otherwise); Pro: any time |
-| Every 3 hours | EventBridge → worker `sync_all`: stops stalled jobs, then starts a job for each account whose last *full* sync is old enough for its plan | Free every 48h, Pro every 3h (configurable) |
+| "Sync" button | The same background job; the browser polls its progress | Free: not available (429 `sync_not_in_plan`); Pro: 3 per UTC day (429 `sync_limit` after); Pro Max: any time. A press made while a sync runs isn't counted |
+| Every 2 hours, on the hour UTC | EventBridge → worker `sync_all`: stops stalled jobs, then starts a job for each account whose last *full* sync finished before its plan's latest slot | Pro Max every 2h; Pro 00:00 and 12:00 UTC; Free 00:00 UTC on even dates (30th → 2nd after a 31-day month) |
 | Hourly | EventBridge → worker `sync_followers`: followers only, Pro users | Locally: the in-process scheduler (`ENABLE_SCHEDULER`) |
 
 Every finished sync writes `SyncSucceeded` / `SyncFailed` / `SyncReconnectNeeded`

@@ -32,17 +32,22 @@ parameter_overrides = [
   "SmtpHost=smtp.gmail.com",
   "SmtpUser=",
   "SmtpPassword=",
-  # Billing: leave false until the gateways below are set up.
-  "BillingEnabled=false",
+  # Billing: Free / Pro / Pro Max (backend/app/billing/plans.py). Each gateway
+  # needs one plan/price per paid tier; a tier without one shows "coming soon".
+  "BillingEnabled=true",
   "RazorpayKeyId=",
   "RazorpayKeySecret=",
   "RazorpayWebhookSecret=",
   "RazorpayPlanId=",
   "RazorpayPriceLabel=₹199 / 6 months",
+  "RazorpayPlanIdProMax=",
+  "RazorpayPriceLabelProMax=₹499 / 6 months",
   "StripeSecretKey=",
   "StripeWebhookSecret=",
   "StripePriceId=",
   "StripePriceLabel=$9 / 6 months",
+  "StripePriceIdProMax=",
+  "StripePriceLabelProMax=$19 / 6 months",
   # CloudWatch
   "LogRetentionDays=14",
   "AlarmEmail=",
@@ -73,6 +78,15 @@ parameter_overrides = [
   "AccessMode=admins",            # only AdminEmails can sign in
   "AdminEmails=you@example.com",
   "SchedulesEnabled=false",       # no scheduled syncs; use Sync in the app
-  "BillingEnabled=false",         # or true with Razorpay/Stripe TEST keys
+  "BillingEnabled=true",          # with Razorpay/Stripe TEST keys and test plans
+  "RazorpayKeyId=",
+  "RazorpayKeySecret=",
+  "RazorpayWebhookSecret=",
+  "RazorpayPlanId=",
+  "RazorpayPlanIdProMax=",
+  "StripeSecretKey=",
+  "StripeWebhookSecret=",
+  "StripePriceId=",
+  "StripePriceIdProMax=",
   "LogRetentionDays=7",
 ]

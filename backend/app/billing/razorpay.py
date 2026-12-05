@@ -8,11 +8,16 @@ it current afterwards (renewals, failed charges, cancellation).
 
 Razorpay setup (Dashboard):
   1. Account & Settings → API Keys → RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET
-  2. Subscriptions → Plans → a monthly plan → RAZORPAY_PLAN_ID
+  2. Subscriptions → Plans → a plan per tier → RAZORPAY_PLAN_ID (Pro) and
+     RAZORPAY_PLAN_ID_PRO_MAX (Pro Max)
   3. Account & Settings → Webhooks → URL <API>/api/billing/webhooks/razorpay, a
      secret of your choosing → RAZORPAY_WEBHOOK_SECRET, and the subscription.*
      events (activated, charged, pending, halted, cancelled, completed, paused,
      resumed, updated)
+
+Switching tier updates the subscription's plan. Razorpay allows that only for
+subscriptions paid by card; for UPI Autopay it refuses, and the user is told to
+cancel and subscribe again once the paid period ends.
 """
 
 import hashlib
@@ -56,12 +61,23 @@ def _call(method: str, path: str, json: dict | None = None) -> dict:
     return r.json()
 
 
-def start_checkout(user: dict) -> dict:
+def plan_id_for(plan: str) -> str:
+    return config.RAZORPAY_PLAN_ID_PRO_MAX if plan == "pro_max" else config.RAZORPAY_PLAN_ID
+
+
+def plan_for(plan_id: str | None) -> str:
+    if plan_id and plan_id == config.RAZORPAY_PLAN_ID_PRO_MAX:
+        return "pro_max"
+    return "pro"
+
+
+def start_checkout(user: dict, plan: str = "pro") -> dict:
     """Create a subscription; the browser opens Razorpay Checkout with what's returned."""
-    if not config.RAZORPAY_PLAN_ID:
+    plan_id = plan_id_for(plan)
+    if not plan_id:
         raise BillingError(400, "provider_unavailable", "Payments through Razorpay aren't set up.")
     sub = _call("POST", "/subscriptions", {
-        "plan_id": config.RAZORPAY_PLAN_ID,
+        "plan_id": plan_id,
         "total_count": config.RAZORPAY_TOTAL_COUNT,
         "customer_notify": 1,
         "notes": {"user_id": str(user["_id"])},
@@ -85,6 +101,28 @@ def verify_checkout(user: dict, payment_id: str, subscription_id: str, signature
     sub = _call("GET", f"/subscriptions/{subscription_id}")
     if (sub.get("notes") or {}).get("user_id") != str(user["_id"]):
         raise BillingError(403, "not_your_subscription", "That subscription belongs to another account.")
+    _apply(sub)
+
+
+def change_plan(user: dict, plan: str) -> None:
+    """Move the subscription to the other tier: an upgrade now, a downgrade when the
+    current cycle ends (it's already paid for)."""
+    b = user.get("billing") or {}
+    plan_id = plan_id_for(plan)
+    if not plan_id:
+        raise BillingError(400, "provider_unavailable", "That plan isn't available through Razorpay yet.")
+    try:
+        sub = _call("PATCH", f"/subscriptions/{b['subscription_id']}", {
+            "plan_id": plan_id,
+            "schedule_change_at": "now" if plan == "pro_max" else "cycle_end",
+            "customer_notify": 1,
+        })
+    except BillingError as e:
+        if e.code != "provider_error":
+            raise
+        raise BillingError(409, "change_not_supported",
+                           "Razorpay can't switch plans on this subscription (UPI Autopay doesn't allow it). "
+                           "Cancel it, and subscribe to the other plan when the paid period ends.")
     _apply(sub)
 
 
@@ -127,4 +165,5 @@ def _apply(sub: dict, cancel_at_period_end: bool | None = None) -> None:
         "provider_status": sub.get("status"),
         "current_period_end": from_timestamp(sub.get("current_end") or sub.get("ended_at")),
         "cancel_at_period_end": cancel_at_period_end,
+        "plan": plan_for(sub.get("plan_id")),
     })

@@ -14,13 +14,13 @@ const SECTIONS = [
     href: "/admin",
     label: "Overview",
     icon: Activity,
-    description: "Who uses GitPulse, how often, and what needs your attention.",
+    description: "Members, GitHub connections, plans, syncs, and what needs your attention.",
   },
   {
     href: "/admin/sessions",
     label: "Sessions",
     icon: MonitorSmartphone,
-    description: "Every device that is signed in. End a session, or sign someone out everywhere.",
+    description: "Who's online, when people were last seen, how much they use GitPulse, and every signed-in device.",
   },
   {
     href: "/admin/access",

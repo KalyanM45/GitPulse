@@ -104,6 +104,13 @@ def get_traffic_series(repo: str) -> list[dict]:
 # calls, so this is ~8 requests in flight: fast, and well inside what GitHub
 # allows (it asks clients to stay far below 100 concurrent requests).
 _PARALLEL_REPOS = 8
+
+# Fields written by repo_health_service (issues, pull requests, releases).
+_HEALTH_KEYS = (
+    "open_issues_only", "open_prs", "bot_prs_open", "waiting_count",
+    "median_issue_close_hours", "median_pr_merge_hours", "releases_count",
+    "release_downloads", "latest_release", "health_synced_at",
+)
 _FAILED = object()  # a call that raised (but not a traffic error: those are kept)
 
 
@@ -192,7 +199,7 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
             {"name": r["name"]},
             {
                 "_id": 0, "stars": 1, "commits_last_year": 1, "commits_total": 1,
-                "branches": 1, "watchers": 1,
+                "branches": 1, "watchers": 1, "license": 1, **{k: 1 for k in _HEALTH_KEYS},
             },
         ) or {}
 
@@ -263,6 +270,10 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
             "popular_paths": popular_paths,
             "stars_since_last_sync": stars_delta,
             "synced_at": synced_at,
+            # Filled in by repo_health_service after this step; carried over so a
+            # failed health check leaves the last known figures in place.
+            **{k: prev[k] for k in _HEALTH_KEYS if k in prev},
+            "license": ((r.get("license") or {}).get("spdx_id") or prev.get("license") or ""),
         }
         col.replace_one({"name": r["name"]}, doc, upsert=True)
 
@@ -367,17 +378,61 @@ def get_repo(name: str) -> dict | None:
     return get_db()["repo_snapshots"].find_one({"name": name}, {"_id": 0, "owner_id": 0})
 
 
+_STAR_POINTS = 240
+
+
 def get_star_history(repo_name: str) -> list:
-    docs = list(
-        get_db()["star_snapshots"]
-        .find({"repo": repo_name}, {"_id": 0, "stars": 1, "captured_at": 1})
-        .sort("captured_at", 1)
-        .limit(100)
-    )
+    """Stars over time: one point per day (the day's last), thinned to at most
+    _STAR_POINTS evenly spaced points so years of backfilled history stay light."""
+    by_day: dict[str, dict] = {}
+    for d in (get_db()["star_snapshots"]
+              .find({"repo": repo_name}, {"_id": 0, "stars": 1, "captured_at": 1})
+              .sort("captured_at", 1)):
+        key = d["captured_at"].date().isoformat() if hasattr(d.get("captured_at"), "date") else str(d.get("captured_at"))
+        by_day[key] = d
+    docs = list(by_day.values())
+    if len(docs) > _STAR_POINTS:
+        step = len(docs) / _STAR_POINTS
+        docs = [docs[int(i * step)] for i in range(_STAR_POINTS - 1)] + [docs[-1]]
     for d in docs:
         if hasattr(d.get("captured_at"), "isoformat"):
             d["captured_at"] = d["captured_at"].isoformat()
     return docs
+
+
+STALE_AFTER_DAYS = 365
+
+
+def repo_hygiene(rows: list[dict], now: datetime | None = None) -> dict:
+    """Upkeep checks over the repositories the user owns (forks left out):
+    untouched for a year, and public ones missing a description, license or topics,
+    which is what people look for before trusting or finding a project."""
+    now = now or datetime.now(timezone.utc)
+
+    def ref(r):
+        return {"name": r["name"], "html_url": r.get("html_url", "")}
+
+    def pushed(r):
+        v = r.get("pushed_at")
+        if isinstance(v, str) and v:
+            return datetime.fromisoformat(v.replace("Z", "+00:00"))
+        if isinstance(v, datetime):
+            return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+        return None
+
+    live = [r for r in rows if not r.get("is_archived")]
+    public = [r for r in live if not r.get("is_private")]
+    stale = [r for r in live if pushed(r) and (now - pushed(r)).days > STALE_AFTER_DAYS]
+    stale.sort(key=lambda r: pushed(r))
+    return {
+        "checked": len(rows),
+        "archived": len(rows) - len(live),
+        "stale": [ref(r) for r in stale],
+        "no_description": [ref(r) for r in live if not (r.get("description") or "").strip()],
+        "no_license": [ref(r) for r in public if not r.get("license")],
+        "no_topics": [ref(r) for r in public if not r.get("topics")],
+        "public": len(public),
+    }
 
 
 def get_overview() -> dict:
@@ -388,7 +443,8 @@ def get_overview() -> dict:
         "total_views": 0, "total_views_unique": 0, "total_clones": 0,
         "total_clones_unique": 0, "total_commits_year": 0, "total_commits": 0,
         "total_branches": 0, "traffic_days_recorded": 0,
-        "top_languages": [], "most_starred": [], "most_viewed": [], "synced_at": None,
+        "top_languages": [], "primary_languages": [], "hygiene": repo_hygiene([]),
+        "most_starred": [], "most_viewed": [], "synced_at": None,
     }
 
     proj = {
@@ -432,6 +488,18 @@ def get_overview() -> dict:
                 }},
                 {"$sort": {"bytes": -1}},
                 {"$limit": 8},
+            ],
+            # Repositories by their main language. Byte counts favour whatever is
+            # bulkiest (notebooks, vendored code), so this counts repositories.
+            "primary_languages": [
+                {"$match": {"is_fork": {"$ne": True}, "language": {"$nin": ["", None]}}},
+                {"$group": {"_id": "$language", "count": {"$sum": 1}}},
+                {"$sort": {"count": -1, "_id": 1}},
+            ],
+            "hygiene": [
+                {"$match": {"is_fork": {"$ne": True}}},
+                {"$project": {"_id": 0, "name": 1, "html_url": 1, "description": 1, "topics": 1,
+                              "license": 1, "pushed_at": 1, "is_archived": 1, "is_private": 1}},
             ],
             "most_starred": [{"$sort": {"stars": -1}}, {"$limit": 10}, {"$project": proj}],
             "most_viewed": [
@@ -492,12 +560,20 @@ def get_overview() -> dict:
         for d in result.get("languages", [])
     ]
 
+    primary = result.get("primary_languages") or []
+    # Eight named slices at most; the rest are one "Other".
+    primary_languages = [{"name": d["_id"], "count": d["count"]} for d in primary[:7]]
+    if len(primary) > 7:
+        primary_languages.append({"name": "Other", "count": sum(d["count"] for d in primary[7:])})
+
     latest = result.get("latest") or []
     synced_at = latest[0]["synced_at"].isoformat() if latest and latest[0].get("synced_at") else None
 
     return {
         **stats,
         "top_languages": top_languages,
+        "primary_languages": primary_languages,
+        "hygiene": repo_hygiene(result.get("hygiene") or []),
         "most_starred": result.get("most_starred", []),
         "most_viewed": result.get("most_viewed", []),
         "synced_at": synced_at,

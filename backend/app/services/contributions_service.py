@@ -1,6 +1,14 @@
 from datetime import datetime, timezone
 from ..tenant import tenant_db as get_db
-from .github_service import fetch_contributions_graphql, fetch_user_created_year
+import logging
+
+from .github_service import (
+    fetch_contributions_by_repository,
+    fetch_contributions_graphql,
+    fetch_user_created_year,
+)
+
+log = logging.getLogger(__name__)
 from ..tenant import current
 
 
@@ -38,6 +46,19 @@ def sync_contributions() -> dict:
         }
         col.replace_one({"year": year}, doc, upsert=True)
         years_synced += 1
+
+    # Where the last 12 months went, per repository, organizations included. Its
+    # own collection: a document without `year` in `contributions` would be
+    # removed by the legacy clean-up above.
+    try:
+        by_repo = fetch_contributions_by_repository(username)
+        db["contribution_repos"].replace_one(
+            {"kind": "last_year"},
+            {"kind": "last_year", "synced_at": synced_at, "repos": by_repo},
+            upsert=True,
+        )
+    except Exception:
+        log.warning("Could not read contributions by repository.", exc_info=True)
 
     return {
         "synced_at":           synced_at.isoformat(),
@@ -90,3 +111,21 @@ def get_contributions_year(year: int) -> dict | None:
     if doc and doc.get("synced_at"):
         doc["synced_at"] = doc["synced_at"].isoformat()
     return doc
+
+
+def get_contributions_by_repository() -> dict:
+    """Last 12 months of contributions per repository, most first. Repositories
+    the user owns are marked, so organization and outside work stand apart."""
+    doc = get_db()["contribution_repos"].find_one({"kind": "last_year"}, {"_id": 0, "owner_id": 0}) or {}
+    me = current().github_login.lower()
+    repos = [{**r, "own": r.get("owner", "").lower() == me} for r in doc.get("repos", [])]
+    # The public demo shows only public repositories.
+    if current().public_repos is not None:
+        repos = [r for r in repos if not r.get("is_private")]
+    synced = doc.get("synced_at")
+    return {
+        "repos": repos,
+        "total": sum(r["total"] for r in repos),
+        "outside_total": sum(r["total"] for r in repos if not r["own"]),
+        "synced_at": synced.isoformat() if hasattr(synced, "isoformat") else synced,
+    }

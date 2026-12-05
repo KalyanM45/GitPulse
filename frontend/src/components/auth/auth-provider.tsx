@@ -17,6 +17,7 @@ import { UPGRADE_PROMPT_KEY } from "@/lib/plans";
 import { AuthApiError, authApi, onAccessChanged, onSessionExpired, type AppUser, type User } from "@/lib/auth";
 import { firebaseAuth } from "@/lib/firebase";
 import { clearPersistedCache } from "@/lib/persist";
+import { Presence } from "./presence";
 
 /**
  * loading        working out who is signed in
@@ -156,7 +157,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({ status, user, appUser, reloadAppUser, refresh, signOut }),
     [status, user, appUser, reloadAppUser, refresh, signOut],
   );
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {/* Signed in with access: check in while the app is in use. */}
+      {status === "authenticated" && <Presence />}
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthContextValue {

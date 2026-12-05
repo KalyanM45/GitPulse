@@ -1,7 +1,7 @@
 "use client";
 
 import { MonitorSmartphone, Smartphone } from "lucide-react";
-import { Badge, StatusPill } from "@/components/ui/primitives";
+import { StatusPill } from "@/components/ui/primitives";
 import type { Session } from "@/lib/auth";
 
 export function DeviceIcon({ s }: { s: Session }) {
@@ -14,7 +14,6 @@ export function DeviceIcon({ s }: { s: Session }) {
 }
 
 export function SessionState({ s }: { s: Session }) {
-  if (s.ended_at) return <Badge tone="neutral">Ended</Badge>;
-  if (s.active) return <StatusPill tone="positive">Active</StatusPill>;
+  if (s.active) return <StatusPill tone="positive">Online</StatusPill>;
   return <StatusPill tone="neutral">Signed in</StatusPill>;
 }
