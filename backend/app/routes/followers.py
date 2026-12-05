@@ -1,10 +1,11 @@
 import logging
 
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException
 from ..services import follower_service, following_service
 from ..services import sync_runner
 from ..services import profile_service, sync_state
-from .. import config, database
+from .. import access, config, database
+from ..auth.deps import require_user
 from ..billing import plans
 from ..tenant import current
 
@@ -21,10 +22,14 @@ def get_profile(refresh: bool = Query(False)):
     every single page load; it must not wait on a third-party API. `?refresh=1`
     forces a live fetch for the rare case where the profile has just changed.
     """
+    # A live fetch costs a GitHub call: a few an hour, then the stored profile.
+    if refresh and not access.allow(f"profile-refresh:{current().user_id}", 10, 3600):
+        refresh = False
     try:
         return profile_service.get_profile(force=refresh)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        log.exception("Couldn't load the profile")
+        raise HTTPException(status_code=500, detail="Couldn't load your profile. Please try again.")
 
 
 @router.get("/sync-status")
@@ -39,11 +44,13 @@ def sync_status():
 
 
 @router.post("/sync")
-def trigger_sync():
+def trigger_sync(user: dict = Depends(require_user)):
     """Sync in this request. Local use and scripts; the app itself starts a
-    background job (POST /api/github/sync), which also works on Lambda."""
-    user = database.get_db()["users"].find_one({"_id": current().token_owner})
-    if user and plans.manual_sync_wait(user) is not None:
+    background job (POST /api/github/sync), which also works on Lambda.
+
+    The limit is the caller's plan: not the plan of whoever's GitHub token the
+    account syncs with (people sharing a GitHub account don't share a plan)."""
+    if plans.manual_sync_wait(user) is not None:
         raise HTTPException(429, {"code": "sync_limit",
                                   "message": f"On the Free plan you can sync once every {config.FREE_SYNC_INTERVAL_HOURS} hours. "
                                              "Upgrade to Pro to sync any time."})

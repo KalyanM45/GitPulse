@@ -1,23 +1,22 @@
+import logging
+
 from fastapi import APIRouter, Query, HTTPException
 from ..services import repo_service
 
 router = APIRouter(prefix="/api", tags=["repos"])
+log = logging.getLogger(__name__)
 
-
-@router.post("/repos/sync")
-def sync_repos():
-    try:
-        return repo_service.sync_repos()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+# No per-part sync here: syncing is POST /api/github/sync (or /api/sync), where
+# the plan's limits apply.
 
 
 @router.get("/repos/overview")
 def repos_overview():
     try:
         return repo_service.get_overview()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        log.exception("Repository request failed")
+        raise HTTPException(status_code=500, detail="Something went wrong. Please try again.")
 
 
 @router.get("/repos")

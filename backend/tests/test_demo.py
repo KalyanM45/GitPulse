@@ -102,7 +102,7 @@ def test_private_repo_is_unreachable_by_name(client):
 def test_demo_is_read_only(client):
     seed()
     assert client.post("/demo/api/sync").status_code == 403
-    assert client.post("/demo/api/repos/sync").status_code == 403
+    assert client.post("/demo/api/repos/sync").status_code in (403, 404, 405)  # no such write any more
 
 
 def test_demo_info_is_public_profile_only(client):

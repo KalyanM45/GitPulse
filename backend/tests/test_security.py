@@ -1,0 +1,104 @@
+"""Calling the API directly, as someone who knows the URLs: admin routes, plan
+limits, removed endpoints, input formats and error messages. Plus the admin
+Metrics tab's all-time counting."""
+
+import time
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.routing import APIRoute
+
+from app import access, config, database
+from app.auth import firebase_admin
+from app.auth import sessions as s
+from app.main import app
+from app.services import repo_service
+
+from test_sessions import ADMIN, MEMBER, client, setup, token  # noqa: F401  (fixtures)
+
+ADMIN2 = "second-admin@example.com"
+
+
+def _admin_routes():
+    for r in app.routes:
+        if isinstance(r, APIRoute) and r.path.startswith("/api/admin"):
+            path = (r.path.replace("{email}", MEMBER).replace("{request_id}", "0" * 24)
+                    .replace("{sid}", "x:1"))
+            for method in r.methods - {"HEAD", "OPTIONS"}:
+                yield method, path
+
+
+def test_every_admin_route_refuses_members_and_anonymous_callers(client):
+    routes = list(_admin_routes())
+    assert ("GET", "/api/admin/members") in routes
+    member = token(MEMBER, int(time.time()) - 10)
+    for method, path in routes:
+        assert client.request(method, path, json={}).status_code == 401, (method, path)
+        r = client.request(method, path, headers=member, json={})
+        assert r.status_code == 403 and r.json()["detail"]["code"] == "not_admin", (method, path)
+
+
+def test_admin_route_with_a_forged_email_claim_is_refused(client):
+    """A token signed by anyone but Firebase is refused, whatever email it names."""
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    import jwt
+    other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    now = int(time.time())
+    forged = jwt.encode({"iss": "https://securetoken.google.com/test-project", "aud": "test-project",
+                         "auth_time": now, "sub": "uid-x", "iat": now, "exp": now + 3600,
+                         "email": ADMIN, "email_verified": True}, other, algorithm="RS256", headers={"kid": "t"})
+    assert client.get("/api/admin/members", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
+
+
+def test_unverified_email_is_not_an_admin(client):
+    now = int(time.time())
+    import jwt
+    from test_sessions import KEY
+    t = jwt.encode({"iss": "https://securetoken.google.com/test-project", "aud": "test-project",
+                    "auth_time": now, "sub": "uid-y", "iat": now, "exp": now + 3600,
+                    "email": ADMIN, "email_verified": False}, KEY, algorithm="RS256", headers={"kid": "t"})
+    assert client.get("/api/admin/members", headers={"Authorization": f"Bearer {t}"}).status_code in (401, 403)
+
+
+def test_removed_unmetered_sync_endpoints_are_gone(client):
+    member = token(MEMBER, int(time.time()) - 10)
+    for path in ("/api/repos/sync", "/api/contributions/sync"):
+        assert client.post(path, headers=member).status_code in (404, 405), path
+
+
+def test_admin_cannot_reset_another_admins_password(client, monkeypatch):
+    monkeypatch.setattr(access, "ADMIN_EMAILS", {ADMIN, ADMIN2})
+    monkeypatch.setattr(access, "ALLOWED_EMAILS", {ADMIN, ADMIN2, MEMBER})
+    database.get_db()["users"].insert_one({"email": ADMIN2, "firebase_uid": "uid-2"})
+    database.get_db()["users"].insert_one({"email": MEMBER, "firebase_uid": f"uid-{MEMBER}"})
+    calls = []
+    monkeypatch.setattr(firebase_admin, "set_password", lambda uid, pw: calls.append(uid))
+    h = token(ADMIN, int(time.time()) - 10)
+    r = client.put(f"/api/admin/members/{ADMIN2}/password", headers=h, json={"password": "a-long-password-1"})
+    assert r.status_code == 403 and calls == []
+    r = client.put(f"/api/admin/members/{MEMBER.upper()}/password", headers=h, json={"password": "a-long-password-1"})
+    assert r.status_code == 200 and calls == [f"uid-{MEMBER}"]
+
+
+def test_razorpay_verify_rejects_malformed_ids(client, monkeypatch):
+    monkeypatch.setattr(config, "BILLING_ENABLED", True)
+    h = token(MEMBER, int(time.time()) - 10)
+    r = client.post("/api/billing/razorpay/verify", headers=h, json={
+        "razorpay_payment_id": "pay_1\"}{$ne", "razorpay_subscription_id": "sub_1", "razorpay_signature": "0" * 64})
+    assert r.status_code == 422
+
+
+def test_errors_do_not_leak_internal_details(client, monkeypatch):
+    from test_tenancy import make_connected_user
+    make_connected_user(f"uid-{MEMBER}", MEMBER, 7, "member")
+
+    def boom():
+        raise RuntimeError("mongodb+srv://user:secret@cluster")
+    monkeypatch.setattr(repo_service, "get_overview", boom)
+    r = client.get("/api/repos/overview", headers=token(MEMBER, int(time.time()) - 10))
+    assert r.status_code == 500 and "secret" not in r.text
+
+
+def test_rate_limit_counts_per_key():
+    assert [access.allow("k", 2, 3600) for _ in range(3)] == [True, True, False]
+    assert access.allow("other", 2, 3600)

@@ -114,7 +114,12 @@ class PasswordBody(BaseModel):
 @router.put("/api/admin/members/{email}/password")
 def admin_set_password(email: str, body: PasswordBody, admin: dict = Depends(require_admin)):
     """Give a member a new password (Firebase never stores one that can be read)."""
-    user = database.get_db()["users"].find_one({"email": access.normalize_email(email)}, {"firebase_uid": 1})
+    email = access.normalize_email(email)
+    if access.is_admin(email) and email != admin.get("email"):
+        # One admin's session (or a stolen one) shouldn't be able to take over another admin.
+        raise HTTPException(403, {"code": "admin_password",
+                                  "message": "Another admin's password can only be changed by them."})
+    user = database.get_db()["users"].find_one({"email": email}, {"firebase_uid": 1})
     if not user or not user.get("firebase_uid"):
         raise HTTPException(404, {"code": "not_a_member", "message": "They haven't signed up yet."})
     try:
