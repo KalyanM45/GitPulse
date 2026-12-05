@@ -8,6 +8,7 @@ import { Bars } from "@/components/admin/bars";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { KpiGrid } from "@/components/dashboard/kpi";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { usePaged } from "@/components/ui/data-table";
 import { Skeleton, StatusPill } from "@/components/ui/primitives";
 import { adminApi, authMessage, type AdminOverview } from "@/lib/auth";
 import { relativeTime } from "@/lib/format";
@@ -159,6 +160,7 @@ const SYNC_TONE = { done: "positive", running: "brand", failed: "negative", neve
 const SYNC_LABEL = { done: "Synced", running: "Syncing", failed: "Failed", never: "Never synced" };
 
 function SyncHealth({ data }: { data: AdminOverview | undefined }) {
+  const { shown, pager } = usePaged(data?.accounts ?? [], 10);
   return (
     <Panel className="pb-2">
       <PanelHeader
@@ -172,6 +174,7 @@ function SyncHealth({ data }: { data: AdminOverview | undefined }) {
       ) : !data.accounts.length ? (
         <p className="px-6 pb-5 text-[13px] text-ink-3">Nobody has connected GitHub yet.</p>
       ) : (
+        <>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-[13px]">
             <thead className="text-left text-[11.5px] text-ink-3">
@@ -183,7 +186,7 @@ function SyncHealth({ data }: { data: AdminOverview | undefined }) {
               </tr>
             </thead>
             <tbody>
-              {data.accounts.map((a) => (
+              {shown.map((a) => (
                 <tr key={a.login ?? a.people.join()} className="border-b border-hairline last:border-0 align-top">
                   <td className="px-6 py-3 font-medium text-ink">@{a.login}</td>
                   <td className="px-3 py-3 text-ink-2">{a.people.join(", ")}</td>
@@ -197,6 +200,8 @@ function SyncHealth({ data }: { data: AdminOverview | undefined }) {
             </tbody>
           </table>
         </div>
+        {pager}
+        </>
       )}
     </Panel>
   );

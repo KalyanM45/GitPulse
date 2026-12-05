@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { usePaged } from "@/components/ui/data-table";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { Tooltip } from "@/components/ui/overlays";
 import { ACCENT } from "@/lib/chart-palette";
@@ -28,9 +29,8 @@ import { cn } from "@/lib/utils";
 const SHOWN = 6;
 
 export function AttentionPanel({ data, loading }: { data: Attention | undefined; loading?: boolean }) {
-  const [all, setAll] = useState(false);
   const items = data?.items ?? [];
-  const shown = all ? items : items.slice(0, SHOWN);
+  const { shown, pager } = usePaged(items, SHOWN);
 
   return (
     <Panel>
@@ -74,16 +74,7 @@ export function AttentionPanel({ data, loading }: { data: Attention | undefined;
               <AttentionRow key={`${it.repo}#${it.number}`} item={it} />
             ))}
           </ul>
-          {items.length > SHOWN && (
-            <button
-              type="button"
-              onClick={() => setAll((v) => !v)}
-              className="flex w-full items-center justify-center gap-1.5 border-t border-hairline py-3 text-[12.5px] font-medium text-ink-3 transition-colors hover:text-ink"
-            >
-              {all ? "Show fewer" : `Show all ${items.length}`}
-              <ChevronDown className={cn("size-3.5 transition-transform", all && "rotate-180")} />
-            </button>
-          )}
+          {pager}
         </>
       )}
     </Panel>
@@ -249,6 +240,7 @@ export function HygienePanel({ data, loading }: { data: RepoHygiene | undefined;
 function HygieneRow({ label, detail, repos }: { label: string; detail: string; repos: RepoLink[] }) {
   const [open, setOpen] = useState(false);
   const ok = repos.length === 0;
+  const { shown, pager } = usePaged(repos, 12);
   return (
     <li>
       <button
@@ -276,8 +268,9 @@ function HygieneRow({ label, detail, repos }: { label: string; detail: string; r
         {!ok && <ChevronDown className={cn("size-3.5 text-ink-3 transition-transform", open && "rotate-180")} />}
       </button>
       {open && !ok && (
+        <>
         <div className="flex flex-wrap gap-1.5 px-6 pb-4 pl-[60px]">
-          {repos.map((r) => (
+          {shown.map((r) => (
             <a
               key={r.name}
               href={r.html_url}
@@ -289,6 +282,8 @@ function HygieneRow({ label, detail, repos }: { label: string; detail: string; r
             </a>
           ))}
         </div>
+        {pager}
+        </>
       )}
     </li>
   );

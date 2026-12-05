@@ -256,6 +256,26 @@ export function SortHeader<S extends string>({
 
 /* ── Pagination ────────────────────────────────────────────────────────────── */
 
+/**
+ * Pages through a list that is already in memory, so a long table keeps its
+ * height instead of growing. Goes back to page 1 when the list changes length
+ * (a search or filter) or `resetKey` changes (a new sort). `pager` is null when
+ * everything fits on one page.
+ */
+export function usePaged<T>(rows: T[], perPage = 10, resetKey?: unknown) {
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [rows.length, resetKey]);
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  const current = Math.min(page, pages);
+  return {
+    shown: rows.slice((current - 1) * perPage, current * perPage),
+    pager:
+      rows.length > perPage ? (
+        <Pagination page={current} perPage={perPage} total={rows.length} onPage={setPage} />
+      ) : null,
+  };
+}
+
 export function Pagination({
   page,
   perPage,

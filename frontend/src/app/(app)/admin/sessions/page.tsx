@@ -22,6 +22,7 @@ import { DeviceIcon, SessionState } from "@/components/admin/session-bits";
 import type { DailyMetric } from "@/components/admin/usage-charts";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { KpiGrid } from "@/components/dashboard/kpi";
+import { usePaged } from "@/components/ui/data-table";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { Switch, Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
@@ -180,6 +181,7 @@ function SessionsTab() {
 // ── People: online, last seen, usage ────────────────────────────────────────
 
 function People({ data, onPick }: { data: AdminInsights | undefined; onPick: (email: string) => void }) {
+  const { shown: people, pager } = usePaged(data?.people ?? [], 10);
   return (
     <Panel className="pb-2">
       <PanelHeader
@@ -197,6 +199,7 @@ function People({ data, onPick }: { data: AdminInsights | undefined; onPick: (em
       ) : !data.people.length ? (
         <p className="px-6 pb-5 text-[13px] text-ink-3">Nobody to show{data.include_admins ? "" : " without admins"}.</p>
       ) : (
+        <>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[880px] text-[13px]">
             <thead className="text-left text-[11.5px] text-ink-3">
@@ -212,7 +215,7 @@ function People({ data, onPick }: { data: AdminInsights | undefined; onPick: (em
               </tr>
             </thead>
             <tbody className="tabular-nums">
-              {data.people.map((p) => (
+              {people.map((p) => (
                 <tr key={p.email} className="border-b border-hairline last:border-0 hover:bg-white/[0.02]">
                   <td className="px-6 py-3">
                     <button
@@ -248,6 +251,8 @@ function People({ data, onPick }: { data: AdminInsights | undefined; onPick: (em
             </tbody>
           </table>
         </div>
+        {pager}
+        </>
       )}
     </Panel>
   );
@@ -280,9 +285,11 @@ function DailyUse({ data }: { data: AdminInsights | undefined }) {
 
 function DailyTable({ data }: { data: AdminInsights["daily"] }) {
   const rows = [...data].reverse().filter((d) => d.people || d.minutes || d.sessions);
+  const { shown, pager } = usePaged(rows, 7);
   if (!rows.length) return <p className="px-6 pb-6 text-[13px] text-ink-3">No activity in this period.</p>;
   return (
-    <div className="max-h-60 overflow-y-auto px-6 pb-4">
+    <>
+    <div className="px-6 pb-4">
       <table className="w-full text-[13px]">
         <thead className="text-left text-[11.5px] text-ink-3">
           <tr>
@@ -293,7 +300,7 @@ function DailyTable({ data }: { data: AdminInsights["daily"] }) {
           </tr>
         </thead>
         <tbody className="tabular-nums text-ink-2">
-          {rows.map((d) => (
+          {shown.map((d) => (
             <tr key={d.day} className="border-t border-hairline">
               <td className="py-1.5">{dayLabel(d.day)}</td>
               <td className="py-1.5 text-right">{comma(d.people)}</td>
@@ -304,6 +311,8 @@ function DailyTable({ data }: { data: AdminInsights["daily"] }) {
         </tbody>
       </table>
     </div>
+    {pager}
+    </>
   );
 }
 
@@ -342,6 +351,7 @@ function Devices({ data }: { data: AdminInsights | undefined }) {
 
 function Tracked({ data }: { data: AdminInsights | undefined }) {
   const total = data?.tracked.reduce((n, r) => n + r.count, 0) ?? 0;
+  const { shown: tracked, pager } = usePaged(data?.tracked ?? [], 8);
   return (
     <Panel className="pb-3">
       <PanelHeader
@@ -353,10 +363,11 @@ function Tracked({ data }: { data: AdminInsights | undefined }) {
           <Skeleton className="h-32 w-full" />
         </div>
       ) : (
-        <div className="max-h-72 overflow-y-auto px-6">
+        <>
+        <div className="px-6">
           <table className="w-full text-[13px]">
             <tbody>
-              {data.tracked.map((r) => (
+              {tracked.map((r) => (
                 <tr key={r.name} className="border-b border-hairline last:border-0 align-top">
                   <td className="py-2 pr-3">
                     <span className="font-mono text-[12px] text-ink">{r.name}</span>
@@ -368,6 +379,8 @@ function Tracked({ data }: { data: AdminInsights | undefined }) {
             </tbody>
           </table>
         </div>
+        {pager}
+        </>
       )}
     </Panel>
   );
@@ -395,6 +408,7 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
 
   const q = query.trim().toLowerCase();
   const rows = (data ?? []).filter((s) => !q || s.email.includes(q));
+  const { shown, pager } = usePaged(rows, 10, filter);
   // Narrowed to one person: offer to sign them out everywhere.
   const person = q && rows.length && rows.every((s) => s.email === rows[0].email) ? rows[0].email : null;
 
@@ -481,6 +495,7 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
             description={q ? "Nobody matching that email in this list." : "Nothing in this list right now."}
           />
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-[13px]">
               <thead className="text-left text-[11.5px] text-ink-3">
@@ -496,7 +511,7 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
                 </tr>
               </thead>
               <tbody>
-                {rows.map((s) => (
+                {shown.map((s) => (
                   <tr key={s.id} className="border-b border-hairline last:border-0 hover:bg-white/[0.02]">
                     <td className="px-6 py-3">
                       <button
@@ -544,6 +559,8 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
               </tbody>
             </table>
           </div>
+          {pager}
+          </>
         )}
       </Panel>
     </div>

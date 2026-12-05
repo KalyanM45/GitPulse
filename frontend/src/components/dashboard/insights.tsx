@@ -725,6 +725,8 @@ function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; load
   const p = data ? (data.profile_views ?? NO_PROFILE_VIEWS) : undefined;
   const days = data?.range.days ?? 30;
   const tracking = !!p?.tracking_since;
+  // The first read is only a baseline: a day's gain needs a read the day before.
+  const knownDays = p?.series.filter((d) => d.views != null).length ?? 0;
   const change =
     p && p.previous_gained != null && p.previous_gained > 0 ? (p.gained - p.previous_gained) / p.previous_gained : null;
   return (
@@ -754,16 +756,13 @@ function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; load
             items={[
               {
                 label: "Views",
-                value: tracking ? comma(p.gained) : "—",
+                value: knownDays ? comma(p.gained) : "—",
                 extra: <Delta change={change} label={`${comma(p.previous_gained ?? 0)} views in the ${days} days before`} />,
               },
               { label: "All-time count", value: p.total != null ? comma(p.total) : "—", sub: "As the counter shows it" },
               {
                 label: "Daily average",
-                value: (() => {
-                  const known = p.series.filter((d) => d.views != null).length;
-                  return known ? comma(Math.round(p.gained / known)) : "—";
-                })(),
+                value: knownDays ? comma(Math.round(p.gained / knownDays)) : "—",
               },
               {
                 label: "Tracking since",
@@ -771,12 +770,16 @@ function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; load
               },
             ]}
           />
-          {tracking ? (
+          {knownDays ? (
             <div className="border-t border-hairline pt-5">
               <ProfileBars views={p} bucketDays={data!.range.bucket_days} />
             </div>
           ) : (
-            <Empty>Your view counter was found. Daily figures start after the next sync.</Empty>
+            <Empty>
+              {tracking
+                ? `Counting started ${dayLabel(p.tracking_since!)}. GitPulse reads your counter once a day, so daily views show from the next day's read.`
+                : "Your view counter was found. GitPulse starts counting at the next sync."}
+            </Empty>
           )}
         </>
       )}

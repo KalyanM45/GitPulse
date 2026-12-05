@@ -1,11 +1,8 @@
 "use client";
 
 import {
-  BookMarked,
   Eye,
   GitCommitHorizontal,
-  GitPullRequest,
-  MessageSquare,
   Star,
   UserRound,
   Users,
@@ -83,9 +80,11 @@ export default function DashboardPage() {
 
   const yearData = useContributionYear(activeYear);
 
-  const t = attention.data?.totals;
   const pv = ins?.profile_views;
-  // Eight cards in two even rows: reach over the chosen range, then what needs doing now.
+  // Counter readings with a day's gain behind them; the first read is only a baseline.
+  const pvDays = pv?.series.filter((d) => d.views != null).length ?? 0;
+  // Only headline reach for the chosen range. Day-to-day checks (replies, open
+  // PRs, upkeep) live in "Needs attention" at the bottom of the page.
   const kpis: Kpi[] = [
     {
       label: "Followers",
@@ -115,12 +114,14 @@ export default function DashboardPage() {
     },
     {
       label: "Profile views",
-      value: pv?.tracking_since ? pv.gained : undefined,
+      value: pv?.total ?? undefined,
       icon: UserRound,
       sub: pv
-        ? pv.tracking_since
-          ? `${within}${pv.total != null ? ` · ${comma(pv.total)} all time` : ""}`
-          : "Add a view counter to your README"
+        ? pv.total == null
+          ? "Add a view counter to your README"
+          : pvDays
+            ? `+${comma(pv.gained)} ${within}`
+            : "All time · daily gains start tomorrow"
         : undefined,
     },
     {
@@ -128,27 +129,6 @@ export default function DashboardPage() {
       value: ins?.rhythm.contributions,
       icon: GitCommitHorizontal,
       sub: ins ? `on ${comma(ins.rhythm.active_days)} days ${within}` : undefined,
-    },
-    {
-      label: "Needs your reply",
-      value: t?.waiting,
-      icon: MessageSquare,
-      tone: t && t.waiting > 0 ? "negative" : "positive",
-      sub: t ? (t.waiting ? "Issues and PRs waiting on you" : "Nobody is waiting on you") : undefined,
-    },
-    {
-      label: "Open pull requests",
-      value: t?.open_prs,
-      icon: GitPullRequest,
-      sub: t ? (t.bot_prs_open ? `${comma(t.bot_prs_open)} from bots` : `${comma(t.open_issues)} open issues`) : undefined,
-    },
-    {
-      label: "Repositories",
-      value: repos.data?.total_repos,
-      icon: BookMarked,
-      sub: repos.data
-        ? `${comma(repos.data.public_repos)} public · ${comma(repos.data.private_repos)} private`
-        : undefined,
     },
   ];
 
@@ -169,17 +149,9 @@ export default function DashboardPage() {
       />
 
       <div className="space-y-6">
-        <KpiGrid fourUp kpis={kpis} loading={insights.isLoading || repos.isLoading || attention.isLoading} />
+        <KpiGrid kpis={kpis} loading={insights.isLoading || repos.isLoading} />
         <HighlightsPanel data={ins} loading={insights.isLoading} />
       </div>
-
-      <Section title="Needs attention" description="What is waiting on you, and what could use a tidy-up">
-        <OpenWorkStrip data={attention.data} loading={attention.isLoading} />
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-          <AttentionPanel data={attention.data} loading={attention.isLoading} />
-          <HygienePanel data={repos.data?.hygiene} loading={repos.isLoading} />
-        </div>
-      </Section>
 
       <Section title="Trends" description={`How things moved ${within}`}>
         <TrendsPanels
@@ -237,6 +209,14 @@ export default function DashboardPage() {
           <ContributionHeatmap weeks={yearData.data?.weeks} loading={contrib.isLoading || yearData.isLoading} />
         </Panel>
         <RhythmPanel data={insights.data} loading={insights.isLoading} />
+      </Section>
+
+      <Section title="Needs attention" description="What is waiting on you, and what could use a tidy-up">
+        <OpenWorkStrip data={attention.data} loading={attention.isLoading} />
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <AttentionPanel data={attention.data} loading={attention.isLoading} />
+          <HygienePanel data={repos.data?.hygiene} loading={repos.isLoading} />
+        </div>
       </Section>
     </div>
   );

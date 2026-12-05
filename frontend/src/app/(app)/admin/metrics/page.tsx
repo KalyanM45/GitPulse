@@ -9,6 +9,7 @@ import { Bars } from "@/components/admin/bars";
 import type { MonthlyMetric } from "@/components/admin/usage-charts";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { KpiGrid } from "@/components/dashboard/kpi";
+import { usePaged } from "@/components/ui/data-table";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { Switch, Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, SearchInput, Skeleton } from "@/components/ui/primitives";
@@ -183,6 +184,7 @@ function People({ data }: { data: AdminMetrics | undefined }) {
       sort === "last_at" ? (y.last_at ?? "").localeCompare(x.last_at ?? "") : y[sort] - x[sort],
     );
   }, [data, query, sort]);
+  const { shown, pager } = usePaged(rows, 10, sort);
 
   return (
     <Panel className="pb-2">
@@ -210,6 +212,7 @@ function People({ data }: { data: AdminMetrics | undefined }) {
       ) : !rows.length ? (
         <p className="px-6 pb-5 text-[13px] text-ink-3">Nobody to show.</p>
       ) : (
+        <>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-[13px]">
             <thead className="text-left text-[11.5px] text-ink-3">
@@ -225,7 +228,7 @@ function People({ data }: { data: AdminMetrics | undefined }) {
               </tr>
             </thead>
             <tbody className="tabular-nums">
-              {rows.map((p) => (
+              {shown.map((p) => (
                 <tr key={p.email} className="border-b border-hairline last:border-0 hover:bg-white/[0.02]">
                   <td className="px-6 py-3">
                     <Link
@@ -262,6 +265,8 @@ function People({ data }: { data: AdminMetrics | undefined }) {
             </tbody>
           </table>
         </div>
+        {pager}
+        </>
       )}
     </Panel>
   );
