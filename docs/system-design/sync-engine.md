@@ -12,10 +12,20 @@ One full sync for one user (`services/sync_runner.run_full_sync`):
 | Step | GitHub calls | Stored as |
 |---|---|---|
 | 1. Profile | `GET /user` | `meta.profile:<user>` (cached 6 h; served instantly to every page) |
-| 2. Followers | `GET /users/{login}/followers` (paged) + GraphQL names | `follower_snapshots` + `follower_events` (diff) |
-| 3. Following | `GET /user/following` (paged) + GraphQL names | `following_snapshots` (order kept, "first seen" preserved) |
+| 2. Followers | `GET /users/{login}/followers` (paged) + GraphQL names | `follower_snapshots` + `follower_events` (diff, with a time window) |
+| 3. Following | `GET /user/following` (paged) + GraphQL names | `following_snapshots` (GitHub's order kept) |
 | 4. Repositories | `GET /user/repos`, then per repo: languages, traffic views/clones, referrers, popular paths, commit activity, commit count, branches, watchers | `repo_snapshots`, `traffic_daily`, `star_snapshots` |
-| 5. Contributions | GraphQL `contributionsCollection` per year since the account was created | `contributions` |
+| 5. Contributions | GraphQL `contributionsCollection` per year since the account was created, and contributions by repository for the last 12 months | `contributions`, `contribution_repos` |
+
+Repositories are fetched 8 at a time in parallel. Then three **optional** steps
+run; if one fails, the sync still succeeds with everything else (a revoked token
+still fails it):
+
+| Optional step | GitHub calls | Stored as |
+|---|---|---|
+| Issues and PRs (`repo_health_service`) | GraphQL, 8 repositories per request: open issues and PRs, releases, license | Figures on `repo_snapshots`; `attention_items` (replaced per repository checked) |
+| Star history backfill (`star_service`) | Stargazer dates, once per repository that hasn't been backfilled | `star_snapshots` marked `backfilled` |
+| Profile views (`profile_views_service`) | The profile README's view counter, at most once a day | `profile_views` |
 
 Finally `meta.sync:<user>` is stamped. Open browser tabs poll that timestamp and
 refresh when it moves.
@@ -34,8 +44,12 @@ flowchart LR
   GitHub's window stay stored.
 - **Followers:** the current list is diffed against the stored one by **GitHub
   user id**. Joins become `followed` events and departures become `unfollowed`
-  events. A changed login is recorded as a rename, never as an unfollow.
-- **Stars:** a snapshot per repository per sync gives star history.
+  events. A changed login is recorded as a rename, never as an unfollow. GitHub
+  never says when someone followed, so each event stores `since_at` (the previous
+  sync) and `event_at` (this one): the change happened in between. The first
+  sync's events are the baseline.
+- **Stars:** a snapshot per repository per sync, plus the backfilled history from
+  stargazer dates, gives star growth from the first star.
 
 ## Reliability rules
 
@@ -52,10 +66,10 @@ flowchart LR
 
 | Trigger | Mechanism | Notes |
 |---|---|---|
-| Right after connecting GitHub | A background job (`sync_jobs` tracks progress): the API invokes the sync-worker Lambda asynchronously, or starts a thread when run locally | One job per user at a time, enforced atomically; a job stuck for 30 min is treated as dead |
+| Right after connecting GitHub | A background job (`sync_jobs` tracks progress): the API invokes the sync-worker Lambda asynchronously, or starts a thread when run locally | One job per account at a time, enforced atomically; a job with no progress for 10 minutes is stopped (`sync_stalled`) |
 | "Sync" button | The same background job; the browser polls its progress | Free: not available (429 `sync_not_in_plan`); Pro: 3 per UTC day (429 `sync_limit` after); Pro Max: any time. A press made while a sync runs isn't counted |
 | Every 2 hours, on the hour UTC | EventBridge → worker `sync_all`: stops stalled jobs, then starts a job for each account whose last *full* sync finished before its plan's latest slot | Pro Max every 2h; Pro 00:00 and 12:00 UTC; Free 00:00 UTC on even dates (30th → 2nd after a 31-day month) |
-| Hourly | EventBridge → worker `sync_followers`: followers only, Pro users | Locally: the in-process scheduler (`ENABLE_SCHEDULER`) |
+| Hourly | EventBridge → worker `sync_followers`: followers only, for accounts with a Pro or Pro Max user, within the run's time budget | Locally: the in-process scheduler (`ENABLE_SCHEDULER`) |
 
 Every finished sync writes `SyncSucceeded` / `SyncFailed` / `SyncReconnectNeeded`
 and `SyncDurationSeconds` to CloudWatch (namespace `GitPulse`).

@@ -1,64 +1,76 @@
 # Low-Level Design
 
-> **Scope:** code structure, the API contract, the data schemas and the key
-> algorithms. Read the [High-Level Design](hld.md) first for the big picture.
+> **Scope:** code structure, request guards, the API contract, data schemas and
+> the key algorithms. Read the [High-Level Design](hld.md) first for the big picture.
 
 ## 1. Backend modules
 
 ```
 backend/app/
 ├── main.py              App assembly: middleware (CORS, gzip), routers, /demo mount, /health
-├── config.py            All settings, from environment variables
+├── config.py            Every setting, read from environment variables
 ├── database.py          Shared MongoClient (a connection pool), opened at startup
-├── indexes.py           Index definitions, created at startup
-├── tenant.py            Tenant context + ScopedCollection (per-user isolation)
-├── access.py            Who gets in (open, or admins-only on dev), members, plan grants
+├── indexes.py           Index definitions, created at startup and by the scheduler
+├── tenant.py            Tenant context + ScopedCollection (per-account isolation)
+├── access.py            Who gets in (open, or admins only), members list, plan grants
 ├── demo.py              Demo tenant resolution + read-only guard
-├── github_account.py    Connect/disconnect GitHub, token storage, legacy adoption
-├── cron.py              Scheduled syncs: dispatch() and sync_followers_for_pro() for the
-│                        Lambda worker; main() for `python -m app.cron` locally
+├── github_account.py    Connect/disconnect GitHub, token storage, account registry
+├── cron.py              Scheduled syncs: dispatch() (full syncs) and
+│                        sync_followers_for_pro() (hourly); main() for local runs
 ├── scheduler.py         Optional in-process hourly follower sync (local server only)
 ├── lambda_handler.py    AWS Lambda entry points: api (Mangum) and worker
 ├── metrics.py           CloudWatch custom metrics (Embedded Metric Format log lines)
+├── insights.py          Admin usage figures (Sessions tab)
+├── usage.py             Admin all-time totals (Metrics tab)
+├── models/follower.py   Follower snapshot and event documents
+├── auth/
+│   ├── firebase.py      Firebase ID-token verification (Google public keys)
+│   ├── firebase_admin.py Optional admin actions: set a password, revoke refresh tokens
+│   ├── sessions.py      One session per sign-in per device; activity and usage totals
+│   ├── deps.py          Guards: require_session → require_identity → require_user
+│   │                    → require_tenant / require_admin
+│   ├── users.py         The app's user record for each Firebase account
+│   └── crypto.py        Token encryption (Fernet)
 ├── billing/
-│   ├── plans.py         Free / Pro / Pro Max: who has which, sync slots, the Sync-now cap
+│   ├── plans.py         Free / Pro / Pro Max: limits, sync slots, the Sync-now cap
 │   ├── service.py       The `billing` field on users; applying gateway updates safely
 │   ├── razorpay.py      Razorpay subscriptions, checkout verification, webhooks
 │   └── stripe.py        Stripe Checkout, Billing Portal, webhooks
-├── auth/
-│   ├── firebase.py      Firebase ID-token verification (Google public keys)
-│   ├── deps.py          FastAPI guards: require_identity → require_user → require_tenant / require_admin
-│   ├── users.py         The app's user record for each Firebase account
-│   └── crypto.py        Token encryption (Fernet)
 ├── routes/              HTTP endpoints (thin: validate, call a service, shape the response)
-│   ├── auth.py          /api/auth/me, /api/github/*
-│   ├── access.py        /api/access/*, /api/admin/*
+│   ├── auth.py          /api/auth/*, /api/github/*
+│   ├── access.py        /api/access/status, /api/admin/members*
+│   ├── admin.py         /api/admin/overview, insights, metrics, sessions
 │   ├── billing.py       /api/billing/*
 │   ├── followers.py     /api/profile, /api/sync*, /api/followers*, /api/following
 │   ├── repos.py         /api/repos*
-│   ├── insights.py      /api/insights (dashboard trends)
+│   ├── insights.py      /api/insights
 │   └── contributions.py /api/contributions*
 └── services/            Business logic, all reading through tenant_db()
-    ├── github_service.py        GitHub REST/GraphQL client (current user's token)
-    ├── follower_service.py      Follower diffing, events, unfollower queries
-    ├── following_service.py     Following list
-    ├── repo_service.py          Repo stats, daily traffic store, overview aggregations
-    ├── contributions_service.py Contribution calendars per year
-    ├── profile_service.py       Cached GitHub profile
-    ├── sync_state.py            "Last synced" marker (polled by the browser)
-    └── sync_runner.py           Full sync orchestration + background jobs
+    ├── github_service.py         GitHub REST/GraphQL client (pooled session, Retry-After)
+    ├── follower_service.py       Follower diff, events with windows, relationships
+    ├── following_service.py      Following list
+    ├── repo_service.py           Repository stats, daily traffic, overview, upkeep
+    ├── repo_health_service.py    Open issues/PRs, releases, license; "waiting on you"
+    ├── star_service.py           Star history backfill from stargazer dates
+    ├── contributions_service.py  Contribution calendars per year; work by repository
+    ├── profile_service.py        Cached GitHub profile
+    ├── profile_views_service.py  Daily profile-view readings
+    ├── insights_service.py       Dashboard trends for a range
+    ├── sync_state.py             "Last synced" markers (polled by the browser)
+    └── sync_runner.py            Full sync orchestration + background jobs
 ```
 
 **Layering rule:** routes → services → `tenant_db()` → MongoDB. Services never
 receive a user id as a parameter. They read it from the tenant context, so
 scoping can't be skipped by mistake.
 
-## 2. Request guards (dependency chain)
+## 2. Request guards
 
 ```mermaid
 flowchart LR
-    req[Request] --> id[require_identity<br/>valid token, verified email]
-    id --> usr[require_user<br/>dev: admin? load user row]
+    req[Request] --> ses[require_session<br/>valid token, session not ended]
+    ses --> id[require_identity<br/>verified email]
+    id --> usr[require_user<br/>let in? load user row]
     usr --> ten[require_tenant<br/>GitHub connected? set tenant]
     usr --> adm[require_admin<br/>email in ADMIN_EMAILS]
     req --> demo[require_demo_tenant<br/>no sign-in, GET only, tenant = demo account]
@@ -66,72 +78,85 @@ flowchart LR
 
 | Guard | Fails with |
 |---|---|
-| `require_identity` | `401 not_authenticated` / `401 token_invalid` / `403 email_not_verified` / `503 auth_unavailable` |
-| `require_user` | `403 admins_only` (dev copy only) |
-| `require_tenant` | `409 github_not_connected` / `409 github_reconnect_required` |
+| `require_session` | `401 not_authenticated` · `401 token_invalid` · `401 session_ended` · `503 auth_unavailable` |
+| `require_identity` | `403 email_not_verified` |
+| `require_user` | `403 admins_only` (admins-only environments) |
+| `require_tenant` | `409 github_not_connected` · `409 github_reconnect_required` |
 | `require_admin` | `403 not_admin` |
-| `require_demo_tenant` | `403 demo_read_only` / `404 demo_unavailable` |
+| `require_demo_tenant` | `403 demo_read_only` · `404 demo_unavailable` |
 
 Errors use one shape: `{"detail": {"code": "...", "message": "..."}}`. The
 frontend switches on `code` and shows `message`.
 
 ## 3. API reference
 
-### Identity and onboarding
+### Identity, sessions and GitHub
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | `/api/auth/me` | user | Profile, GitHub connection, sync job, `last_synced_at`, `is_admin`, `billing` (plan, subscription, limits) |
-| POST | `/api/github/connect` | user | Body `{access_token}` from the OAuth popup. Verified with GitHub, encrypted and stored, first sync started. |
-| GET | `/api/github/sync` | user | Background sync progress `{status, step, steps[], error, error_code, result}` |
-| POST | `/api/github/sync` | user | Start a background sync (`409 sync_running` if one is running; `429 sync_limit` for a Free user within their interval). The app's Sync button uses this and polls. |
-| POST | `/api/github/disconnect` | user | Remove the stored token (history is kept) |
+| GET | `/api/auth/me` | user | Profile, GitHub connection, sync job, `last_synced_at`, `is_admin`, `billing` |
+| POST | `/api/auth/ping` | session | Presence check-in, about once a minute while the app is in use |
+| POST | `/api/auth/signout` | session | Ends this sign-in on the server; a copied token is refused from then on |
+| POST | `/api/github/preview` | user | Body `{access_token}`: who the token belongs to, before linking |
+| POST | `/api/github/connect` | user | Body `{access_token, confirmed}`: verified with GitHub, encrypted, stored; first sync started |
+| GET | `/api/github/sync` | user | Background sync progress `{status, step, steps[], detail, error, error_code, result}` |
+| POST | `/api/github/sync` | user | Start a background sync. `409 sync_running`; `429 sync_not_in_plan` (Free) or `429 sync_limit` (Pro, after 3 a day) |
+| POST | `/api/github/disconnect` | user | Remove the stored token; history is kept |
 
-### Access and members
+### Access and admin
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | `/api/access/status` | identity | `{has_access, mode: "open" \| "admins"}` for the signed-in account |
-| GET | `/api/admin/members` | admin | Everyone with an account (plus admins and plan grants), with GitHub status and plan |
-| PUT | `/api/admin/members/{email}/plan` | admin | Give Free / Pro / Pro Max without paying |
-| PUT | `/api/admin/members/{email}/password` | admin | Set a new password (needs the Firebase admin key) |
-| GET | `/api/admin/metrics?include_admins=` | admin | All-time totals: accounts by plan, people who used it, sessions, hours, per person, month by month (`usage.py`, `usage_totals`) |
+| GET | `/api/access/status` | identity | `{has_access, mode: "open" \| "admins"}` |
+| GET | `/api/admin/members` | admin | Everyone with an account or a plan, with GitHub status, plan and last seen |
+| PUT | `/api/admin/members/{email}/plan` | admin | Give Free, Pro or Pro Max without paying |
+| PUT | `/api/admin/members/{email}/password` | admin | Set a new password and end their sessions (needs the Firebase admin key) |
+| POST | `/api/admin/members/{email}/sign-out` | admin | End every session of that person |
+| GET | `/api/admin/overview` | admin | Members, connections, plans, broken connections and failed syncs |
+| GET | `/api/admin/insights?days=&include_admins=` | admin | Usage for a period: online, active, sessions, minutes, devices, day by day |
+| GET | `/api/admin/metrics?include_admins=` | admin | All-time totals: accounts by plan, people who used it, sessions, hours, month by month |
+| GET | `/api/admin/sessions` | admin | Signed-in devices (filterable) |
+| POST | `/api/admin/sessions/{sid}/end` | admin | End one session |
 
 ### Dashboard data (guard: tenant; also mounted read-only under `/demo/api/*`)
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/profile` | Cached GitHub profile (`?refresh=1` forces a refetch, at most 10 an hour per account) |
-| GET | `/api/sync-status` | `{last_sync_at}`, polled by open tabs |
-| POST | `/api/sync` | Full sync, inline (local use and scripts; too long for Lambda's 30 s API timeout on big accounts). Limited by the caller's own plan, like `/api/github/sync`. There is no per-part sync (`/api/repos/sync`, `/api/contributions/sync` were removed: they skipped the plan limit). |
-| GET | `/api/followers` | Current followers (paginated, searchable) |
-| GET | `/api/followers/stats` | Totals |
+| GET | `/api/profile` | Cached GitHub profile (`?refresh=1` refetches, at most 10 an hour per account) |
+| GET | `/api/sync-status` | `{last_sync_at, job}`, polled by open tabs |
+| POST | `/api/sync` | Full sync inline, for local runs and scripts; limited by the caller's plan |
+| GET | `/api/followers` | Current followers (paged, searchable) |
+| GET | `/api/followers/stats` | Totals and relationship counts |
 | GET | `/api/followers/unfollowed` | People who left and haven't come back |
+| GET | `/api/followers/relationships/{kind}` | `not_following_back`, `fans` or `mutual` |
+| GET | `/api/followers/repeat` | People who followed and unfollowed more than once |
 | GET | `/api/followers/{login}/history` | Follow/unfollow timeline for one person |
 | GET | `/api/following` | Accounts you follow, in GitHub's order |
-| GET | `/api/repos` | Repositories (paginated, sortable, filterable) |
-| GET | `/api/repos/overview` | Totals, languages, top repositories |
+| GET | `/api/repos` | Repositories (paged, sortable, filterable) |
+| GET | `/api/repos/overview` | Totals, languages by repository, top repositories, upkeep (`hygiene`) |
+| GET | `/api/repos/attention` | Open work figures and the issues and PRs waiting on you |
 | GET | `/api/repos/{name}` | One repository |
-| GET | `/api/repos/{name}/traffic` | Daily views/clones, all recorded history |
-| GET | `/api/repos/{name}/star-history` | Stars over time |
+| GET | `/api/repos/{name}/traffic` | Daily views and clones, all recorded history |
+| GET | `/api/repos/{name}/star-history` | Stars over time, from the first star |
 | GET | `/api/contributions` | Per-year totals (`?with_latest=true` embeds the newest year) |
 | GET | `/api/contributions/{year}` | Full calendar for one year |
-| GET | `/api/insights?days=7\|30\|90\|0` | Dashboard trends for a range (0 = all recorded): traffic, followers, stars, trending repositories, referrers, contribution rhythm |
+| GET | `/api/contributions/repositories` | Contributions by repository over the last 12 months |
+| GET | `/api/insights?days=7\|30\|90\|0` | Trends for a range (0 = all recorded): traffic, followers, stars, profile views, trending repositories, referrers, rhythm |
 
 ### Billing
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | `/api/billing` | user | `{enabled, plan, granted, granted_plan, subscription, providers[] (with per-tier plans), plans (limits per tier), sync {next_scheduled_at, manual_per_day, manual_left_today, manual_blocked}}` |
-| POST | `/api/billing/checkout` | user | `{provider: razorpay\|stripe, plan: pro\|pro_max}` → Stripe: `{url}` to redirect to; Razorpay: `{key_id, subscription_id}` for Checkout. `409` if already on a paid plan, `404` if billing is off. |
-| POST | `/api/billing/change-plan` | user | `{plan: pro\|pro_max}` switches the live subscription's tier (Stripe prorated; Razorpay upgrade now / downgrade at cycle end). `409` `no_subscription`, `same_plan` or `change_not_supported` (Razorpay UPI). |
-| POST | `/api/billing/razorpay/verify` | user | Razorpay Checkout's signed reply; verified, then the subscription is read back and must belong to this user (`403` otherwise) |
-| POST | `/api/billing/cancel` | user | Cancel at the end of the paid period (either gateway) |
-| POST | `/api/billing/portal` | user | Stripe Billing Portal URL (card, invoices) |
+| GET | `/api/billing` | user | `{enabled, plan, granted, granted_plan, subscription, providers[], plans, contact, sync {next_scheduled_at, manual_per_day, manual_left_today, manual_blocked}}` |
+| POST | `/api/billing/checkout` | user | `{provider, plan}` → Stripe `{url}` or Razorpay `{key_id, subscription_id}`. `404` when billing is off |
+| POST | `/api/billing/change-plan` | user | Switch the live subscription's tier |
+| POST | `/api/billing/razorpay/verify` | user | Razorpay Checkout's signed reply; the subscription is read back and must belong to the caller |
+| POST | `/api/billing/cancel` | user | Cancel at the end of the paid period |
+| POST | `/api/billing/portal` | user | Stripe Billing Portal URL |
 | POST | `/api/billing/webhooks/stripe` | **signature** | `Stripe-Signature` HMAC, 5-minute tolerance |
 | POST | `/api/billing/webhooks/razorpay` | **signature** | `X-Razorpay-Signature` HMAC of the raw body |
 
-Webhooks answer `400` for a bad signature and `500` when the update couldn't be
+Webhooks answer `400` for a bad signature and `500` when an update couldn't be
 applied, so the gateway retries.
 
 ### Other
@@ -141,74 +166,91 @@ applied, so the gateway retries.
 | GET | `/api/demo` | Public profile of the demo account (for the demo banner) |
 | GET | `/health` | Liveness. Never touches the database. |
 
+Interactive API docs (`/docs`) are served when running locally and turned off on Lambda.
+
 ## 4. Data schemas
 
-All per-user collections carry `owner_id: ObjectId` (→ `users._id`), and every
+GitHub data is stored once per GitHub account. Per-account collections carry
+`owner_id: ObjectId` (the account's data id, `users.github.data_id`), and every
 index on them starts with `owner_id`.
 
 ### `users`
 ```
 _id            ObjectId
-firebase_uid   string     unique: the Firebase account
-email          string     lower-cased, verified by Firebase
+firebase_uid   string     unique (sparse): the Firebase account
+email          string     unique, lower-cased, verified by Firebase
 name           string
-created_at     datetime
-last_seen_at   datetime   updated at most hourly
+created_at, last_seen_at  datetime
 github {                  present once connected
-  id           int        unique: one GitPulse account per GitHub account
-  login        string
-  name, avatar_url
+  id           int        the GitHub account
+  data_id      ObjectId   owner_id of the account's data
+  login, name, avatar_url
   token_enc    string     Fernet-encrypted OAuth token
   scopes       [string]
   connected_at datetime
+  token_revoked_at, token_revoked_reason   set when GitHub refuses the token
 }
+github_link    { id, login }   the GitHub account this login may connect, kept after disconnecting
 billing {                 present once a checkout has started
   provider             "razorpay" | "stripe"
-  subscription_id      string
-  customer_id          string    Stripe customer (portal, later checkouts)
+  plan                 "pro" | "pro_max"
+  subscription_id, customer_id
   status               "active" | "past_due" | "canceled" | "incomplete"
-  provider_status      string    the gateway's own status
+  provider_status      the gateway's own status
   current_period_end   datetime
   cancel_at_period_end bool
   updated_at           datetime
 }
 ```
 
-A paid plan = `status` active/past_due, or canceled with `current_period_end`
-still ahead; its tier is `billing.plan` (pro or pro_max, from the gateway's price
-or plan id). Billing off, or an admin, means Pro Max. Every update is the subscription
-as read back from the gateway's API, and a subscription that doesn't grant Pro
-never replaces a different one that does (late events about an abandoned checkout
-can't take Pro away).
+A subscription grants its plan while `status` is active or past_due, or canceled
+with `current_period_end` still ahead. Every update is the subscription as read
+back from the gateway, and a subscription that doesn't grant a plan never replaces
+one that does.
 
-### Access and jobs
+### Accounts, sessions and jobs
 ```
+github_accounts  { _id: github id, data_id, login }          GitHub account → its data
 pro_grants       { _id: email, granted, plan, granted_by, granted_at }
-rate_limits      { _id: "<key>|<window>", count, expires_at }   TTL-expired
-sync_jobs        { _id: user_id, status: "running" | "done" | "failed",
-                   step, started_at, finished_at, error }
+sessions         { _id: "<uid>:<auth_time>", uid, email, device_id, signed_in_at,
+                   first_seen_at, last_seen_at, last_slot, active_slots, ip,
+                   user_agent, ended_at, ended_by, expires_at }   TTL 90 days
+session_cutoffs  { _id: uid, valid_after, by }               "sign out everywhere"
+activity         { _id: "<uid>:<day>", uid, email, day, slots[], last_at, expires_at }
+                                                             TTL 400 days
+usage_totals     { _id: uid, email, sessions, minutes, active_days, first_at, last_at }
+                                                             never cleared
+rate_limits      { _id: "<key>|<window>", count, expires_at }   TTL
+sync_jobs        { _id: account, status: "running" | "done" | "failed", step,
+                   detail, started_at, progress_at, finished_at, error, error_code }
 ```
 
-### GitHub data (per user)
+### GitHub data (per account)
 ```
 follower_snapshots  { owner_id, github_id, login, name, avatar_url, html_url,
                       captured_at, previous_logins[], is_initial }
 follower_events     { owner_id, github_id, login, name, avatar_url, html_url,
-                      event_type: "followed" | "unfollowed", event_at }
+                      event_type: "followed" | "unfollowed",
+                      since_at, event_at }        happened between since_at and event_at
 following_snapshots { owner_id, github_id, login, name, avatar_url, html_url,
                       position, captured_at }
 repo_snapshots      { owner_id, name, full_name, description, is_private, is_fork,
-                      stars, forks, watchers, languages{}, topics[],
+                      is_archived, stars, forks, watchers, languages{}, topics[],
                       commits_total, commits_last_year, branches,
-                      traffic_views_total, traffic_clones_total,          ← GitHub's 14 days
-                      views_all_time, clones_all_time, traffic_days_recorded, ← accumulated
+                      traffic_views_total, traffic_clones_total,             GitHub's 14 days
+                      views_all_time, clones_all_time, traffic_days_recorded, accumulated
+                      open_issues_only, open_prs, releases_count, license, health_synced_at,
                       referrers[], popular_paths[], pushed_at, synced_at }
 traffic_daily       { owner_id, repo, date: "YYYY-MM-DD", views, views_uniques,
-                      clones, clones_uniques }                   unique (owner_id, repo, date)
-star_snapshots      { owner_id, repo, stars, captured_at }
+                      clones, clones_uniques }                 unique (owner_id, repo, date)
+star_snapshots      { owner_id, repo, stars, captured_at, backfilled? }
+attention_items     { owner_id, repo, kind: "issue" | "pr", number, title, url,
+                      author, created_at, waiting_since, comments, replied }
 contributions       { owner_id, year, total_contributions, total_commits, total_prs,
-                      total_issues, total_reviews, weeks[] }      unique (owner_id, year)
-meta                { _id: "sync:<user_id>" | "profile:<user_id>", ... }
+                      total_issues, total_reviews, weeks[] }    unique (owner_id, year)
+contribution_repos  { owner_id, kind: "last_year", synced_at, repos[] }   work by repository
+profile_views       { owner_id, date, count, gained }           unique (owner_id, date)
+meta                { _id: "sync:<id>" | "profile:<id>" | ..., ... }
 ```
 
 ## 5. Key algorithms
@@ -219,30 +261,33 @@ meta                { _id: "sync:<user_id>" | "profile:<user_id>", ... }
 class ScopedCollection:
     def _f(self, filter):                       # applied to every read and write
         filter["owner_id"] = current().user_id  # current() raises if no tenant is set
-        filter |= visibility_filter()           # demo only: hide private repos
+        filter |= visibility_filter()           # demo only: hide private repositories
         return filter
     def aggregate(self, pipeline):              # aggregations get a leading $match
         return col.aggregate([{"$match": self._f({})}, *pipeline])
 ```
 
 The tenant is stored in a `ContextVar`. `require_tenant` is an **async**
-dependency, so it runs in the request's own context; the sync endpoint then runs
-in a worker thread that inherits a copy of that context. Background jobs set it
-explicitly with `with use(tenant):`.
+dependency, so it runs in the request's own context; sync endpoints then run in a
+worker thread that inherits a copy of it. Background jobs set it explicitly with
+`with use(tenant):`, and the parallel repository fetch copies it into each thread.
 
-### 5.2 Follower diff (`follower_service.sync_followers`)
+### 5.2 Follower diff and follow windows (`follower_service.sync_followers`)
 
 ```
 current = GitHub followers, keyed by immutable github_id
 stored  = follower_snapshots, keyed by github_id
 new     = current − stored  → insert snapshot + "followed" event
 lost    = stored − current  → delete snapshot + "unfollowed" event
-both    = login changed?    → update login, add old one to previous_logins (no event)
-guard   : GitHub returns 0 while we have many → abort (protects against a bad response)
+both    = login changed?    → update login, add the old one to previous_logins (no event)
+window  = since_at (the previous sync) … event_at (now); none on the first sync
+guard   : GitHub returns 0 while many are stored → abort (protects against a bad response)
 ```
 
-"Unfollowed" lists show each person's latest unfollow, minus anyone who has
-since re-followed, matched by id first and by login as a fallback.
+GitHub never says when someone followed, so each change is recorded with the
+window in which it must have happened. The UI shows it as "between 4:52 pm and
+9:34 pm" (or across days when the window is longer). The first sync's events are
+the baseline: everyone already following, not new followers.
 
 ### 5.3 Traffic accumulation (`repo_service`)
 
@@ -251,90 +296,109 @@ into `traffic_daily` on `(owner_id, repo, date)`: overlapping syncs correct a da
 instead of double-counting it, and days that leave GitHub's window stay stored.
 Lifetime totals are a `$sum` over everything stored.
 
-### 5.3a Dashboard trends (`insights_service.get_insights`)
+### 5.4 Dashboard trends (`insights_service.get_insights`)
 
-Everything is worked out from stored sync data for the chosen range, with the
+Everything is computed from stored sync data for the chosen range, with the
 previous period of the same length for comparison:
 
-- **Traffic**: daily sums across repositories. A day counts as *recorded* only if a
-  sync ran within 14 days after it (GitHub's window); other days are `null`, drawn
-  as a break in the line, never as zero or an estimate. A % change is given only when both
-  periods are at least 80% recorded.
-- **Stars**: per repository, the last snapshot of each day, carried forward between
-  syncs, starting from the last snapshot before the range. Deleted repositories are
-  left out.
-- **Followers**: the count on each day is the current total minus the net changes
-  after it. The first sync's "followed" events are the baseline (everyone already
-  following), not new followers. A previous-period figure needs a sync in that period.
-- **Rhythm**: streaks, active days, weekday averages and the best day over the last
-  365 days of the contribution calendar. Today with no contributions yet doesn't
-  break the current streak.
-- **Sources**: referrers and popular pages summed across repositories, from the last
-  sync (GitHub only shares the last 14 days).
+- **Traffic:** daily sums across repositories. A day counts as *recorded* only if a
+  sync ran within 14 days after it; other days are `null`, drawn as a gap, never as
+  zero. A % change is given only when both periods are at least 80% recorded.
+- **Stars:** per repository, the last snapshot of each day, carried forward between
+  syncs. Backfilled points give history from the first star.
+- **Followers:** the count on each day is the current total minus the net changes
+  after it.
+- **Profile views:** daily gains from the counter readings; the first reading is a
+  baseline.
+- **Rhythm:** streaks, active days, weekday averages and the best day from the
+  contribution calendar. Today with no contributions yet doesn't break a streak.
+- **Sources:** referrers and popular pages from the last sync (GitHub shares 14 days).
 
 In the demo, the visibility filter keeps private repositories out of all of it.
 
-The Overview page groups its panels into four titled sections: **Snapshot** (current
-totals), **Trends** (the range switch, then Traffic, Audience, Stars and Trending
-repositories), **Repositories** (counts, top repositories, languages, referrers and
-popular pages) and **Contributions** (calendar, rhythm, by year). Each trend chart
-takes the panel's full width under a row of the figures it shows; newest followers
-and top star gainers sit beside their chart on wide screens.
+### 5.5 "Waiting on you" (`repo_health_service`)
 
-### 5.4 Token verification (`auth/firebase.py`)
+For every owned, non-fork, non-archived repository, open issues and PRs are read
+with GraphQL (8 repositories per request). An item waits on you when someone else
+opened it, it isn't from a bot or a draft, you weren't the last to comment or
+review, and it moved in the last year. Items are replaced per repository checked.
+Time to close and time to merge are medians over items opened by other people.
 
-1. Fetch the signing key for the token's `kid` from Google's JWKS endpoint (cached for an hour).
+### 5.6 Profile views (`profile_views_service`)
+
+GitHub has no API for profile views. When the profile README shows a komarev view
+counter, a sync reads it at most once a day and stores the count and the day's gain
+(less GitPulse's own read). No counter is ever created for someone who doesn't use one.
+
+### 5.7 Token verification (`auth/firebase.py`)
+
+1. Fetch the signing key for the token's `kid` from Google (cached for an hour).
 2. `jwt.decode` with the algorithm **pinned** to RS256, audience = project id,
    issuer = `https://securetoken.google.com/<project id>`, 30 s leeway.
 3. Require `sub`; reject an `auth_time` in the future.
-4. Key server unreachable → `503`, not `401`, so users aren't signed out by a network blip.
+4. Key server unreachable → `503`, not `401`, so nobody is signed out by a network blip.
 
-### 5.5 Background sync job (`sync_runner.start_job`)
+### 5.8 Sessions (`auth/sessions.py`)
 
-Starting a job is one atomic upsert on `sync_jobs` that only matches when no job
-is running for that user (or the running one is over 30 minutes old, i.e. died
-with a restart). A duplicate start collides on `_id` and returns "already
-running". On Lambda (`SYNC_WORKER_FUNCTION` set) the job is then handed to the
-sync worker with an asynchronous invoke (`{"task": "sync_user"}`); locally it runs
-in a daemon thread. Either way it runs under `with use(tenant)`, writes its current
-`step` as it goes (what the progress screen polls), and stores the result or an
-`error_code` such as `github_reconnect_required` when it ends.
+A session is `(uid, auth_time)`: one sign-in on one device, the same across hourly
+token refreshes. Each request checks it with one indexed lookup. Activity is
+recorded in 2-minute blocks, at most one write per session per block, into the
+session, the person's `activity` for the day and their `usage_totals`. A new
+sign-in from a device that already has a session (same `X-Device-Id`) replaces it.
 
-### 5.6 Legacy adoption (`github_account.adopt_legacy_data`)
+### 5.9 Background sync job (`sync_runner.start_job`)
 
-Data from the single-user era has no `owner_id`. When someone connects the
-GitHub account named in `GITHUB_USERNAME`, a one-time claim document
-(`meta.legacy_owner`) records them as the owner, and all unowned records are
-assigned to them. A later account using the same username can't claim it.
+Starting a job is one atomic upsert on `sync_jobs` that only matches when no job is
+running for the account. On Lambda the job is handed to the worker with an
+asynchronous invoke (`{"task": "sync_user"}`); locally it runs in a daemon thread.
+Either way it runs under `with use(tenant)`, records its `step` and `detail` as it
+goes, and stores the result or an `error_code` when it ends. Every step and GitHub
+request refreshes `progress_at`; a job with no progress for 10 minutes is marked
+`sync_stalled`.
 
 ## 6. Frontend structure
 
 ```
 src/app/
 ├── page.tsx                  Landing (get started, view demo)
+├── error.tsx                 Page error boundary: retry, or reload onto a new build
+├── global-error.tsx          Last-resort error page
 ├── (auth)/                   login, signup, verify-email, forgot-password
-├── connect/                  Connect GitHub + first-sync progress
-├── (app)/layout.tsx          Guard for the user's own dashboard
+├── connect/                  Connect GitHub, confirm the link, first-sync progress
+├── (app)/layout.tsx          Guard for the signed-in app
 │   ├── dashboard, audience, repositories
-│   └── admin/                Members, plans, sessions, metrics (admins only)
-└── demo/layout.tsx           Guard for the demo + separate query cache
+│   ├── billing               Plans (paid plans "coming soon" while billing is off)
+│   └── admin/                Overview, Sessions, Metrics, Members (admins only)
+└── demo/layout.tsx           Guard for the demo + separate in-memory query cache
     └── dashboard, audience, repositories   (re-exports of the (app) pages)
 
 src/components/
-├── auth/        AuthProvider (session state machine), auth page layout and form inputs
-├── access/      Get-started button, admins-only (dev) screen
-├── demo/        Demo banner
-├── shell/       AppShell, sidebar, top bar
-└── dashboard/, repos/, audience/, landing/, ui/
+├── auth/        AuthProvider (session state machine), auth forms, presence check-in
+├── access/      Get-started button, admins-only screen
+├── dashboard/   KPIs, trends, charts, heatmap, Needs attention, top repositories
+├── audience/    Follow history drawer
+├── repos/       Repository drawer
+├── admin/       Usage charts and session widgets
+├── billing/     Upgrade prompt
+├── shell/       AppShell, sidebar, top bar, sync progress
+├── landing/, demo/, motion/
+└── ui/          Buttons, cards, tables, overlays, error states (QueryGate)
 
 src/lib/
-├── firebase.ts  Firebase init + GitHub OAuth popup
-├── auth.ts      authFetch (attaches token, retries once on 401), API clients
-├── api.ts       Dashboard API client (switches to /demo/api on /demo pages)
-├── hooks.ts     TanStack Query hooks
-└── paths.ts     useBasePath(): "" or "/demo"
+├── firebase.ts     Firebase init + GitHub OAuth popup
+├── auth.ts         authFetch (token, device id, one retry on 401), API clients
+├── api.ts          Dashboard API client (switches to /demo/api on /demo pages)
+├── hooks.ts        TanStack Query hooks
+├── persist.ts      Saved query cache (localStorage, 24 h, cleared on sign-out)
+├── stale-build.ts  Detects a tab running an old build and reloads it once
+├── plans.ts        Plan names, limits and wording
+└── paths.ts        useBasePath(): "" or "/demo"
 ```
 
 **Auth state machine** (`AuthProvider`):
 `loading → anonymous | unverified | forbidden | authenticated`. Each layout maps
 these states to a redirect or a screen (see [workflows.md](workflows.md)).
+
+**Failure handling:** every dashboard section is wrapped in `QueryGate`. When its
+data failed to load it shows what happened and a Retry button; when a refresh
+failed over older data, the data stays with a note saying how old it is.

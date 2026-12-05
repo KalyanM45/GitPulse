@@ -49,8 +49,7 @@ documented rules for third-party JWT libraries:
 | `sub` | Non-empty (the Firebase uid) |
 | `email_verified` | Must be true (checked in `require_identity`) |
 
-No service-account key is needed: verification uses only public keys and the
-project id. If Google's key endpoint is unreachable, the API answers **503**
+Verification needs no service-account key: only public keys and the project id. If Google's key endpoint is unreachable, the API answers **503**
 instead of 401, so a network hiccup doesn't sign users out.
 
 ## Session handling in the browser
@@ -66,13 +65,29 @@ stateDiagram-v2
     loading --> forbidden: API says admins_only (dev copy)
     loading --> authenticated: API says ok
     unverified --> loading: link clicked (polled every 5 s)
-    forbidden --> loading: approved, "Check again"
-    authenticated --> anonymous: sign out / session ends
+    authenticated --> anonymous: sign out / session ended
 ```
 
-`authFetch` attaches the current token to each request. On a 401 it forces one
+`authFetch` attaches the current token and a per-browser device id (`X-Device-Id`)
+to each request. On a 401 it forces one
 token refresh and retries once; a second 401 ends the session. Signing out also
 clears the cached dashboard data from the browser.
+
+## Server-side sessions
+
+A valid token isn't enough on its own: each sign-in on each device is a session
+(`auth/sessions.py`), keyed by the Firebase uid and the token's `auth_time`, which
+stays the same across hourly token refreshes.
+
+- `require_session` checks the session with one indexed lookup. An ended session
+  answers `401 session_ended`, and the browser signs out with a message.
+- **Sign out** ends the session on the server (`POST /api/auth/signout`), so a
+  copied token is refused from then on.
+- **Sign out everywhere** and admin sign-outs set a cutoff (`session_cutoffs`) and
+  revoke the Firebase refresh tokens when the optional admin key is configured.
+- The app checks in once a minute while in use (`POST /api/auth/ping`). Activity is
+  counted in 2-minute blocks for the admin Sessions and Metrics pages.
+- Sessions are kept 90 days and daily activity 400 days; all-time totals are kept.
 
 ## Why not a custom auth system?
 

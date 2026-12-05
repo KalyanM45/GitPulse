@@ -36,7 +36,8 @@ collection wrapper adds a visibility filter to every query:
 | Collection | Extra filter in the demo |
 |---|---|
 | `repo_snapshots` | `is_private = false` |
-| `traffic_daily`, `star_snapshots` | `repo ∈ public repositories` |
+| `traffic_daily`, `star_snapshots`, `attention_items` | `repo ∈ public repositories` |
+| `contribution_repos` | Private repositories removed from the list before it is returned |
 
 So private repositories are missing from lists, totals, aggregations, top-10s and
 direct lookups (`/demo/api/repos/<private>` → 404). The banner says how many are

@@ -9,8 +9,8 @@ Details live in the linked design docs.
 |---|---|
 | Users' GitHub tokens | With the `repo` scope they can read private code |
 | Users' GitHub data | Private repository names and traffic |
-| Account access | Who may use the app (anyone verified; admins only on the dev copy) |
-| Personal data | Email addresses, access-request notes |
+| Account access | Who may use the app (anyone verified; admins only on the dev copy) and their sessions |
+| Personal data | Email addresses, sign-in sessions (device, IP, user agent) |
 
 ## Threats and controls
 
@@ -21,8 +21,9 @@ Details live in the linked design docs.
 | One user reading another's data | All per-user queries go through the scoped collection wrapper; it fails closed with no user in scope ([multi-tenancy](multi-tenancy.md)) |
 | Database leak exposing GitHub access | Tokens encrypted with Fernet (AES + HMAC) using a key kept outside the database |
 | A non-admin reaching the dev copy | Admins-only check on every request ([access control](access-control.md)) |
-| Discovering who is a member | The request form and Firebase's sign-in/reset flows answer identically either way |
-| Spam through the request form | Per-IP rate limit, one request per email, input length limits |
+| Discovering who is a member | Firebase's sign-in and reset flows answer identically either way |
+| A stolen or copied login token | Server-side sessions: sign-out, "sign out everywhere" and admin sign-outs refuse the session at once, and refresh tokens are revoked ([authentication](authentication.md)) |
+| Abuse of costly actions | Per-account limits on profile refreshes, checkouts and Sync now (by plan) |
 | Demo exposing private data or being modified | GET-only guard; private repositories filtered at the query layer ([demo](demo.md)) |
 | Taking over someone's GitHub link | One GitPulse account per GitHub account (unique index); the token is verified with GitHub before saving |
 | Search input used as a regex attack | User input is escaped before it's used in a database regex |
@@ -36,17 +37,20 @@ Details live in the linked design docs.
   GitPulse only reads; it never writes to GitHub.
 - **AWS:** each function's role can write its own logs and invoke only the sync
   worker; nothing else. The API's Function URL is public, but every route except
-  health, the demo, the access-request form and the payment webhooks requires a
+  health, the demo and the payment webhooks requires a
   Firebase token, and the webhooks require the gateway's HMAC signature.
 - **Payments:** card and UPI details never touch GitPulse (hosted checkout). A
   webhook is only a hint: the subscription is read back from the gateway's API
   before anything changes.
-- **Firebase:** no service-account key is used at all.
+- **Firebase:** sign-in is verified with Google's public keys only. An optional
+  service-account key enables two admin actions (setting a member's password and
+  revoking refresh tokens); without it those actions are unavailable and
+  everything else works.
 
-## Known limitations
+## Good to know
 
-- Approved users aren't notified automatically; the owner tells them.
-- A user's token stays valid until they disconnect, or revoke GitPulse in their
-  GitHub settings.
-- The free hosting tier sleeps when idle, so the first request can be slow (an
-  availability limit, not a security one).
+- A stored GitHub token stays valid until the person disconnects, or revokes
+  GitPulse in their GitHub settings. When GitHub refuses a token, the account is
+  marked for reconnection and syncs stop until it is reconnected.
+- Hardening planned next (Content-Security-Policy, a proxy-only API, a read-only
+  GitHub App, key rotation) is listed in [Future Scope](../Future%20Scope.md#security).

@@ -20,7 +20,7 @@ and schemas in the [LLD](lld.md).
 
 ## 1. Visitor views the demo
 
-**Goal:** let anyone explore a real GitPulse dashboard before asking for access.
+**Goal:** let anyone explore a real GitPulse dashboard before signing up.
 
 ```mermaid
 sequenceDiagram
@@ -48,7 +48,7 @@ sequenceDiagram
 3. With a verified email the API lets them in (`require_user`), and they land on
    `/connect`.
 
-- There is no invite list, access request or approval email.
+- Sign-up is open: there is no approval step.
 - The **dev** copy (`ACCESS_MODE=admins`) lets in admins only; everyone else sees
   an "Admins only" screen with a link to the live app (403 `admins_only`).
 - Every case, step by step: [scenarios.md](scenarios.md).
@@ -58,8 +58,9 @@ sequenceDiagram
 **Goal:** see who uses GitPulse and adjust plans or passwords.
 
 1. The admin opens **Admin → Members** in the sidebar (`/admin/access`, admins only).
-2. **Members**: everyone who signed up (admins first), their GitHub account,
-   plan and when they were last seen; searchable by email, name or GitHub login.
+2. **Members**: everyone with an account, plus admins and anyone given a plan
+   before signing up (admins first), with their GitHub account, plan and when they
+   were last seen; searchable by email, name or GitHub login.
 3. An admin can give Pro or Pro Max (also to an email that hasn't signed up yet:
    they have it from their first sign-in), take it back, or set a member's
    password, which also ends their sessions.
@@ -104,30 +105,34 @@ sequenceDiagram
 
 ## 5. Using the dashboard
 
-- **Overview**, top to bottom:
-  - **Snapshot:** eight figures (followers, stars, views, repositories, needs your
-    reply, open pull requests, release downloads, forks).
+- **Overview** (one range for the whole page: 7, 30 or 90 days, or All time, the default):
+  - **Headline figures:** followers, stars, repository views, profile views and
+    contributions, each with its change over the range, plus highlights.
+  - **Trends:** traffic, audience, stars and trending repositories over the range.
+  - **Repositories:** top repositories, languages by repository count, where
+    visitors come from and popular pages.
+  - **Contributions:** heatmap by year, rhythm (streaks, best day, weekdays), and
+    where your work went over the last 12 months, organisation repositories included.
   - **Needs attention:** open issues and PRs, typical time to close an issue or
-    merge a PR, the issues and PRs waiting on your reply (longest wait first), and
-    an upkeep checklist (not touched in a year; no description; public without a
-    license or topics).
-  - **Trends**, then **Repositories** (top repositories, languages by repository
-    count, where visitors come from).
-  - **Contributions:** heatmap, rhythm, and where your work went over the last 12
-    months, by repository, with organization repositories marked.
-- **Audience:** four summary cards that double as shortcuts. Tabs: Followers,
+    merge a PR, the items waiting on your reply (longest wait first), and an upkeep
+    checklist (untouched for a year; no description; public without a license or topics).
+- **Audience:** summary cards that double as shortcuts. Tabs: Followers,
   Following, Not following back, Fans (follow you, you don't follow back), Back and
-  forth (followed and unfollowed more than once), Lost. Each person's full
-  follow/unfollow history is one click away.
-- **Repositories**: sortable table. Open a repository for daily traffic, referrers,
-  popular files, issues/PRs/releases/license and its star history (from the first
-  star, not just from when we started tracking).
-- **Sync**: refreshes everything now, as a background job whose progress the
-  button follows (Free: not available, scheduled syncs only; Pro: 3 a day; Pro Max: any time). Open tabs notice syncs that ran elsewhere
-  (scheduled or another tab) by polling `/api/sync-status`, and refresh themselves.
+  forth (followed and unfollowed more than once), Lost. Each follow or unfollow
+  shows when it happened as a window between two syncs ("between 4:52 pm and
+  9:34 pm"), and each person's full history is one click away.
+- **Repositories:** sortable table. Open a repository for daily traffic, referrers,
+  popular files, issues, PRs, releases, license and its star history from the first star.
+- **Profile views:** read from the view counter in your profile README, if you use
+  one (komarev); otherwise the card explains how to add one.
+- **Sync:** refreshes everything now, as a background job whose progress the top
+  bar follows (Free: scheduled syncs only; Pro: 3 a day; Pro Max: any time). Open
+  tabs notice syncs that ran elsewhere by polling `/api/sync-status` and refresh themselves.
 
-Data shown on load comes from the browser's saved cache (so it appears instantly)
-and is refreshed in the background.
+Data shown on load comes from the browser's saved cache, so it appears instantly,
+and is refreshed in the background. If a section can't load, it says why and
+offers **Retry**; if a refresh fails, the older data stays with a note saying how
+old it is. A tab left open across a new release reloads itself onto the new version.
 
 ## 6. Scheduled sync
 
@@ -151,7 +156,8 @@ sequenceDiagram
     W->>G: Issues, PRs, releases (GraphQL, 8 repos per request)
     W->>G: Stargazer dates, once per repository (star history backfill)
     W->>G: Contributions, and contributions by repository
-    W->>D: Snapshots, events, daily traffic, star history, attention items
+    W->>G: Profile README view counter (at most once a day)
+    W->>D: Snapshots, events, daily traffic, star history, attention items, profile views
 ```
 
 - One user's failure (revoked token, rate limit) is logged and skipped; it never
@@ -159,13 +165,14 @@ sequenceDiagram
 - A failed GitHub call never overwrites a stored value with zero. The previous
   value is kept until the next successful sync.
 - Days are upserted, so overlapping runs never double-count traffic.
-- The issues/PRs step and the star backfill are optional: if they fail, the sync
-  still succeeds with everything else (a revoked token still fails the sync).
+- The issues/PRs step, the star backfill and profile views are optional: if they
+  fail, the sync still succeeds with everything else (a revoked token still fails it).
+- Paid plans also get an hourly follower check (`sync_followers`).
 - **Followers are never duplicated.** Each person is stored once, keyed by their
   GitHub id, so a renamed account stays the same person. Every sync compares the
   current list with the stored one and writes a "followed" or "unfollowed" event
-  only for the differences. GitHub doesn't say when someone followed, so "first
-  seen" is the sync that noticed them.
+  only for the differences. GitHub doesn't say when someone followed, so each event
+  records the window between the previous sync and this one.
 
 ## 7. Sessions and signing out
 

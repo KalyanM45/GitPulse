@@ -33,8 +33,8 @@ Long-term GitHub traffic history, follower tracking and repository insights, on 
 
 GitHub only keeps **14 days** of repository traffic, and it keeps no record of
 **who followed or unfollowed you**. GitPulse fills that gap. It syncs your account
-several times a day and stores everything day by day, so your history keeps
-growing long after GitHub has forgotten it.
+on a schedule and stores everything day by day, so your history keeps growing long
+after GitHub has forgotten it.
 
 - **Anyone** can explore a live, read-only demo of a real dashboard.
 - **Sign up** with a verified email, connect your GitHub account in one click, and get your own private dashboard.
@@ -44,11 +44,18 @@ growing long after GitHub has forgotten it.
 | | |
 |---|---|
 | 📈 **Traffic history** | Daily views and clones per repository, kept forever, plus referrers and popular files |
-| 👥 **Audience tracking** | Every follow and unfollow, timestamped. Renames are recognised, not counted as losses. |
-| ⭐ **Repository insights** | Star growth, commits, branches, languages and top repositories |
-| 🟩 **Contributions** | Year-by-year contribution heatmaps and totals |
-| 🔐 **Private by design** | Each user sees only their own data; GitHub tokens are encrypted; read-only access to GitHub |
-| 👀 **Live demo** | A real dashboard to explore before joining, with private repositories hidden |
+| 👥 **Audience** | Every follow and unfollow with the window it happened in; not following back, fans, back and forth, lost. Renames are recognised, not counted as losses. |
+| ⭐ **Repository insights** | Star history from the first star, commits, languages, releases, license and top repositories |
+| 👁️ **Profile views** | Daily profile views from the view counter in your profile README |
+| 🟩 **Contributions** | Heatmaps by year, streaks and rhythm, and where your work went (organisation repositories included) |
+| 🔔 **Needs attention** | Issues and pull requests waiting on your reply, time to close and merge, an upkeep checklist |
+| 📊 **Trends** | One range (7, 30, 90 days or all time) for every figure and chart, compared with the period before |
+| 🔐 **Private by design** | Each user sees only their own data; GitHub tokens are encrypted; GitPulse never writes to GitHub |
+| 🛠️ **Admin console** | Members, plans, signed-in devices and usage metrics |
+| 👀 **Live demo** | A real dashboard to explore before signing up, with private repositories hidden |
+
+Plans: **Free** syncs every two days; **Pro** and **Pro Max** sync more often, add
+Sync now and hourly follower checks. Paid plans are coming soon.
 
 ## How it works
 
@@ -59,7 +66,7 @@ flowchart LR
     W -- secure API calls --> A[API<br/>FastAPI]
     A --> D[(MongoDB)]
     A -- your own GitHub token --> G[GitHub API]
-    S[Scheduled sync<br/>4× a day] --> A
+    S[Scheduled sync<br/>by plan] --> A
 ```
 
 1. You sign in, and the API verifies your identity on every request.
@@ -88,8 +95,10 @@ The full design is in the [High-Level Design](docs/hld.md).
 |---|---|
 | [**High-Level Design**](docs/hld.md) | Problem, requirements, architecture, deployment, design decisions |
 | [**Low-Level Design**](docs/lld.md) | Code structure, API reference, database schemas, core algorithms |
-| [**Workflows**](docs/workflows.md) | Demo, requesting access, onboarding, syncing, step by step |
+| [**Workflows**](docs/workflows.md) | Demo, sign-up, onboarding, syncing, step by step |
+| [**Scenarios**](docs/scenarios.md) | Every user situation and what the app should do |
 | [**System design**](docs/README.md#system-design-deep-dives) | Deep-dives: authentication, multi-tenancy, sync engine, access control, demo, security |
+| [**Future Scope**](docs/Future%20Scope.md) | The roadmap: what's planned next and why |
 
 ## Project structure
 
@@ -97,10 +106,10 @@ The full design is in the [High-Level Design](docs/hld.md).
 GitPulse/
 ├── backend/              FastAPI service
 │   ├── app/
-│   │   ├── auth/         Identity: Firebase token checks, request guards, encryption
-│   │   ├── billing/      Free and Pro plans, Razorpay and Stripe subscriptions
+│   │   ├── auth/         Identity: Firebase token checks, sessions, request guards, encryption
+│   │   ├── billing/      Free, Pro and Pro Max plans, Razorpay and Stripe subscriptions
 │   │   ├── routes/       HTTP endpoints
-│   │   ├── services/     GitHub client and the sync logic
+│   │   ├── services/     GitHub client, sync steps and dashboard figures
 │   │   ├── tenant.py     Per-user data isolation
 │   │   ├── access.py     Who gets in, and admin member tools
 │   │   ├── demo.py       Read-only demo
@@ -108,7 +117,7 @@ GitPulse/
 │   └── tests/            Backend test suite
 ├── frontend/             Next.js app
 │   └── src/
-│       ├── app/          Pages: landing, auth, connect, dashboard, demo, admin
+│       ├── app/          Pages: landing, auth, connect, dashboard, audience, repositories, plans, admin, demo
 │       ├── components/   UI components
 │       └── lib/          API clients, Firebase, hooks
 ├── scripts/              Deploy to AWS Lambda; run a sync locally
