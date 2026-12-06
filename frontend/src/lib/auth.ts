@@ -245,8 +245,8 @@ export interface PaymentProvider {
 export interface PlanLimits {
   /** Full sync (repositories and everything else) */
   sync_every_hours: number;
-  /** Followers & following check */
-  audience_every_hours: number;
+  /** Followers & following check (missing from an older API) */
+  audience_every_hours?: number;
   /** null = no limit */
   manual_syncs_per_day: number | null;
   /** null = every repository */
@@ -373,7 +373,7 @@ export interface SyncSchedule {
   /** Its fixed place in the cycle, in IST, e.g. "daily at 00:05 IST" */
   place: string;
   /** The followers & following check, on its own shorter cycle */
-  audience: { every_hours: number; next_at: string | null; place: string | null };
+  audience?: { every_hours: number; next_at: string | null; place: string | null };
 }
 
 export interface UserSettings {

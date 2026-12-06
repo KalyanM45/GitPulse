@@ -7,6 +7,12 @@ export const UPGRADE_PROMPT_KEY = "gitpulse:upgrade-shown:";
 
 export const PLAN_NAMES: Record<Plan, string> = { free: "Free", pro: "Pro", pro_max: "Pro Max" };
 
+/** How often followers & following are checked: the API's figure, or the plan's
+ *  usual one if the API doesn't send it yet. */
+export function audienceHours(billing: Billing): number {
+  return billing.plans[billing.plan].audience_every_hours ?? { free: 24, pro: 12, pro_max: 3 }[billing.plan];
+}
+
 export const PLAN_TAGLINES: Record<Plan, string> = {
   free: "Your GitHub analytics, with followers checked every day.",
   pro: "Daily data, followers twice a day, on-demand syncs and, soon, AI reports for your key repositories.",

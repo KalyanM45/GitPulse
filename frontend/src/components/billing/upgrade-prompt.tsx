@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/overlays";
 import { Badge } from "@/components/ui/primitives";
 import type { AppUser, Billing } from "@/lib/auth";
-import { PLAN_NAMES, planFeatures, UPGRADE_PROMPT_KEY } from "@/lib/plans";
+import { audienceHours, PLAN_NAMES, planFeatures, UPGRADE_PROMPT_KEY } from "@/lib/plans";
 
 type Ctx = { open: () => void; canUpgrade: boolean };
 const UpgradeContext = createContext<Ctx>({ open: () => {}, canUpgrade: false });
@@ -112,9 +112,7 @@ function ComingSoon({ user, billing, close }: { user: AppUser; billing: Billing;
       <div className="rounded-xl border border-hairline bg-white/[0.02] px-4 py-3">
         <div className="text-[12px] font-medium tracking-wide text-ink-3 uppercase">Your plan</div>
         <p className="mt-1 text-[13px] text-ink-2">
-          {`${PLAN_NAMES[billing.plan]}: followers & following are checked every ${
-            billing.plans[billing.plan].audience_every_hours
-          } hours, and repositories sync every ${billing.plans[billing.plan].sync_every_hours} hours.`}
+          {`${PLAN_NAMES[billing.plan]}: followers & following are checked every ${audienceHours(billing)} hours, and repositories sync every ${billing.plans[billing.plan].sync_every_hours} hours.`}
           {billing.plan === "free" && " “Sync now” isn't included."}
         </p>
       </div>

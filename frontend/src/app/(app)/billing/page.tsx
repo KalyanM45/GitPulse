@@ -20,7 +20,7 @@ import {
   type Plan,
   type RazorpaySuccess,
 } from "@/lib/auth";
-import { PLAN_NAMES, PLAN_TAGLINES, planFeatures, scheduleLabel } from "@/lib/plans";
+import { audienceHours, PLAN_NAMES, PLAN_TAGLINES, planFeatures, scheduleLabel } from "@/lib/plans";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -322,7 +322,7 @@ function SyncSchedule({ billing }: { billing: Billing }) {
         <div>
           <dt className="text-[12px] text-ink-3">Followers &amp; following</dt>
           <dd className="mt-1 text-[14px] font-medium text-ink">
-            Every {billing.plans[billing.plan].audience_every_hours} hours
+            Every {audienceHours(billing)} hours
           </dd>
         </div>
         <div>

@@ -290,8 +290,12 @@ function Schedule() {
         ? "Not included"
         : `${billing.sync.manual_left_today ?? 0} of ${billing.sync.manual_per_day} left today`;
 
+  // `audience` is optional so the page still renders if it meets an older API
+  // (the app and the API deploy separately).
   const rows: { what: string; covers: string; nextAt: string | null; every: number }[] = [
-    { what: "Followers & following", covers: "Checked together, so both lists always match", nextAt: s.audience.next_at, every: s.audience.every_hours },
+    ...(s.audience
+      ? [{ what: "Followers & following", covers: "Checked together, so both lists always match", nextAt: s.audience.next_at, every: s.audience.every_hours }]
+      : []),
     { what: "Full sync", covers: "Repositories, traffic, stars, contributions, and followers too", nextAt: s.next_at, every: s.every_hours },
   ];
 
