@@ -1,12 +1,13 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, BookMarked, CreditCard, LayoutDashboard, ShieldCheck, Users, X } from "lucide-react";
+import { Activity, BookMarked, CreditCard, LayoutDashboard, Settings, ShieldCheck, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useBasePath } from "@/lib/paths";
+import { ReportIssue } from "@/components/feedback/report-issue";
 import { SidebarProfile } from "./profile-card";
 import { cn } from "@/lib/utils";
 import { DevBadge } from "@/components/ui/dev-badge";
@@ -20,6 +21,7 @@ const NAV = [
 const BILLING_NAV = { href: "/billing", label: "Billing", icon: CreditCard };
 // Billing switched off: the plans are announced, not sold yet.
 const PLANS_SOON_NAV = { href: "/billing", label: "Plans", icon: CreditCard, soon: true };
+const SETTINGS_NAV = { href: "/settings", label: "Settings", icon: Settings };
 const ADMIN_NAV = { href: "/admin", label: "Admin", icon: ShieldCheck };
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
@@ -30,7 +32,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const extra = base
     ? []
     : [
-        ...(appUser ? [appUser.billing?.enabled ? BILLING_NAV : PLANS_SOON_NAV] : []),
+        ...(appUser ? [appUser.billing?.enabled ? BILLING_NAV : PLANS_SOON_NAV, SETTINGS_NAV] : []),
         ...(appUser?.is_admin ? [ADMIN_NAV] : []),
       ];
   const items = [...NAV, ...extra].map((item: { href: string; label: string; icon: typeof Users; soon?: boolean }) => ({
@@ -82,6 +84,17 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+/** Not in the demo: visitors there have no GitHub account connected to post with. */
+function Report() {
+  const base = useBasePath();
+  if (base) return null;
+  return (
+    <div className="px-3 pb-1">
+      <ReportIssue />
+    </div>
+  );
+}
+
 function Brand() {
   return (
     <Link
@@ -105,8 +118,11 @@ export function Sidebar() {
       <NavList />
       {/* mt-auto pins this to the bottom, so the dead space between the nav and
           the fold is filled by something real rather than left blank. */}
-      <div className="mt-auto p-3">
-        <SidebarProfile />
+      <div className="mt-auto">
+        <Report />
+        <div className="p-3 pt-1">
+          <SidebarProfile />
+        </div>
       </div>
     </aside>
   );
@@ -169,8 +185,12 @@ export function MobileSidebar({
               </button>
             </div>
             <NavList onNavigate={onClose} />
-            <div className="mt-auto p-3">
-              <SidebarProfile />
+            <div className="mt-auto">
+              {/* The drawer stays open under the dialog: closing it would unmount the form. */}
+              <Report />
+              <div className="p-3 pt-1">
+                <SidebarProfile />
+              </div>
             </div>
           </motion.aside>
         </>

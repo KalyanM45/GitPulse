@@ -3,7 +3,6 @@
 import { motion } from "framer-motion";
 import {
   Eye,
-  Github,
   LineChart,
   ShieldCheck,
   Sparkles,
@@ -66,7 +65,7 @@ function Pillars() {
     {
       icon: Users,
       title: "Audience tracking",
-      body: "Every follower, unfollower and re-follow — who, and exactly when.",
+      body: "Every follower, unfollower and re-follow, and when it happened.",
     },
     {
       icon: LineChart,
@@ -146,8 +145,7 @@ export function Hero() {
             all on one dashboard. GitHub keeps only{" "}
             <span className="text-ink-2">14 days</span> of repository traffic; GitPulse
             records views and clones <span className="text-ink-2">every day</span> and
-            builds the full history it never gave you. Next up:{" "}
-            <span className="text-ink">AI that reads your repos and writes the analysis.</span>
+            builds the full history it never gave you.
           </motion.p>
 
           <motion.div
@@ -157,7 +155,7 @@ export function Hero() {
             className="mt-7 flex flex-wrap items-center gap-3 lg:mt-8"
           >
             <Magnetic>
-              <GetStartedButton size="lg" />
+              <GetStartedButton size="lg" label="Sign up" />
             </Magnetic>
             {/* No sign-in needed: a read-only view of the owner's real dashboard. */}
             <Button asChild variant="secondary" size="lg">
@@ -166,15 +164,6 @@ export function Hero() {
                 View demo
               </Link>
             </Button>
-            <a
-              href="https://github.com/KalyanM45"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="GitPulse on GitHub"
-              className="flex size-12 items-center justify-center rounded-control text-ink-3 transition hover:bg-glass hover:text-ink"
-            >
-              <Github className="size-5" />
-            </a>
           </motion.div>
 
           <Pillars />

@@ -1,14 +1,9 @@
 "use client";
 
-import { Activity } from "lucide-react";
+import { Activity, Github } from "lucide-react";
 import Link from "next/link";
-import { GetStartedButton } from "@/components/access/get-started";
-import { useAuth } from "@/components/auth/auth-provider";
-import { Magnetic } from "@/components/motion/primitives";
-import { Button } from "@/components/ui/button";
 
 export function LandingNav() {
-  const { status } = useAuth();
   return (
     <header className="absolute inset-x-0 top-0 z-50">
       <nav className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6 lg:px-8">
@@ -19,17 +14,18 @@ export function LandingNav() {
           <span className="text-[15px] font-semibold tracking-tight text-ink">GitPulse</span>
         </Link>
 
-        <div className="flex items-center gap-2">
-          {/* Not signed in: "Sign in" and "Get started" (creates an account).
-              Signed in: no second sign-in link, just "Open my dashboard". */}
-          {(status === "anonymous" || status === "loading") && (
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/login">Sign in</Link>
-            </Button>
-          )}
-          <Magnetic strength={0.25}>
-            <GetStartedButton />
-          </Magnetic>
+        {/* Sign-up, sign-in (linked from sign-up) and the dashboard all go through
+            the hero's main button, so the bar only carries the source link. */}
+        <div className="flex items-center">
+          <a
+            href="https://github.com/KalyanM45/GitPulse"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitPulse source code on GitHub"
+            className="flex size-8 items-center justify-center rounded-control text-ink-3 transition hover:bg-glass hover:text-ink"
+          >
+            <Github className="size-[18px]" />
+          </a>
         </div>
       </nav>
     </header>

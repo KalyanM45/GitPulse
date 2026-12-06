@@ -30,7 +30,11 @@ export function GetStartedButton({
   return (
     <Button asChild variant="primary" size={size} className={className}>
       <Link href={href}>
-        {status === "authenticated" ? "Open my dashboard" : label}
+        {status === "authenticated"
+          ? "Open my dashboard"
+          : status === "unverified"
+            ? "Verify your email"
+            : label}
         <ArrowRight className={icon} />
       </Link>
     </Button>

@@ -2,6 +2,7 @@
 
 import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { Backdrop } from "./backdrop";
 
 /**
  * Fine film grain. Rendered as an inline SVG data URI so it ships in the CSS —
@@ -106,6 +107,7 @@ export function Ambient({ grid = true }: { grid?: boolean }) {
       <div className="absolute inset-0 bg-base" />
       <MeshBlobs />
       {grid && <GridOverlay />}
+      {grid && <Backdrop />}
       <Grain />
       {/* Vignette — pulls focus to the centre and hides the blob edges. */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_80%_at_50%_-10%,transparent,rgba(5,7,10,0.85))]" />

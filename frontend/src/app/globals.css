@@ -311,6 +311,52 @@ body {
   animation: shimmer 1.8s infinite;
 }
 
+/* ── Landing backdrop (components/landing/backdrop.tsx) ─────────────────────
+   Opacity, transform and one dash offset only: nothing that forces a blur or a
+   layout on every frame. */
+
+.landing-cell {
+  opacity: 0;
+  transform: scale(0.86);
+  animation: landing-cell ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+@keyframes landing-cell {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  45%,
+  60% {
+    opacity: var(--cell-peak, 1);
+    transform: scale(1);
+  }
+}
+
+/* Only on screens tall and wide enough that the line clears the hero text. */
+.landing-commits {
+  display: none;
+}
+@media (min-width: 1024px) and (min-height: 860px) {
+  .landing-commits {
+    display: block;
+  }
+}
+
+.landing-pulse {
+  stroke-dasharray: 70 930;
+  stroke-dashoffset: 1000;
+  animation: landing-pulse 9s linear infinite;
+}
+
+@keyframes landing-pulse {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 /* ── Reduced motion: honour it for real ─────────────────────────────────────
    Two sources: the OS setting, and the in-app Settings toggle (which stamps
    data-motion="off" on <html>). Both collapse animation to nothing. */
@@ -351,5 +397,17 @@ html[data-motion="off"] .sync-line {
   background: rgba(99, 102, 241, 0.6);
 }
 html[data-motion="off"] .sync-line::after {
+  display: none;
+}
+
+/* The landing backdrop has no meaningful still frame: leave it out. */
+@media (prefers-reduced-motion: reduce) {
+  .landing-cell,
+  .landing-pulse {
+    display: none;
+  }
+}
+html[data-motion="off"] .landing-cell,
+html[data-motion="off"] .landing-pulse {
   display: none;
 }
