@@ -35,7 +35,6 @@ Long-term traffic history, follower tracking and repository insights for your Gi
 
 - [Why GitPulse](#why-gitpulse)
 - [Features](#features)
-- [Plans](#plans)
 - [How it works](#how-it-works)
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
@@ -75,18 +74,6 @@ your history keeps growing long after GitHub has forgotten it:
 | 🔄 | **Background sync** | Scheduled syncs, plus Sync now with live progress; open tabs refresh themselves |
 | 🔐 | **Private by design** | Each person sees only their own data; GitHub tokens are encrypted at rest; GitPulse never writes to GitHub |
 | 🛠️ | **Admin console** | Members, plans, signed-in devices and usage metrics |
-
-## Plans
-
-| | Free | Pro | Pro Max |
-|---|:---:|:---:|:---:|
-| Full history and every dashboard | ✓ | ✓ | ✓ |
-| Followers & following checks | Every 24 hours | Every 12 hours | Every 3 hours |
-| Repository syncs | Every 48 hours | Every 24 hours | Every 24 hours |
-| Sync now | — | 3 a day | Unlimited |
-| AI reports *(coming soon)* | — | 5 repositories | All repositories |
-
-Free is available today. Pro and Pro Max are coming soon.
 
 ## How it works
 
