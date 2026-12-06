@@ -254,7 +254,7 @@ Resources:
           Properties:
             Description: Start the full syncs that are due (each account at its own time)
             # Every 5 minutes. Each account has a fixed time in its plan's cycle,
-            # counted from 00:00 IST (app/schedule.py: Pro Max every 6h, Pro every
+            # counted from 00:00 IST (app/schedule.py: Pro Max every 12h, Pro every
             # 24h, Free every 48h). A run starts what's due, highest plan first,
             # at most SYNC_MAX_RUNNING at once, and stops syncs that stopped
             # progressing. A run with nothing due ends in well under a second.

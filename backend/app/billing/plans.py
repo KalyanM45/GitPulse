@@ -3,7 +3,7 @@
               scheduled full sync     "Sync now"     AI repo analysis
     Free      every 48 hours          no             no
     Pro       every 24 hours          3 a day        up to 5 repositories
-    Pro Max   every 6 hours           unlimited      every repository
+    Pro Max   every 12 hours          unlimited      every repository
 
 Paid plans (Pro, Pro Max) also get the hourly follower check.
 
@@ -42,7 +42,7 @@ PRO_STATUSES = {"active", "past_due"}
 LIMITS = {
     FREE:    {"sync_every_hours": 48, "manual_syncs_per_day": 0,    "analysis_repos": 0,    "hourly_followers": False},
     PRO:     {"sync_every_hours": 24, "manual_syncs_per_day": 3,    "analysis_repos": 5,    "hourly_followers": True},
-    PRO_MAX: {"sync_every_hours": 6,  "manual_syncs_per_day": None, "analysis_repos": None, "hourly_followers": True},
+    PRO_MAX: {"sync_every_hours": 12, "manual_syncs_per_day": None, "analysis_repos": None, "hourly_followers": True},
 }
 
 # A sync this recent counts as fresh (see is_due).

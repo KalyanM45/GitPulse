@@ -352,11 +352,11 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 
 // ── Data syncs: history ──────────────────────────────────────────────────────
 
-type Filter = "all" | "scheduled" | "manual";
+type Filter = "all" | "scheduled" | "you";
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "scheduled", label: "Scheduled" },
-  { id: "manual", label: "Started by people" },
+  { id: "you", label: "Started by you" },
 ];
 
 /** Where a sync came from: [source, detail]. */

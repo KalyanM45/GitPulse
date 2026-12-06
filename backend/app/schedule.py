@@ -3,7 +3,7 @@
 Every plan repeats on a fixed cycle, counted from 00:00 IST (India Standard Time,
 UTC+5:30, no daylight saving):
 
-    Pro Max   every 6 hours     72 five-minute places in the cycle
+    Pro Max   every 12 hours   144 five-minute places in the cycle
     Pro       every 24 hours   288
     Free      every 48 hours   576
 
@@ -53,11 +53,8 @@ SLOT = timedelta(minutes=5)
 # 00:00 IST on a fixed day: every cycle is counted from here. 48-hour cycles stay
 # 48 hours across month ends (no calendar-date rules).
 ANCHOR = datetime(2026, 1, 1, tzinfo=IST)
-PERIOD = {
-    plans.PRO_MAX: timedelta(hours=6),
-    plans.PRO: timedelta(hours=24),
-    plans.FREE: timedelta(hours=48),
-}
+# Each plan's cycle is its sync interval, set in billing/plans.py.
+PERIOD = {p: timedelta(hours=plans.LIMITS[p]["sync_every_hours"]) for p in plans.PLANS}
 _RANK = {plans.PRO_MAX: 0, plans.PRO: 1, plans.FREE: 2}
 
 # Syncs allowed to run at once (scheduled and on-demand together).
@@ -106,7 +103,7 @@ def describe(plan: str, offset: int) -> str:
     at = ANCHOR + offset * SLOT
     clock = at.strftime("%H:%M IST")
     if plan == plans.PRO_MAX:
-        hours = ", ".join((at + i * period(plan)).strftime("%H:%M") for i in range(4))
+        hours = ", ".join((at + i * period(plan)).strftime("%H:%M") for i in range(timedelta(days=1) // period(plan)))
         return f"{hours} IST"
     if plan == plans.FREE:
         return f"every other day at {clock}"

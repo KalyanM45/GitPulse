@@ -40,7 +40,7 @@ Automatic syncs are spread across the day instead of all starting together.
 |---|---|---|
 | Free | 48 hours | 576 |
 | Pro | 24 hours | 288 |
-| Pro Max | 6 hours | 72 |
+| Pro Max | 12 hours | 144 |
 
 - **Places:** each plan's cycle is divided into 5-minute places, counted from
   00:00 IST. A new account takes the least-used place, earliest first: the first
@@ -78,13 +78,13 @@ last 90 days, newest first.
 | Status | Done, Failed (with the reason) or Running (updates every 10 seconds) |
 | Duration, Repos | How long it took and how many repositories it covered |
 
-- Filter by source: All, Scheduled, or Started by people. The filter runs on the
+- Filter by source: All, Scheduled, or Started by you. The filter runs on the
   server, so it covers the whole history; **Load more** pages back.
 - People sharing one GitHub account see each other as "Another member", never by
   name or email.
 - Stored in `sync_runs` with a 90-day TTL. No tokens or GitHub responses are kept.
 
-API: `GET /api/settings/activity?limit=30&before=<iso>&source=scheduled|manual`.
+API: `GET /api/settings/activity?limit=30&before=<iso>&source=scheduled|you`.
 
 ## Bug reports and ideas
 

@@ -139,7 +139,7 @@ function Plans({ data }: { data: AdminOverview | undefined }) {
     ? [
         { label: "Free", value: data.plans.by_tier.free, hint: "Syncs every 48 hours" },
         { label: "Pro", value: data.plans.by_tier.pro, hint: "Syncs every 24 hours, 3 on-demand" },
-        { label: "Pro Max", value: data.plans.by_tier.pro_max, hint: "Every 6 hours; includes admins" },
+        { label: "Pro Max", value: data.plans.by_tier.pro_max, hint: "Every 12 hours; includes admins" },
         { label: "Paying", value: data.plans.pro_paid, hint: "Active subscription, either tier" },
         { label: "Given by an admin", value: data.plans.pro_granted, hint: "No payment" },
       ]

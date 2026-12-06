@@ -6,7 +6,7 @@ schedules (template.yaml):
 
     dispatch()               every 5 minutes: start the background syncs that are
                              due, each account at its own time in its plan's cycle
-                             (schedule.py: Pro Max every 6h, Pro every 24h, Free
+                             (schedule.py: Pro Max every 12h, Pro every 24h, Free
                              every 48h), highest plan first
     sync_followers_for_pro() hourly: followers only, for accounts with a paid user
 

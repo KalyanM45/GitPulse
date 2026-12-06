@@ -150,7 +150,7 @@ frontend switches on `code` and shows `message`.
 |---|---|---|---|
 | GET | `/api/settings` | user | `{timezone, schedule {plan, every_hours, next_at, retry_at, place}}` |
 | PUT | `/api/settings` | user | `{timezone}`: an IANA zone, or `null` for the browser's own. `422 unknown_timezone`; `429` after 30 changes an hour |
-| GET | `/api/settings/activity` | user | Sync history, newest first: `?limit=30&before=<iso>&source=scheduled\|manual` → `{runs[], more}` |
+| GET | `/api/settings/activity` | user | Sync history, newest first: `?limit=30&before=<iso>&source=scheduled\|you` → `{runs[], more}` |
 
 ### Billing
 

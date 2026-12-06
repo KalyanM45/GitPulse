@@ -81,7 +81,7 @@ your history keeps growing long after GitHub has forgotten it:
 | | Free | Pro | Pro Max |
 |---|:---:|:---:|:---:|
 | Full history and every dashboard | ✓ | ✓ | ✓ |
-| Scheduled syncs | Every 48 hours | Every 24 hours | Every 6 hours |
+| Scheduled syncs | Every 48 hours | Every 24 hours | Every 12 hours |
 | Sync now | — | 3 a day | Unlimited |
 | Hourly follower checks | — | ✓ | ✓ |
 | AI reports *(coming soon)* | — | 5 repositories | All repositories |

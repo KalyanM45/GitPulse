@@ -29,14 +29,15 @@ def ist(y, mo, d, hh=0, mm=0):
 # ── The cycle ────────────────────────────────────────────────────────────────
 
 def test_places_start_at_midnight_ist():
-    assert schedule.places("free") == 576 and schedule.places("pro") == 288 and schedule.places("pro_max") == 72
+    assert schedule.places("free") == 576 and schedule.places("pro") == 288 and schedule.places("pro_max") == 144
     # Free's place 0 comes round every 48 hours from 00:00 IST, 1 Jan 2026.
     assert schedule.occurrence_after("free", 0, ist(2026, 1, 1, 0, 1)) == ist(2026, 1, 3)
     # Strictly after: exactly on the place gives the next one.
     assert schedule.occurrence_after("pro", 1, ist(2026, 12, 6, 0, 5)) == ist(2026, 12, 7, 0, 5)
-    # Pro Max: every 6 hours. Offset 12 = 01:00, 07:00, 13:00, 19:00 IST.
+    # Pro Max: every 12 hours. Offset 12 = 01:00 and 13:00 IST.
     assert schedule.occurrence_after("pro_max", 12, ist(2026, 12, 6, 8)) == ist(2026, 12, 6, 13)
-    assert schedule.describe("pro_max", 12) == "01:00, 07:00, 13:00, 19:00 IST"
+    assert schedule.occurrence_after("pro_max", 12, ist(2026, 12, 6, 14)) == ist(2026, 12, 7, 1)
+    assert schedule.describe("pro_max", 12) == "01:00, 13:00 IST"
     assert schedule.describe("pro", 1) == "daily at 00:05 IST"
 
 
@@ -62,8 +63,8 @@ def test_never_synced_or_stale_is_due_at_once():
     new = make_connected_user("u1", "a@x.com", 1, "alice")
     assert schedule.ensure(new, "free", NOW)["next_at"] == NOW
     old = make_connected_user("u2", "b@x.com", 2, "bob")
-    synced(old, NOW - timedelta(hours=7))
-    assert schedule.ensure(old, "pro_max", NOW)["next_at"] == NOW  # older than 6 hours
+    synced(old, NOW - timedelta(hours=13))
+    assert schedule.ensure(old, "pro_max", NOW)["next_at"] == NOW  # older than 12 hours
     fresh = make_connected_user("u3", "c@x.com", 3, "carol")
     synced(fresh, NOW - timedelta(hours=1))
     assert schedule.ensure(fresh, "pro_max", NOW)["next_at"] > NOW
@@ -80,7 +81,7 @@ def test_upgrading_moves_the_account_to_the_new_cycle():
     database.get_db()["users"].update_one({"_id": uid}, {"$set": {"granted_plan": "pro_max"}})
     schedule.reconcile(NOW)
     assert col().find_one({"_id": uid})["plan"] == "pro_max"
-    assert col().find_one({"_id": uid})["next_at"].replace(tzinfo=timezone.utc) == NOW  # 20 h > 6 h: now
+    assert col().find_one({"_id": uid})["next_at"].replace(tzinfo=timezone.utc) == NOW  # 20 h > 12 h: now
 
 
 def test_people_who_leave_are_dropped(monkeypatch):
@@ -195,8 +196,19 @@ def test_activity_filters_by_source(client, setup):
     assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
     get = lambda q: client.get(f"/api/settings/activity{q}", headers=h("u1", "a@x.com"))
     assert [r["trigger"] for r in get("?source=scheduled").json()["runs"]] == ["scheduled"]
-    assert [r["trigger"] for r in get("?source=manual").json()["runs"]] == ["manual"]
+    assert [r["trigger"] for r in get("?source=you").json()["runs"]] == ["manual"]
     assert len(get("").json()["runs"]) == 2
+    # Someone else sharing the account: shown under All, not under "Started by you".
+    from app import github_account
+    sync_runner._finish(uid, failed=False)
+    database.get_db()["users"].insert_one({
+        "firebase_uid": "u2", "email": "b@x.com", "created_at": None,
+        "pro_granted": True, "granted_plan": "pro_max",
+        "github": {**database.get_db()["users"].find_one({"_id": uid})["github"]},
+    })
+    github_account.register_existing_accounts()
+    assert client.post("/api/github/sync", headers=h("u2", "b@x.com")).status_code == 202
+    assert len(get("?source=you").json()["runs"]) == 1 and len(get("").json()["runs"]) == 3
     assert get("?source=bogus").status_code == 422
 
 

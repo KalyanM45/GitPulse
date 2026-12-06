@@ -74,8 +74,8 @@ flowchart LR
 ### Each account's set time
 
 Every account has a fixed place in its plan's cycle. Cycles are counted from
-00:00 IST, 1 January 2026, in 5-minute places: Pro Max repeats every 6 hours
-(72 places), Pro every 24 hours (288), Free every 48 hours (576). A new account
+00:00 IST, 1 January 2026, in 5-minute places: Pro Max repeats every 12 hours
+(144 places), Pro every 24 hours (288), Free every 48 hours (576). A new account
 takes the least-used place, earliest first, so the first Free account syncs at
 00:00 IST every other day, the next at 00:05, and so on; when all places are
 taken, accounts share them. Changing plan moves the account to the new cycle.

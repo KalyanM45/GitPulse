@@ -10,7 +10,7 @@ export const PLAN_NAMES: Record<Plan, string> = { free: "Free", pro: "Pro", pro_
 export const PLAN_TAGLINES: Record<Plan, string> = {
   free: "Your GitHub analytics, refreshed every other day.",
   pro: "Fresher data, on-demand syncs and, soon, AI reports for your key repositories.",
-  pro_max: "Data refreshed four times a day, unlimited syncs and, soon, AI reports for every repository.",
+  pro_max: "Data refreshed twice a day, unlimited syncs and, soon, AI reports for every repository.",
 };
 
 /** What each plan includes, for the Billing page and the upgrade prompt. */
@@ -31,7 +31,7 @@ export function planFeatures(billing: Billing): Record<Plan, string[]> {
       "Everything in Free",
     ],
     pro_max: [
-      "Automatic sync every 6 hours",
+      "Automatic sync every 12 hours, at set times",
       `Unlimited "Sync now"`,
       "AI analysis reports for every repository you own (coming soon)",
       "Follower changes checked every hour",

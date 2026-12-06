@@ -1,4 +1,4 @@
-"""A history of every sync, for Settings → Activity.
+"""A history of every sync, for the sync history on Settings → Data syncs.
 
 One document per run, per GitHub account's data:
 
@@ -61,8 +61,10 @@ def _iso(dt):
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat()
 
 
-# The Activity filter: which triggers each source covers.
-SOURCES = {"scheduled": ["scheduled", "retry"], "manual": ["manual", "connect"]}
+# The history filter: "scheduled" = the schedule and its retries; "you" = the
+# syncs this viewer started (Sync now, and the first sync after connecting).
+SCHEDULED = ["scheduled", "retry"]
+BY_PEOPLE = ["manual", "connect"]
 
 
 def recent(account, viewer_id, limit: int = 50, before: datetime | None = None,
@@ -71,8 +73,10 @@ def recent(account, viewer_id, limit: int = 50, before: datetime | None = None,
     started a run is "you", "member" (someone else sharing this GitHub account;
     never their name or email) or None (the schedule)."""
     q = {"account": account, **({"started_at": {"$lt": before}} if before else {})}
-    if source in SOURCES:
-        q["trigger"] = {"$in": SOURCES[source]}
+    if source == "scheduled":
+        q["trigger"] = {"$in": SCHEDULED}
+    elif source == "you":
+        q.update(trigger={"$in": BY_PEOPLE}, started_by=viewer_id)
     out = []
     for r in _col().find(q).sort("started_at", -1).limit(max(1, min(limit, 100))):
         by = r.get("started_by")

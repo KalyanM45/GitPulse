@@ -138,7 +138,7 @@ Anyone with a verified email gets in; there is no approval step.
 | 8.4 | Zone with daylight saving (e.g. America/New_York) | Times and the abbreviation (EST / EDT) follow the date shown |
 | 8.5 | API sent an unknown zone | 422 `unknown_timezone`, nothing saved |
 | 8.6 | Opens **Data syncs** | Next sync, set times in their zone, interval, "Sync now" left today, then the sync history |
-| 8.7 | Filters history by **Scheduled** or **Started by people** | Only those syncs, across the whole 90 days, with **Load more** |
+| 8.7 | Filters history by **Scheduled** or **Started by you** | Only those syncs (a member's own syncs show under All), across the whole 90 days, with **Load more** |
 | 8.8 | Two people share one GitHub account | Each sees their own syncs as "You" and the other's as "Another member" |
 | 8.9 | A sync is running | Its row shows Running and updates until it finishes |
 

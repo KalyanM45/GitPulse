@@ -105,8 +105,8 @@ def test_due_when_older_than_the_plan_interval():
     assert plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 6))
 
     users().update_one({"_id": pro_id}, {"$set": {"billing.plan": "pro_max"}})
-    assert not plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 5))
-    assert plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 6))
+    assert not plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 11))
+    assert plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 12))
 
 
 # ── Sync now: none on Free, 3 a day on Pro, unlimited on Pro Max ─────────────

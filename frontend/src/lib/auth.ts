@@ -399,8 +399,8 @@ export const settingsApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
-  /** Sync history, newest first. `source`: only scheduled syncs, or only ones a person started. */
-  activity: (opts: { before?: string; source?: "scheduled" | "manual" } = {}) => {
+  /** Sync history, newest first. `source`: only scheduled syncs, or only the ones you started. */
+  activity: (opts: { before?: string; source?: "scheduled" | "you" } = {}) => {
     const q = new URLSearchParams({ limit: "30" });
     if (opts.before) q.set("before", opts.before);
     if (opts.source) q.set("source", opts.source);
