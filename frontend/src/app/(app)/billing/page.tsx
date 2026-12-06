@@ -20,7 +20,7 @@ import {
   type Plan,
   type RazorpaySuccess,
 } from "@/lib/auth";
-import { PLAN_NAMES, PLAN_TAGLINES, planFeatures } from "@/lib/plans";
+import { PLAN_NAMES, PLAN_TAGLINES, planFeatures, scheduleLabel } from "@/lib/plans";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -317,7 +317,7 @@ function SyncSchedule({ billing }: { billing: Billing }) {
         : `${s.manual_left_today ?? 0} of ${s.manual_per_day} left today`;
   return (
     <Panel>
-      <PanelHeader title="Your syncs" description="Scheduled times are in UTC; shown here in your time zone." />
+      <PanelHeader title="Your syncs" description="Each account syncs at its own set time. Times are shown in your time zone (Settings)." />
       <dl className="grid gap-4 px-6 pb-6 sm:grid-cols-3">
         <div>
           <dt className="text-[12px] text-ink-3">Next automatic sync</dt>
@@ -326,7 +326,7 @@ function SyncSchedule({ billing }: { billing: Billing }) {
         <div>
           <dt className="text-[12px] text-ink-3">Automatic schedule</dt>
           <dd className="mt-1 text-[14px] font-medium text-ink">
-            {billing.plan === "pro_max" ? "Every 2 hours" : billing.plan === "pro" ? "Twice a day" : "Every other day"}
+            {scheduleLabel(s.next_scheduled_at, billing.plans[billing.plan].sync_every_hours)}
           </dd>
         </div>
         <div>

@@ -32,7 +32,7 @@ backend/app/
 │   ├── users.py         The app's user record for each Firebase account
 │   └── crypto.py        Token encryption (Fernet)
 ├── billing/
-│   ├── plans.py         Free / Pro / Pro Max: limits, sync slots, the Sync-now cap
+│   ├── plans.py         Free / Pro / Pro Max: limits, the Sync-now cap, time display
 │   ├── service.py       The `billing` field on users; applying gateway updates safely
 │   ├── razorpay.py      Razorpay subscriptions, checkout verification, webhooks
 │   └── stripe.py        Stripe Checkout, Billing Portal, webhooks
@@ -222,7 +222,13 @@ usage_totals     { _id: uid, email, sessions, minutes, active_days, first_at, la
                                                              never cleared
 rate_limits      { _id: "<key>|<window>", count, expires_at }   TTL
 sync_jobs        { _id: account, status: "running" | "done" | "failed", step,
-                   detail, started_at, progress_at, finished_at, error, error_code }
+                   detail, started_at, progress_at, finished_at, error, error_code,
+                   trigger, run_id }
+sync_schedule    { _id: account, plan, offset, next_at, retry_at?, updated_at }
+                                                 indexes: next_at, retry_at, (plan, offset)
+sync_runs        { account, kind: "full" | "followers", trigger, started_by?, status,
+                   started_at, finished_at, duration_s, repos, error, error_code,
+                   expires_at }                  TTL 90 days
 ```
 
 ### GitHub data (per account)

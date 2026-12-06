@@ -223,6 +223,8 @@ export interface AppUser {
   last_synced_at: string | null;
   is_admin: boolean;
   billing: Billing;
+  /** The zone dates are shown in (IANA name), or null for the browser's own */
+  timezone: string | null;
 }
 
 export type Plan = "free" | "pro" | "pro_max";
@@ -272,8 +274,8 @@ export interface Billing {
   contact_email: string | null;
   plans: Record<Plan, PlanLimits>;
   sync: {
-    /** When this user's plan next syncs on its own (UTC, ISO) */
-    next_scheduled_at: string;
+    /** When this account next syncs on its own (ISO), or null if not known */
+    next_scheduled_at: string | null;
     manual_per_day: number | null;
     /** null = no limit */
     manual_left_today: number | null;
@@ -358,6 +360,50 @@ export interface Member {
     current_period_end: string | null;
   } | null;
 }
+
+export interface SyncSchedule {
+  plan: Plan;
+  every_hours: number;
+  /** The account's next automatic sync (ISO) */
+  next_at: string;
+  /** A retry after a failed automatic sync, if one is waiting (ISO) */
+  retry_at: string | null;
+  /** Its fixed place in the cycle, in IST, e.g. "daily at 00:05 IST" */
+  place: string;
+}
+
+export interface UserSettings {
+  timezone: string | null;
+  schedule: SyncSchedule;
+}
+
+export interface SyncRun {
+  id: string;
+  kind: "full" | "followers";
+  trigger: "scheduled" | "retry" | "manual" | "connect";
+  /** "you", "member" (someone else sharing this GitHub account) or null (automatic) */
+  started_by: "you" | "member" | null;
+  status: "running" | "done" | "failed";
+  started_at: string;
+  finished_at: string | null;
+  duration_s: number | null;
+  repos: number | null;
+  error: string | null;
+}
+
+export const settingsApi = {
+  get: () => apiCall<UserSettings>("/api/settings"),
+  save: (body: { timezone: string | null }) =>
+    apiCall<UserSettings>("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  activity: (before?: string) =>
+    apiCall<{ runs: SyncRun[]; more: boolean }>(
+      `/api/settings/activity?limit=30${before ? `&before=${encodeURIComponent(before)}` : ""}`,
+    ),
+};
 
 export const accessApi = {
   /** Can this account use GitPulse? Everyone can, except on the admins-only dev copy. */

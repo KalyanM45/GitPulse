@@ -75,7 +75,7 @@ flowchart LR
 | **Identity provider** | Accounts, passwords, email verification and reset, GitHub OAuth | Firebase Authentication |
 | **API** | Verifies identity and sessions, enforces access and plans, serves data, starts syncs, handles payments | Python 3.13, FastAPI on AWS Lambda (Function URL, via Mangum) |
 | **Sync worker** | Pulls GitHub data and turns it into history, one run per account | The same code as a second Lambda function (up to 15 minutes a run) |
-| **Scheduler** | Full-sync check every 2 hours; follower check every hour for paid plans | Amazon EventBridge rules → sync worker |
+| **Scheduler** | Full-sync dispatcher every 5 minutes; follower check every hour for paid plans | Amazon EventBridge rules → sync worker |
 | **Billing** | Free, Pro and Pro Max; subscriptions; plans given by admins | Razorpay (India) and Stripe (international), via REST and webhooks |
 | **Monitoring** | Logs, sync and payment metrics, alarms | Amazon CloudWatch (JSON logs, Embedded Metric Format, alarms, dashboard) |
 | **Database** | Users, sessions, plans, snapshots, events, daily traffic | MongoDB Atlas |
@@ -86,7 +86,7 @@ Each flow is described step by step in [workflows.md](../product/workflows.md).
 
 1. **Visitor → demo:** View demo → read-only dashboard of the demo account, no sign-in.
 2. **Sign-up and onboarding:** sign up → verify email → connect GitHub (OAuth popup, confirm the link) → first sync with live progress → dashboard.
-3. **Scheduled sync:** EventBridge → worker finds accounts whose plan has a slot since their last full sync → one worker run per account.
+3. **Scheduled sync:** EventBridge → worker finds the accounts whose set time has come (each account has its own place in its plan's cycle) → one worker run per account, highest plan first, a few at a time.
 4. **Every API request:** verify token → check the session → load the user → scope to their GitHub account → read their data.
 5. **Paid plan (when billing is on):** Plans page → hosted checkout → signed reply or webhook → subscription read back from the gateway → plan applied.
 

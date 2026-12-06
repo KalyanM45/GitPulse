@@ -1,4 +1,5 @@
 import type { Billing, Plan } from "@/lib/auth";
+import { displayTimeZone, parseApiDate, timeOfDay } from "@/lib/format";
 
 /** localStorage key prefix: set once the Upgrade dialog has opened by itself for
  *  a user (their first sign-in on this browser), so it doesn't open again. */
@@ -9,7 +10,7 @@ export const PLAN_NAMES: Record<Plan, string> = { free: "Free", pro: "Pro", pro_
 export const PLAN_TAGLINES: Record<Plan, string> = {
   free: "Your GitHub analytics, refreshed every other day.",
   pro: "Fresher data, on-demand syncs and, soon, AI reports for your key repositories.",
-  pro_max: "Near-live data, unlimited syncs and, soon, AI reports for every repository.",
+  pro_max: "Data refreshed four times a day, unlimited syncs and, soon, AI reports for every repository.",
 };
 
 /** What each plan includes, for the Billing page and the upgrade prompt. */
@@ -18,19 +19,19 @@ export function planFeatures(billing: Billing): Record<Plan, string[]> {
   return {
     free: [
       "Followers, repositories, traffic and contributions",
-      "Automatic sync every 48 hours (00:00 UTC, even dates)",
+      "Automatic sync every 48 hours, at a set time",
       "No on-demand syncs",
       "No AI analysis reports",
     ],
     pro: [
-      "Automatic sync twice a day (00:00 and 12:00 UTC)",
+      "Automatic sync every day, at a set time",
       `"Sync now" up to ${pro.manual_syncs_per_day} times a day`,
       `AI analysis reports for up to ${pro.analysis_repos} repositories (coming soon)`,
       "Follower changes checked every hour",
       "Everything in Free",
     ],
     pro_max: [
-      "Automatic sync every 2 hours",
+      "Automatic sync every 6 hours",
       `Unlimited "Sync now"`,
       "AI analysis reports for every repository you own (coming soon)",
       "Follower changes checked every hour",
@@ -40,3 +41,32 @@ export function planFeatures(billing: Billing): Record<Plan, string[]> {
 }
 
 
+
+/**
+ * An account's fixed sync times in the display zone: "Daily at 6:05 AM",
+ * "Every other day at 6:05 AM" or "6:05 AM, 12:05 PM, 6:05 PM, 12:05 AM".
+ * Worked out from the next sync, so daylight saving shifts the local time
+ * the way the clock really moves.
+ */
+export function scheduleLabel(nextAt: string | null | undefined, everyHours: number): string {
+  const first = parseApiDate(nextAt);
+  if (!first) return "—";
+  if (everyHours >= 48) return `Every other day at ${timeOfDay(nextAt)}`;
+  if (everyHours >= 24) return `Daily at ${timeOfDay(nextAt)}`;
+  const runs = Math.max(1, Math.round(24 / everyHours));
+  const times = Array.from({ length: runs }, (_, i) =>
+    new Date(first.getTime() + i * everyHours * 3_600_000),
+  ).sort((a, b) => minutesOfDay(a) - minutesOfDay(b));
+  return times.map((t) => timeOfDay(t.toISOString())).join(", ");
+}
+
+function minutesOfDay(d: Date): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: displayTimeZone(),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d);
+  const n = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return n("hour") * 60 + n("minute");
+}

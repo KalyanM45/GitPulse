@@ -144,11 +144,11 @@ sequenceDiagram
     participant W as Sync worker (Lambda)
     participant D as MongoDB
     participant G as GitHub
-    S->>W: sync_all, every 2 hours on the hour (UTC)
+    S->>W: sync_all, every 5 minutes
     W->>D: Ensure indexes
-    W->>D: Every user with a connected GitHub account
-    loop each user whose plan has a slot since their last sync (Free: even dates 00:00, Pro: 00:00/12:00, Pro Max: every 2h)
-        W->>W: Start a job, invoke a worker run for that user
+    W->>D: Accounts whose set time has come (next_at <= now)
+    loop each due account, Pro Max then Pro then Free, up to SYNC_MAX_RUNNING at once
+        W->>W: Claim it, set its next time, start a job, invoke a worker run
     end
     Note over W: Each per-user run, up to 15 minutes:
     W->>W: Decrypt their token, scope to them

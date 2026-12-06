@@ -7,10 +7,11 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { AuthLoading } from "@/components/auth/auth-ui";
 import { UpgradeProvider } from "@/components/billing/upgrade-prompt";
 import { AppShell } from "@/components/shell/app-shell";
+import { setDisplayTimeZone } from "@/lib/format";
 
 /**
  * The signed-in user's own dashboard (/dashboard, /audience, /repositories,
- * /admin). Who gets in:
+ * /billing, /settings, /admin). Who gets in:
  *
  *   not signed in            → /login, then back here
  *   email not verified       → /verify-email
@@ -33,12 +34,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     else if (status === "authenticated" && needsOnboarding) router.replace("/connect");
   }, [status, needsOnboarding, pathname, router]);
 
+  // Dates everywhere follow the zone chosen in Settings (the browser's own if
+  // none). Set before the pages render; the key redraws them when it changes.
+  const zone = appUser?.timezone ?? "";
+  setDisplayTimeZone(zone);
+
   if (status === "forbidden") return <NoAccess />;
   if (status !== "authenticated" || needsOnboarding) return <AuthLoading />;
 
   return (
     <UpgradeProvider>
-      <AppShell>{children}</AppShell>
+      <AppShell key={zone}>{children}</AppShell>
     </UpgradeProvider>
   );
 }

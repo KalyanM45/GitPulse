@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
-import { comma, formatDateTime, relativeTime, sizedAvatar } from "@/lib/format";
+import { comma, formatDateTime, nextSyncReset, relativeTime, sizedAvatar } from "@/lib/format";
 import { useProfile, useSync, useSyncWatcher } from "@/lib/hooks";
 import { SyncLine, SyncStatusText } from "./sync-progress";
 import { cn } from "@/lib/utils";
@@ -157,9 +157,11 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                 running
                   ? "Pulling the latest data from GitHub"
                   : blocked
-                    ? `${blocked.message} Next automatic sync: ${formatDateTime(syncInfo!.next_scheduled_at)}.`
+                    ? syncInfo!.next_scheduled_at && blocked.code === "sync_limit"
+                      ? `${blocked.message} Next automatic sync: ${formatDateTime(syncInfo!.next_scheduled_at)}.`
+                      : blocked.message
                     : typeof left === "number"
-                      ? `Pull the latest data from GitHub. ${left} of ${syncInfo!.manual_per_day} left today (resets 00:00 UTC).`
+                      ? `Pull the latest data from GitHub. ${left} of ${syncInfo!.manual_per_day} left today (resets ${formatDateTime(nextSyncReset())}).`
                       : "Pull the latest data from GitHub"
               }
             >

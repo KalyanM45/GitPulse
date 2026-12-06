@@ -44,15 +44,14 @@ wider fetch (all open items, not only those waiting on you), a paged and filtere
 API route, and the page.
 
 ### 3. Choose when your account syncs
-Full syncs run on a shared schedule (every 2 hours; each plan decides who is due).
-Let each person choose instead:
-- the time of day for their full sync, in their own time zone
+Each account has a set time in its plan's cycle, given by GitPulse and shown on
+Settings → Sync schedule. Let each person choose it instead:
+- pick the time of day for their full sync, in their own time zone, from the
+  places still free in their plan's cycle
 - pause and resume syncing
-- `GET/PUT /api/sync/schedule`, used by a Settings page
+- `PUT /api/settings/schedule`
 
-Design choice: keep one shared schedule that checks each account's chosen time
-(cheap and simple), or one EventBridge Scheduler entry per account (exact, but one
-AWS resource per user). The plan still sets the minimum gap between syncs.
+The dispatcher already reads each account's own time, so only choosing it is new.
 
 ### 4. Paid plans
 Pro and Pro Max are fully built (limits, Razorpay and Stripe checkout, plan

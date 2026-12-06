@@ -45,11 +45,52 @@ export function bytes(n: number): string {
  *   a moment     "Dec 5, 3:04 PM"                 "Dec 5, 2025, 3:04 PM"
  *   a month      "Dec 2026"
  *   recent       "2 hours ago" (relativeTime), with the exact moment on hover
- * Moments are shown in the viewer's own time zone; calendar days (no time, such
- * as "2026-11-27" from GitHub's contribution calendar) as the day they are.
+ * Moments are shown in the display time zone (Settings → General, or the
+ * browser's own when none is chosen); calendar days (no time, such as
+ * "2026-11-27" from GitHub's contribution calendar) as the day they are.
  */
 
-function sameYear(d: Date, timeZone?: string) {
+/** The zone moments are shown in. undefined = the browser's own. */
+let displayZone: string | undefined;
+
+/** Set the zone every moment is shown in. Unknown names fall back to the browser's. */
+export function setDisplayTimeZone(zone: string | null | undefined) {
+  displayZone = zone && isTimeZone(zone) ? zone : undefined;
+}
+
+/** The zone moments are shown in; undefined = the browser's own. */
+export function displayTimeZone(): string | undefined {
+  return displayZone;
+}
+
+export function isTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The browser's own zone, e.g. "Asia/Kolkata". */
+export function browserTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+/** "IST", "EDT" or "GMT+5:30": the short name of a zone at a moment (daylight saving included). */
+export function zoneAbbr(zone: string | undefined = displayZone, at: Date = new Date()): string {
+  const part = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" })
+    .formatToParts(at)
+    .find((p) => p.type === "timeZoneName");
+  return part?.value ?? "";
+}
+
+/** "2026-12-06": the calendar day of a moment in the display zone. */
+function dayKey(d: Date): string {
+  return d.toLocaleDateString("en-CA", { timeZone: displayZone });
+}
+
+function sameYear(d: Date, timeZone: string | undefined = displayZone) {
   const y = (x: Date) => x.toLocaleDateString("en-US", { year: "numeric", timeZone });
   return y(d) === y(new Date());
 }
@@ -58,6 +99,7 @@ export function formatDate(iso: string | null | undefined): string {
   const d = parseApiDate(iso);
   if (!d) return "—";
   return d.toLocaleDateString("en-US", {
+    timeZone: displayZone,
     day: "numeric",
     month: "short",
     ...(sameYear(d) ? {} : { year: "numeric" }),
@@ -68,6 +110,7 @@ export function formatDateTime(iso: string | null | undefined): string {
   const d = parseApiDate(iso);
   if (!d) return "—";
   return d.toLocaleString("en-US", {
+    timeZone: displayZone,
     day: "numeric",
     month: "short",
     ...(sameYear(d) ? {} : { year: "numeric" }),
@@ -203,16 +246,33 @@ export function sizedAvatar(url: string, px: number): string {
 }
 
 function dayPart(d: Date): string {
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return "Today";
-  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return d.toLocaleDateString("en-US", { day: "numeric", month: "short", ...(sameYear(d) ? {} : { year: "numeric" }) });
+  const now = Date.now();
+  // Noon-to-noon steps keep "yesterday" right across a daylight-saving change.
+  if (dayKey(d) === dayKey(new Date(now))) return "Today";
+  if (dayKey(d) === dayKey(new Date(now - 86_400_000))) return "Yesterday";
+  return d.toLocaleDateString("en-US", {
+    timeZone: displayZone,
+    day: "numeric",
+    month: "short",
+    ...(sameYear(d) ? {} : { year: "numeric" }),
+  });
 }
 
 function clock(d: Date): string {
-  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase();
+  return d.toLocaleTimeString("en-US", { timeZone: displayZone, hour: "numeric", minute: "2-digit" }).toLowerCase();
+}
+
+/** When "Sync now" counts reset: the next midnight in India (IST, +5:30, no daylight saving). */
+export function nextSyncReset(now: number = Date.now()): string {
+  const ist = 5.5 * 3_600_000;
+  const day = 86_400_000;
+  return new Date(Math.floor((now + ist) / day) * day + day - ist).toISOString();
+}
+
+/** A moment's time of day alone: "6:05 AM". */
+export function timeOfDay(iso: string | null | undefined): string {
+  const d = parseApiDate(iso);
+  return d ? d.toLocaleTimeString("en-US", { timeZone: displayZone, hour: "numeric", minute: "2-digit" }) : "—";
 }
 
 /**
@@ -236,7 +296,7 @@ export function changeWindow(
       label: `Seen ${relativeTime(at)}`,
       title: `Noticed by the check at ${formatDateTime(at)}. GitHub doesn't record the exact time.`,
     };
-  const sameDay = start.toDateString() === end.toDateString();
+  const sameDay = dayKey(start) === dayKey(end);
   const label = sameDay
     ? `${dayPart(end)}, ${clock(start)} – ${clock(end)}`
     : `${dayPart(start)} ${clock(start)} – ${dayPart(end)} ${clock(end)}`;

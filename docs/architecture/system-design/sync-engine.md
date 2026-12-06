@@ -67,9 +67,37 @@ flowchart LR
 | Trigger | Mechanism | Notes |
 |---|---|---|
 | Right after connecting GitHub | A background job (`sync_jobs` tracks progress): the API invokes the sync-worker Lambda asynchronously, or starts a thread when run locally | One job per account at a time, enforced atomically; a job with no progress for 10 minutes is stopped (`sync_stalled`) |
-| "Sync" button | The same background job; the browser polls its progress | Free: not available (429 `sync_not_in_plan`); Pro: 3 per UTC day (429 `sync_limit` after); Pro Max: any time. A press made while a sync runs isn't counted |
-| Every 2 hours, on the hour UTC | EventBridge → worker `sync_all`: stops stalled jobs, then starts a job for each account whose last *full* sync finished before its plan's latest slot | Pro Max every 2h; Pro 00:00 and 12:00 UTC; Free 00:00 UTC on even dates (30th → 2nd after a 31-day month) |
+| "Sync" button | The same background job; the browser polls its progress | Free: not available (429 `sync_not_in_plan`); Pro: 3 per day, reset at 00:00 IST (429 `sync_limit` after); Pro Max: any time. A press made while a sync runs isn't counted |
+| Every 5 minutes | EventBridge → worker `sync_all` (`app/schedule.py`): stops stalled jobs, then starts the accounts whose set time has come | See "Each account's set time" below |
 | Hourly | EventBridge → worker `sync_followers`: followers only, for accounts with a Pro or Pro Max user, within the run's time budget | Locally: the in-process scheduler (`ENABLE_SCHEDULER`) |
+
+### Each account's set time
+
+Every account has a fixed place in its plan's cycle. Cycles are counted from
+00:00 IST, 1 January 2026, in 5-minute places: Pro Max repeats every 6 hours
+(72 places), Pro every 24 hours (288), Free every 48 hours (576). A new account
+takes the least-used place, earliest first, so the first Free account syncs at
+00:00 IST every other day, the next at 00:05, and so on; when all places are
+taken, accounts share them. Changing plan moves the account to the new cycle.
+
+The dispatcher, every 5 minutes:
+- reads only the accounts due now (`next_at` is indexed);
+- starts them Pro Max first, then Pro, then Free, with at most `SYNC_MAX_RUNNING`
+  (default 10) running at once; the rest wait for the next run;
+- claims each one with a conditional update on `next_at`, so two runs can't start
+  the same account;
+- sets the next time to the next place after now, so a late start never shifts the
+  schedule and missed places aren't replayed;
+- skips the run if a sync finished in the 30 minutes before the place;
+- retries a failed scheduled sync once, 30 minutes later (not when the token was
+  revoked).
+
+A sync may take longer than 5 minutes: places only decide when a sync starts. An
+account that has never synced, or whose data is older than its plan's interval,
+is due at once. Plans and members are checked against the schedule every hour.
+
+Every run (scheduled, retry, Sync now, first sync after connecting, follower check)
+is written to `sync_runs` and shown on **Settings → Activity**, kept 90 days.
 
 Every finished sync writes `SyncSucceeded` / `SyncFailed` / `SyncReconnectNeeded`
 and `SyncDurationSeconds` to CloudWatch (namespace `GitPulse`).
