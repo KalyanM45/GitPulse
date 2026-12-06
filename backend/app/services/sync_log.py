@@ -61,11 +61,18 @@ def _iso(dt):
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat()
 
 
-def recent(account, viewer_id, limit: int = 50, before: datetime | None = None) -> list[dict]:
+# The Activity filter: which triggers each source covers.
+SOURCES = {"scheduled": ["scheduled", "retry"], "manual": ["manual", "connect"]}
+
+
+def recent(account, viewer_id, limit: int = 50, before: datetime | None = None,
+           source: str | None = None) -> list[dict]:
     """The account's latest runs, newest first, as one viewer may see them: who
     started a run is "you", "member" (someone else sharing this GitHub account;
     never their name or email) or None (the schedule)."""
     q = {"account": account, **({"started_at": {"$lt": before}} if before else {})}
+    if source in SOURCES:
+        q["trigger"] = {"$in": SOURCES[source]}
     out = []
     for r in _col().find(q).sort("started_at", -1).limit(max(1, min(limit, 100))):
         by = r.get("started_by")

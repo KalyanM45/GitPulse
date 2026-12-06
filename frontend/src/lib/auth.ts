@@ -399,10 +399,13 @@ export const settingsApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
-  activity: (before?: string) =>
-    apiCall<{ runs: SyncRun[]; more: boolean }>(
-      `/api/settings/activity?limit=30${before ? `&before=${encodeURIComponent(before)}` : ""}`,
-    ),
+  /** Sync history, newest first. `source`: only scheduled syncs, or only ones a person started. */
+  activity: (opts: { before?: string; source?: "scheduled" | "manual" } = {}) => {
+    const q = new URLSearchParams({ limit: "30" });
+    if (opts.before) q.set("before", opts.before);
+    if (opts.source) q.set("source", opts.source);
+    return apiCall<{ runs: SyncRun[]; more: boolean }>(`/api/settings/activity?${q}`);
+  },
 };
 
 export const accessApi = {

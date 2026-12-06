@@ -188,6 +188,18 @@ def test_activity_says_who_started_each_sync(client, setup):
     assert [r["started_by"] for r in seen_by_b] == ["you", "member"]
 
 
+def test_activity_filters_by_source(client, setup):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice", plan="pro_max")
+    schedule.dispatch()  # never synced: a scheduled run
+    sync_runner._finish(uid, failed=False)
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+    get = lambda q: client.get(f"/api/settings/activity{q}", headers=h("u1", "a@x.com"))
+    assert [r["trigger"] for r in get("?source=scheduled").json()["runs"]] == ["scheduled"]
+    assert [r["trigger"] for r in get("?source=manual").json()["runs"]] == ["manual"]
+    assert len(get("").json()["runs"]) == 2
+    assert get("?source=bogus").status_code == 422
+
+
 def test_activity_is_only_your_own_account(client, setup):
     make_connected_user("u1", "a@x.com", 1, "alice")
     make_connected_user("u2", "b@x.com", 2, "bob")

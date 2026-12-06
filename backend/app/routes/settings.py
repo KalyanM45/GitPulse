@@ -51,9 +51,11 @@ def activity(
     user: dict = Depends(require_user),
     limit: int = Query(30, ge=1, le=100),
     before: datetime | None = Query(None),
+    source: str | None = Query(None, pattern="^(scheduled|manual)$"),
 ):
-    """This GitHub account's recent syncs, newest first; `before` pages back."""
+    """This GitHub account's recent syncs, newest first; `before` pages back;
+    `source` keeps only scheduled syncs (with retries) or ones a person started."""
     if before is not None and before.tzinfo is None:
         before = before.replace(tzinfo=timezone.utc)
-    runs = sync_log.recent(account_id(user), user["_id"], limit=limit, before=before)
+    runs = sync_log.recent(account_id(user), user["_id"], limit=limit, before=before, source=source)
     return {"runs": runs, "more": len(runs) == limit}
