@@ -85,6 +85,13 @@ def ensure_indexes() -> None:
     # ── Users and jobs ──
     ensure_user_indexes()
     db["sync_jobs"].create_index("status")
+    # The schedule: each run reads only what's due; places are counted per plan.
+    db["sync_schedule"].create_index("next_at")
+    db["sync_schedule"].create_index("retry_at", sparse=True)
+    db["sync_schedule"].create_index([("plan", 1), ("offset", 1)])
+    # Activity log: newest first per account, deleted after 90 days.
+    db["sync_runs"].create_index([("account", 1), ("started_at", -1)])
+    db["sync_runs"].create_index("expires_at", expireAfterSeconds=0)
 
     # ── Rate limits ──
     db["rate_limits"].create_index("expires_at", expireAfterSeconds=0)

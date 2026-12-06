@@ -252,12 +252,13 @@ Resources:
         FullSync:
           Type: Schedule
           Properties:
-            Description: Start each user's full sync when their plan says it's due
-            # Every 2 hours on the hour UTC (00:00, 02:00 ... 22:00). Each run syncs
-            # the accounts whose plan has a slot due (billing/plans.py: Pro Max every
-            # run, Pro at 00:00 and 12:00, Free at 00:00 on even dates) and stops
-            # syncs that stopped progressing.
-            Schedule: cron(0 0/2 * * ? *)
+            Description: Start the full syncs that are due (each account at its own time)
+            # Every 5 minutes. Each account has a fixed time in its plan's cycle,
+            # counted from 00:00 IST (app/schedule.py: Pro Max every 6h, Pro every
+            # 24h, Free every 48h). A run starts what's due, highest plan first,
+            # at most SYNC_MAX_RUNNING at once, and stops syncs that stopped
+            # progressing. A run with nothing due ends in well under a second.
+            Schedule: rate(5 minutes)
             State: !If [SchedulesOn, ENABLED, DISABLED]
             Input: '{"task": "sync_all"}'
         FollowerSync:

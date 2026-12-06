@@ -46,6 +46,8 @@ def _me(user: dict) -> dict:
         "last_synced_at": _last_synced_at(user),
         "is_admin": access.is_admin(user.get("email", "")),
         "billing": public_billing(user),
+        # Chosen in Settings (an IANA zone such as "America/New_York"); null = the browser's own.
+        "timezone": user.get("timezone"),
     }
 
 
@@ -147,7 +149,7 @@ def connect_github(body: ConnectBody, user: dict = Depends(require_user)):
     # failed last sync (say, a revoked token, now replaced) is retried at once.
     job = sync_runner.job_status(tenant.user_id)
     if plans.is_due(user) or (job and job["status"] == "failed"):
-        sync_runner.start_job(tenant)
+        sync_runner.start_job(tenant, trigger="connect", started_by=user["_id"])
     return _me(user)
 
 
@@ -170,7 +172,7 @@ def start_sync(user: dict = Depends(require_user)):
     if not plans.count_manual_sync(user):
         raise HTTPException(429, plans.sync_now_blocked(database.get_db()["users"].find_one({"_id": user["_id"]})
                                                         or user) or {"code": "sync_limit", "message": "No syncs left today."})
-    if not sync_runner.start_job(tenant):
+    if not sync_runner.start_job(tenant, trigger="manual", started_by=user["_id"]):
         plans.refund_manual_sync(user)
         raise HTTPException(409, {"code": "sync_running", "message": "A sync is already running."})
     return sync_runner.job_status(account_id(user))

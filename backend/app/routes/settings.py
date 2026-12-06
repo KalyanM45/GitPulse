@@ -1,0 +1,59 @@
+"""/api/settings — the Settings page: time zone, sync schedule, sync activity."""
+
+from datetime import datetime, timezone
+from functools import lru_cache
+from zoneinfo import available_timezones
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from .. import access, database, schedule
+from ..auth.deps import require_user
+from ..github_account import account_id
+from ..services import sync_log
+
+router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+@lru_cache(maxsize=1)
+def _zones() -> frozenset[str]:
+    return frozenset(available_timezones()) | {"UTC"}
+
+
+class SettingsBody(BaseModel):
+    # An IANA time zone ("Asia/Kolkata", "America/New_York"); null = the browser's own.
+    timezone: str | None = Field(None, max_length=64)
+
+
+def _settings(user: dict) -> dict:
+    return {"timezone": user.get("timezone"), "schedule": schedule.public(schedule.for_user(user))}
+
+
+@router.get("")
+def get_settings(user: dict = Depends(require_user)):
+    return _settings(user)
+
+
+@router.put("")
+def put_settings(body: SettingsBody, user: dict = Depends(require_user)):
+    if not access.allow(f"settings|{user['_id']}", 30, 3600):
+        raise HTTPException(429, {"code": "too_many_changes", "message": "Too many changes. Try again later."})
+    tz = (body.timezone or "").strip() or None
+    if tz is not None and tz not in _zones():
+        raise HTTPException(422, {"code": "unknown_timezone", "message": "That time zone isn't recognised."})
+    users = database.get_db()["users"]
+    users.update_one({"_id": user["_id"]}, {"$set": {"timezone": tz}} if tz else {"$unset": {"timezone": ""}})
+    return _settings(users.find_one({"_id": user["_id"]}) or user)
+
+
+@router.get("/activity")
+def activity(
+    user: dict = Depends(require_user),
+    limit: int = Query(30, ge=1, le=100),
+    before: datetime | None = Query(None),
+):
+    """This GitHub account's recent syncs, newest first; `before` pages back."""
+    if before is not None and before.tzinfo is None:
+        before = before.replace(tzinfo=timezone.utc)
+    runs = sync_log.recent(account_id(user), user["_id"], limit=limit, before=before)
+    return {"runs": runs, "more": len(runs) == limit}

@@ -148,7 +148,7 @@ def public_billing(user: dict) -> dict:
         "plans": {p: plans.limits(p) for p in plans.PLANS},
         "sync": {
             # When this user's plan next syncs on its own.
-            "next_scheduled_at": plans.next_slot(plan).isoformat(),
+            "next_scheduled_at": plans.next_scheduled_at(user).isoformat() if user.get("_id") else None,
             "manual_per_day": plans.limits(plan)["manual_syncs_per_day"],
             "manual_left_today": left,
             "manual_blocked": blocked,  # {code, message} or None

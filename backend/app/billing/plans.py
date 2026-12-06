@@ -1,19 +1,15 @@
 """Free, Pro and Pro Max.
 
-              scheduled full sync                  "Sync now"     AI repo analysis
-    Free      00:00 UTC on even dates (2nd, 4th…)  no             no
-    Pro       00:00 and 12:00 UTC                  3 a day        up to 5 repositories
-    Pro Max   every 2 hours (00:00, 02:00… UTC)    unlimited      every repository
+              scheduled full sync     "Sync now"     AI repo analysis
+    Free      every 48 hours          no             no
+    Pro       every 24 hours          3 a day        up to 5 repositories
+    Pro Max   every 6 hours           unlimited      every repository
 
 Paid plans (Pro, Pro Max) also get the hourly follower check.
 
-The scheduler runs every 2 hours, on the hour UTC. A plan's *slots* are the times
-above; an account is due a sync when its last full sync finished before the
-latest slot of the best plan among its users. "A day" for the Sync-now cap is the
-UTC day.
-
-Free's dates are calendar dates, so after a 31st (and at the end of February) the
-gap is three days rather than two: 30th → 2nd.
+Each GitHub account has its own fixed time in its plan's cycle (schedule.py), as
+often as the best plan among the people using it allows. "A day" for the
+Sync-now cap is the day in IST (India Standard Time), midnight to midnight.
 
 Admins are always Pro Max. Everyone else starts on Free. An admin can give
 someone Pro or Pro Max without paying (pro_granted, with the tier in
@@ -45,12 +41,11 @@ PRO_STATUSES = {"active", "past_due"}
 # What each plan gets. None = no limit.
 LIMITS = {
     FREE:    {"sync_every_hours": 48, "manual_syncs_per_day": 0,    "analysis_repos": 0,    "hourly_followers": False},
-    PRO:     {"sync_every_hours": 12, "manual_syncs_per_day": 3,    "analysis_repos": 5,    "hourly_followers": True},
-    PRO_MAX: {"sync_every_hours": 2,  "manual_syncs_per_day": None, "analysis_repos": None, "hourly_followers": True},
+    PRO:     {"sync_every_hours": 24, "manual_syncs_per_day": 3,    "analysis_repos": 5,    "hourly_followers": True},
+    PRO_MAX: {"sync_every_hours": 6,  "manual_syncs_per_day": None, "analysis_repos": None, "hourly_followers": True},
 }
 
-# A sync that finished this shortly before a slot counts for that slot (someone
-# pressed Sync now at 11:50; the 12:00 run needn't repeat it).
+# A sync this recent counts as fresh (see is_due).
 _SLACK = timedelta(minutes=30)
 
 
@@ -144,32 +139,6 @@ def bind_pro_github(user_id) -> None:
 
 # ── Scheduled syncs ──────────────────────────────────────────────────────────
 
-def last_slot(plan: str, now: datetime | None = None) -> datetime:
-    """The most recent scheduled sync time of this plan, at or before now."""
-    now = _now(now).astimezone(timezone.utc)
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    if plan == PRO_MAX:
-        return now.replace(hour=now.hour - now.hour % 2, minute=0, second=0, microsecond=0)
-    if plan == PRO:
-        return midnight.replace(hour=12) if now.hour >= 12 else midnight
-    day = midnight
-    while day.day % 2:  # the latest even date
-        day -= timedelta(days=1)
-    return day
-
-
-def next_slot(plan: str, now: datetime | None = None) -> datetime:
-    """The next scheduled sync time of this plan, after now."""
-    now = _now(now).astimezone(timezone.utc)
-    step = {PRO_MAX: timedelta(hours=2), PRO: timedelta(hours=12)}.get(plan)
-    if step:
-        return last_slot(plan, now) + step
-    day = last_slot(plan, now) + timedelta(days=1)
-    while day.day % 2:
-        day += timedelta(days=1)
-    return day
-
-
 def last_synced_at(user_id) -> datetime | None:
     """When this account's data last had a complete (full) sync."""
     doc = database.get_db()["meta"].find_one({"_id": f"sync:{user_id}"}, {"last_full_sync_at": 1})
@@ -177,17 +146,49 @@ def last_synced_at(user_id) -> datetime | None:
 
 
 def is_due(user: dict, now: datetime | None = None) -> bool:
-    """Is a scheduled full sync due for this user?"""
+    """Is this user's data older than their plan's sync interval? (Used when they
+    connect GitHub: someone sharing the account may have synced it recently.)
+    Regular syncs follow each account's own time instead (schedule.py)."""
     last = last_synced_at(account_id(user))
     if last is None:
         return True
-    return last < last_slot(plan_of(user), now) - _SLACK
+    every = timedelta(hours=limits(plan_of(user))["sync_every_hours"])
+    return last < _now(now) - every + _SLACK
+
+
+# ── Times shown to people ────────────────────────────────────────────────────
+
+def user_zone(user: dict):
+    """The time zone this user chose in Settings; IST if none (or an unknown one)."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        return ZoneInfo(user.get("timezone") or "Asia/Kolkata")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("Asia/Kolkata")
+
+
+def local_time(user: dict, dt: datetime, with_day: bool = True) -> str:
+    """A moment in the user's own time zone: "Dec 7, 6:05 AM IST" (or "6:05 AM IST")."""
+    t = _aware(dt).astimezone(user_zone(user))
+    clock = t.strftime("%I:%M %p").lstrip("0")
+    zone = t.strftime("%Z")
+    return (f"{t.strftime('%b')} {t.day}, " if with_day else "") + f"{clock} {zone}"
+
+
+def next_scheduled_at(user: dict, now: datetime | None = None) -> datetime:
+    from .. import schedule
+
+    return _aware(schedule.for_user(user, now)["next_at"])
 
 
 # ── "Sync now" ───────────────────────────────────────────────────────────────
 
+_IST = timezone(timedelta(hours=5, minutes=30))  # no daylight saving
+
+
 def _today(now: datetime | None) -> str:
-    return _now(now).astimezone(timezone.utc).strftime("%Y-%m-%d")
+    return _now(now).astimezone(_IST).strftime("%Y-%m-%d")
 
 
 def manual_syncs_used(user: dict, now: datetime | None = None) -> int:
@@ -232,13 +233,15 @@ def sync_now_blocked(user: dict, now: datetime | None = None) -> dict | None:
     """Why "Sync now" can't run for this user ({code, message}); None = it can."""
     plan = plan_of(user)
     if plan == FREE:
-        when = next_slot(FREE, now).strftime("%b %d, 00:00 UTC").replace(" 0", " ")
+        when = f"; your next sync is {local_time(user, next_scheduled_at(user, now))}" if user.get("_id") else ""
         return {"code": "sync_not_in_plan",
-                "message": f"Free accounts sync automatically every other day; the next sync is {when}. "
+                "message": f"Free accounts sync automatically every 48 hours{when}. "
                            "Upgrade to Pro to sync on demand."}
     if manual_syncs_left(user, now) == 0:
         cap = limits(plan)["manual_syncs_per_day"]
+        midnight = (_now(now).astimezone(_IST) + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         return {"code": "sync_limit",
-                "message": f"You've used today's {cap} on-demand syncs. They reset at 00:00 UTC, "
-                           "and scheduled syncs keep running. Pro Max has no limit."}
+                "message": f"You've used today's {cap} on-demand syncs. They reset at "
+                           f"{local_time(user, midnight, with_day=False)}, and scheduled syncs keep running. "
+                           "Pro Max has no limit."}
     return None

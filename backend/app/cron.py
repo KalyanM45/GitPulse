@@ -4,11 +4,10 @@ Scheduled syncs, without the web server.
 On AWS Lambda the sync worker (lambda_handler.worker) runs these on EventBridge
 schedules (template.yaml):
 
-    dispatch()               every 2h on the hour UTC: start a background sync for
-                             each GitHub account that is due one (billing/plans.py:
-                             Pro Max every 2h, Pro at 00:00 and 12:00 UTC, Free at
-                             00:00 UTC on even dates), after stopping jobs that made
-                             no progress for 10 min
+    dispatch()               every 5 minutes: start the background syncs that are
+                             due, each account at its own time in its plan's cycle
+                             (schedule.py: Pro Max every 6h, Pro every 24h, Free
+                             every 48h), highest plan first
     sync_followers_for_pro() hourly: followers only, for accounts with a paid user
 
 Several users may share one GitHub account's data; it's synced once for all of
@@ -26,13 +25,13 @@ from datetime import datetime, timezone
 
 from typing import Callable
 
-from . import metrics
+from . import metrics, schedule
 from .billing import plans
 from .github_account import iter_accounts, iter_tenants, mark_token_revoked
 from .indexes import ensure_indexes
-from .services import sync_runner
+from .services import sync_log, sync_runner
 from .services.follower_service import sync_followers
-from .services.sync_runner import is_unauthorized, reap_stalled_jobs, run_full_sync
+from .services.sync_runner import is_unauthorized, run_full_sync
 from .services.sync_state import mark_synced
 from .tenant import use
 
@@ -81,25 +80,21 @@ def main():
         sys.exit(1)
 
 
+_indexed = False
+
+
 def dispatch() -> dict:
-    """Start a background sync for every user who is due one.
+    """Start the syncs that are due (schedule.dispatch).
 
     Each sync runs in its own worker invocation (sync_runner.start_job), so one large
-    account can use its full 15 minutes without holding up anyone else, and a user
-    whose sync is already running (they pressed Sync) is skipped.
+    account can use its full 15 minutes without holding up anyone else, and an
+    account whose sync is already running (someone pressed Sync) is skipped.
     """
-    ensure_indexes()
-    reap_stalled_jobs()  # stuck jobs show as failed, and their accounts can start again
-    started = skipped = running = 0
-    for users, tenants in iter_accounts():
-        if not any(plans.is_due(u) for u in users):
-            skipped += 1
-        elif sync_runner.start_job(tenants[0]):
-            started += 1
-        else:
-            running += 1
-    log.info("Dispatch: %d syncs started, %d not due yet, %d already running.", started, skipped, running)
-    return {"started": started, "not_due": skipped, "already_running": running}
+    global _indexed
+    if not _indexed:  # once per worker instance, not every 5 minutes
+        ensure_indexes()
+        _indexed = True
+    return schedule.dispatch()
 
 
 def sync_followers_for_pro(remaining_ms: Callable[[], int] = lambda: 10**9) -> dict:
@@ -113,17 +108,22 @@ def sync_followers_for_pro(remaining_ms: Callable[[], int] = lambda: 10**9) -> d
         if remaining_ms() < 90_000:
             log.warning("Follower sync stopped early: out of time with %d done.", done)
             break
+        run_id = sync_log.start(tenant.user_id, "scheduled", kind="followers")
         with use(tenant):
             try:
                 sync_followers()
                 mark_synced()
+                sync_log.finish(run_id, failed=False)
                 done += 1
             except Exception as e:
                 if is_unauthorized(e) and mark_token_revoked(tenant, e):
                     metrics.emit(SyncReconnectNeeded=1)
+                    sync_log.finish(run_id, failed=True, code="github_reconnect_required",
+                                    error="GitHub access was revoked. Reconnect your GitHub account.")
                 else:
                     failed += 1
                     metrics.emit(SyncFailed=1)
+                    sync_log.finish(run_id, failed=True, error="The follower check failed. It runs again within the hour.")
                     log.exception("Follower sync failed for @%s.", tenant.github_login)
     log.info("Follower sync: %d accounts done, %d failed.", done, failed)
     return {"done": done, "failed": failed}

@@ -15,6 +15,7 @@ from .routes.access import router as access_router
 from .routes.admin import router as admin_router
 from .routes.auth import router as auth_router
 from .routes.billing import router as billing_router
+from .routes.settings import router as settings_router
 from .routes.contributions import router as contributions_router
 from .routes.insights import router as insights_router
 from .routes.followers import router as followers_router
@@ -102,6 +103,7 @@ app.include_router(auth_router)
 app.include_router(access_router)
 app.include_router(admin_router)
 app.include_router(billing_router)
+app.include_router(settings_router)
 _protected = [Depends(require_tenant)]
 app.include_router(followers_router, dependencies=_protected)
 app.include_router(repos_router, dependencies=_protected)

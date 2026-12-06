@@ -91,43 +91,22 @@ def test_plan_tiers():
                                                           "current_period_end": NOW - timedelta(days=1)}}) == "free"
 
 
-def test_schedule_slots():
-    # Free: 00:00 UTC on even dates; 30th → 2nd across a 31-day month.
-    assert plans.last_slot("free", at(2026, 12, 5, 13)) == at(2026, 12, 4)
-    assert plans.next_slot("free", at(2026, 12, 5, 13)) == at(2026, 12, 6)
-    assert plans.last_slot("free", at(2026, 12, 6)) == at(2026, 12, 6)
-    assert plans.next_slot("free", at(2026, 12, 30, 1)) == at(2027, 1, 2)
-    assert plans.last_slot("free", at(2027, 1, 1, 9)) == at(2026, 12, 30)
-    # Pro: 00:00 and 12:00 UTC.
-    assert plans.last_slot("pro", at(2026, 12, 5, 11, 59)) == at(2026, 12, 5)
-    assert plans.last_slot("pro", at(2026, 12, 5, 12)) == at(2026, 12, 5, 12)
-    assert plans.next_slot("pro", at(2026, 12, 5, 13)) == at(2026, 12, 6)
-    # Pro Max: every 2 hours on the hour.
-    assert plans.last_slot("pro_max", at(2026, 12, 5, 13, 40)) == at(2026, 12, 5, 12)
-    assert plans.next_slot("pro_max", at(2026, 12, 5, 23, 10)) == at(2026, 12, 6)
-
-
-def test_scheduled_sync_due_by_plan():
+def test_due_when_older_than_the_plan_interval():
     free = users().find_one({"_id": make_connected_user("u1", "a@x.com", 1, "alice")})
     assert plans.is_due(free, at(2026, 12, 5, 9))  # never synced
-    synced_at(free["_id"], at(2026, 12, 4, 0, 8))   # the Dec 4 slot's sync
+    synced_at(free["_id"], at(2026, 12, 4, 0, 0))
     assert not plans.is_due(free, at(2026, 12, 5, 22))
-    assert plans.is_due(free, at(2026, 12, 6))       # the next even date
-    synced_at(free["_id"], at(2026, 12, 5, 23, 45))  # synced just before the slot: counts for it
-    assert not plans.is_due(free, at(2026, 12, 6))
+    assert plans.is_due(free, at(2026, 12, 6))      # 48 hours (less the 30-min slack)
 
     pro_id = make_connected_user("u2", "b@x.com", 2, "bob")
     users().update_one({"_id": pro_id}, {"$set": {"billing": {"status": "active"}}})
-    pro = users().find_one({"_id": pro_id})
-    synced_at(pro_id, at(2026, 12, 5, 0, 10))
-    assert not plans.is_due(pro, at(2026, 12, 5, 10))
-    assert plans.is_due(pro, at(2026, 12, 5, 12))
+    synced_at(pro_id, at(2026, 12, 5, 0, 0))
+    assert not plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 20))
+    assert plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 6))
 
     users().update_one({"_id": pro_id}, {"$set": {"billing.plan": "pro_max"}})
-    pmax = users().find_one({"_id": pro_id})
-    synced_at(pro_id, at(2026, 12, 5, 12, 5))
-    assert not plans.is_due(pmax, at(2026, 12, 5, 13))
-    assert plans.is_due(pmax, at(2026, 12, 5, 14))
+    assert not plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 5))
+    assert plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 6))
 
 
 # ── Sync now: none on Free, 3 a day on Pro, unlimited on Pro Max ─────────────
@@ -146,7 +125,7 @@ def test_free_user_cannot_sync_now(client, setup):
     me = client.get("/api/auth/me", headers=h("u1", "a@x.com")).json()
     assert me["billing"]["plan"] == "free"
     assert me["billing"]["sync"]["manual_blocked"]["code"] == "sync_not_in_plan"
-    assert me["billing"]["sync"]["next_scheduled_at"].endswith("T00:00:00+00:00")
+    assert datetime.fromisoformat(me["billing"]["sync"]["next_scheduled_at"])  # its own place (schedule.py)
 
 
 def test_pro_user_gets_three_syncs_a_day(client, setup):
@@ -391,9 +370,10 @@ def test_razorpay_webhook_and_cancel(client, monkeypatch):
 def test_dispatch_starts_only_due_syncs(monkeypatch, setup):
     monkeypatch.setattr(cron, "ensure_indexes", lambda: None)
     fresh = make_connected_user("u1", "a@x.com", 1, "alice")
-    synced(fresh, timedelta(minutes=5))  # synced just now: not due at any hour
-    make_connected_user("u2", "b@x.com", 2, "bob")  # never synced: due
-    assert cron.dispatch() == {"started": 1, "not_due": 1, "already_running": 0}
+    synced(fresh, timedelta(minutes=5))  # synced just now: waits for its place
+    make_connected_user("u2", "b@x.com", 2, "bob")  # never synced: due at once
+    result = cron.dispatch()
+    assert result["started"] == 1 and result["waiting"] == 0
     # Locally the sync runs on a background thread: give it a moment to start.
     import time
     deadline = time.time() + 3
@@ -494,10 +474,10 @@ def test_shared_account_free_user_still_limited(client, monkeypatch, setup):
 def test_follower_only_sync_does_not_delay_the_full_sync():
     pro_id = make_connected_user("u2", "b@x.com", 2, "bob")
     users().update_one({"_id": pro_id}, {"$set": {"billing": {"status": "active"}}})
-    # Full sync before the 12:00 slot, follower-only sync just after it.
+    # Full sync a day ago, follower-only sync just now: the full sync is still due.
     database.get_db()["meta"].update_one(
         {"_id": f"sync:{pro_id}"},
-        {"$set": {"last_full_sync_at": at(2026, 12, 5, 0, 5), "last_sync_at": at(2026, 12, 5, 12, 5)}}, upsert=True)
+        {"$set": {"last_full_sync_at": at(2026, 12, 4, 12), "last_sync_at": at(2026, 12, 5, 12, 5)}}, upsert=True)
     assert plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 12, 10))
     synced_at(pro_id, at(2026, 12, 5, 12, 20))
     assert not plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 5, 13))

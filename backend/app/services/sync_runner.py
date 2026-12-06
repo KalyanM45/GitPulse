@@ -27,6 +27,7 @@ from ..config import SYNC_WORKER_FUNCTION
 from ..tenant import Tenant, current, use
 from . import contributions_service, follower_service, following_service, github_service
 from . import profile_service, profile_views_service, repo_health_service, repo_service, star_service, sync_state
+from . import sync_log
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,8 @@ def reap_stalled_jobs(account=None) -> int:
     """Mark jobs that stopped making progress as failed (one account's, or all)."""
     now = datetime.now(timezone.utc)
     flt = _stalled(now) if account is None else {"_id": account, **_stalled(now)}
+    for job in _jobs().find(flt, {"run_id": 1}):
+        sync_log.finish(job.get("run_id"), failed=True, error=STALLED_MESSAGE, code="sync_stalled")
     n = _jobs().update_many(flt, {"$set": {
         "status": "failed", "step": None, "error": STALLED_MESSAGE, "error_code": "sync_stalled",
         "result": None, "finished_at": now,
@@ -180,10 +183,15 @@ def job_status(account) -> dict | None:
     }
 
 
-def start_job(tenant: Tenant) -> bool:
+def start_job(tenant: Tenant, trigger: str = "manual", started_by=None) -> bool:
     """Start a background sync of the tenant's GitHub account. False if one is
-    already running for it (started by anyone sharing the account)."""
+    already running for it (started by anyone sharing the account).
+
+    trigger and started_by go to the activity log (sync_log): "scheduled" or
+    "retry" from the schedule, "manual" or "connect" with the user who did it."""
     now = datetime.now(timezone.utc)
+    if started_by is None and trigger in ("manual", "connect"):
+        started_by = tenant.token_owner
     try:
         _jobs().find_one_and_update(
             {
@@ -201,6 +209,8 @@ def start_job(tenant: Tenant) -> bool:
                     "error": None,
                     "error_code": None,
                     "result": None,
+                    "trigger": trigger,
+                    "run_id": None,
                 }
             },
             upsert=True,
@@ -208,6 +218,9 @@ def start_job(tenant: Tenant) -> bool:
         )
     except DuplicateKeyError:
         return False  # a running job exists, so the upsert collided with it
+    # Logged only once the job is ours, so a refused start leaves no entry.
+    run_id = sync_log.start(tenant.user_id, trigger, started_by=started_by)
+    _jobs().update_one({"_id": tenant.user_id, "status": "running", "run_id": None}, {"$set": {"run_id": run_id}})
 
     if SYNC_WORKER_FUNCTION:
         try:
@@ -258,6 +271,8 @@ def _finish(user_id, failed: bool, message: str | None = None, code: str | None 
             started_at=None) -> None:
     # With started_at: only if that run is still the job's current one (a run that
     # was stopped as stalled, then woke up, mustn't overwrite a newer job).
+    job = _jobs().find_one({"_id": user_id, **({"started_at": started_at} if started_at else {}),
+                            "status": "running"}, {"run_id": 1, "trigger": 1}) or {}
     _jobs().update_one(
         {"_id": user_id, **({"started_at": started_at} if started_at else {})},
         {"$set": {
@@ -269,6 +284,12 @@ def _finish(user_id, failed: bool, message: str | None = None, code: str | None 
             "finished_at": datetime.now(timezone.utc),
         }},
     )
+    sync_log.finish(job.get("run_id"), failed, error=message, code=code, result=result)
+    # A failed scheduled sync is tried once more soon; a revoked token isn't (it
+    # needs its owner to reconnect first), nor a retry (that was the once).
+    if failed and job.get("trigger") == "scheduled" and code != "github_reconnect_required":
+        from .. import schedule
+        schedule.mark_retry(user_id)
 
 
 def _run(tenant: Tenant, last_try: bool = True) -> str:

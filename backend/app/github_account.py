@@ -254,6 +254,15 @@ def tenants_for_account(data_id: ObjectId) -> list[Tenant]:
     return [t for t in map(tenant_for, _users().find(query)) if t]
 
 
+def users_of_account(data_id: ObjectId) -> list[dict]:
+    """The current members connected to one GitHub account's data."""
+    from .access import has_access
+
+    query = {"$or": [{"github.data_id": data_id}, {"_id": data_id, "github.data_id": {"$exists": False}}],
+             "github": {"$exists": True}}
+    return [u for u in _users().find(query) if has_access(u.get("email", ""))]
+
+
 def iter_tenants() -> Iterator[Tenant]:
     """One tenant per GitHub account, for scheduled syncs: shared data is synced once."""
     for _, tenants in iter_accounts():
