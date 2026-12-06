@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Check, Eye, Github, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Eye, Github, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -280,7 +280,7 @@ export default function ConnectPage() {
           Connected as{" "}
           <span className="font-medium text-ink-2">@{gh?.login}</span>.{" "}
           {running &&
-            "The first sync can take several minutes for accounts with many repositories. You can leave this page open, or come back later."}
+            "This can take a few minutes. You can leave this page and come back."}
         </>
       }
     >
@@ -331,9 +331,12 @@ export default function ConnectPage() {
           </Button>
         )}
         {running && appUser.last_synced_at && (
-          <Button variant="secondary" className="w-full" onClick={() => router.push("/dashboard")}>
-            Go to dashboard. It updates when the sync finishes.
-          </Button>
+          <div className="space-y-2">
+            <Button variant="secondary" className="w-full gap-2" onClick={() => router.push("/dashboard")}>
+              Go to dashboard <ArrowRight className="size-4" />
+            </Button>
+            <p className="text-center text-[12px] text-ink-3">It updates when the sync finishes.</p>
+          </div>
         )}
       </div>
     </AuthShell>
