@@ -119,8 +119,7 @@ sequenceDiagram
 - **Audience:** summary cards that double as shortcuts. Tabs: Followers,
   Following, Not following back, Fans (follow you, you don't follow back), Back and
   forth (followed and unfollowed more than once), Lost. Each follow or unfollow
-  shows when it happened as a window between two syncs ("between 4:52 pm and
-  9:34 pm"), and each person's full history is one click away.
+  shows the date it was noticed, and each person's full history is one click away.
 - **Repositories:** sortable table. Open a repository for daily traffic, referrers,
   popular files, issues, PRs, releases, license and its star history from the first star.
 - **Profile views:** read from the view counter in your profile README, if you use
@@ -167,12 +166,12 @@ sequenceDiagram
 - Days are upserted, so overlapping runs never double-count traffic.
 - The issues/PRs step, the star backfill and profile views are optional: if they
   fail, the sync still succeeds with everything else (a revoked token still fails it).
-- Paid plans also get an hourly follower check (`sync_followers`).
+- Between full syncs, followers & following are checked together on their own, shorter cycle (every 24, 12 or 3 hours by plan).
 - **Followers are never duplicated.** Each person is stored once, keyed by their
   GitHub id, so a renamed account stays the same person. Every sync compares the
   current list with the stored one and writes a "followed" or "unfollowed" event
   only for the differences. GitHub doesn't say when someone followed, so each event
-  records the window between the previous sync and this one.
+  is dated by the check that noticed it.
 
 ## 7. Sessions and signing out
 

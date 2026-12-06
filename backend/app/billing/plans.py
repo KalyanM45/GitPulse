@@ -1,13 +1,15 @@
 """Free, Pro and Pro Max.
 
-              scheduled full sync     "Sync now"     AI repo analysis
-    Free      every 48 hours          no             no
-    Pro       every 24 hours          3 a day        up to 5 repositories
-    Pro Max   every 12 hours          unlimited      every repository
+              followers & following   repositories (full)   "Sync now"   AI repo analysis
+    Free      every 24 hours          every 48 hours        no           no
+    Pro       every 12 hours          every 24 hours        3 a day      up to 5 repositories
+    Pro Max   every 3 hours           every 24 hours        unlimited    every repository
 
-Paid plans (Pro, Pro Max) also get the hourly follower check.
+Repository stats from GitHub are daily, so a full sync more than once a day adds
+nothing; follower changes are what a higher plan sees sooner. Followers and
+following are always checked together, so the two lists never disagree.
 
-Each GitHub account has its own fixed time in its plan's cycle (schedule.py), as
+Each GitHub account has its own fixed times in its plan's cycles (schedule.py), as
 often as the best plan among the people using it allows. "A day" for the
 Sync-now cap is the day in IST (India Standard Time), midnight to midnight.
 
@@ -40,9 +42,9 @@ PRO_STATUSES = {"active", "past_due"}
 
 # What each plan gets. None = no limit.
 LIMITS = {
-    FREE:    {"sync_every_hours": 48, "manual_syncs_per_day": 0,    "analysis_repos": 0,    "hourly_followers": False},
-    PRO:     {"sync_every_hours": 24, "manual_syncs_per_day": 3,    "analysis_repos": 5,    "hourly_followers": True},
-    PRO_MAX: {"sync_every_hours": 12, "manual_syncs_per_day": None, "analysis_repos": None, "hourly_followers": True},
+    FREE:    {"sync_every_hours": 48, "audience_every_hours": 24, "manual_syncs_per_day": 0,    "analysis_repos": 0},
+    PRO:     {"sync_every_hours": 24, "audience_every_hours": 12, "manual_syncs_per_day": 3,    "analysis_repos": 5},
+    PRO_MAX: {"sync_every_hours": 24, "audience_every_hours": 3,  "manual_syncs_per_day": None, "analysis_repos": None},
 }
 
 # A sync this recent counts as fresh (see is_due).

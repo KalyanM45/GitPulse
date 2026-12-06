@@ -13,7 +13,7 @@ GITHUB_USERNAME = os.getenv("GITHUB_USERNAME", "")
 MONGODB_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
 DB_NAME = os.getenv("DB_NAME", "github_analytics")
 SYNC_INTERVAL_MINUTES = int(os.getenv("SYNC_INTERVAL_MINUTES", "60"))
-# In-process hourly follower sync, for local and Docker runs. Always off on Lambda:
+# In-process scheduler (full syncs and followers & following checks) for local and Docker runs. Always off on Lambda:
 # nothing runs between requests there, so EventBridge schedules the worker instead.
 ENABLE_SCHEDULER = not IS_LAMBDA and os.getenv("ENABLE_SCHEDULER", "true").lower() in ("1", "true", "yes")
 

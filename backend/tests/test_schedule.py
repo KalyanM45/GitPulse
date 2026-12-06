@@ -10,6 +10,7 @@ from app.services import sync_runner
 from test_tenancy import client, h, make_connected_user, setup  # noqa: F401  (fixtures)
 
 IST = schedule.IST
+REAL_CHECK = sync_runner.run_audience_check  # before the fixture below replaces it
 NOW = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)  # 15:30 IST
 
 
@@ -26,18 +27,30 @@ def ist(y, mo, d, hh=0, mm=0):
     return datetime(y, mo, d, hh, mm, tzinfo=IST).astimezone(timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def checks(monkeypatch):
+    """The followers & following checks the dispatcher ran (GitHub not called)."""
+    ran = []
+    monkeypatch.setattr(sync_runner, "run_audience_check", lambda: ran.append(1) or {})
+    return ran
+
+
 # ── The cycle ────────────────────────────────────────────────────────────────
 
 def test_places_start_at_midnight_ist():
-    assert schedule.places("free") == 576 and schedule.places("pro") == 288 and schedule.places("pro_max") == 144
+    assert schedule.places("free") == 576 and schedule.places("pro") == 288 and schedule.places("pro_max") == 288
+    A = schedule.AUDIENCE
+    assert (schedule.places("free", A), schedule.places("pro", A), schedule.places("pro_max", A)) == (288, 144, 36)
     # Free's place 0 comes round every 48 hours from 00:00 IST, 1 Jan 2026.
     assert schedule.occurrence_after("free", 0, ist(2026, 1, 1, 0, 1)) == ist(2026, 1, 3)
     # Strictly after: exactly on the place gives the next one.
     assert schedule.occurrence_after("pro", 1, ist(2026, 12, 6, 0, 5)) == ist(2026, 12, 7, 0, 5)
-    # Pro Max: every 12 hours. Offset 12 = 01:00 and 13:00 IST.
-    assert schedule.occurrence_after("pro_max", 12, ist(2026, 12, 6, 8)) == ist(2026, 12, 6, 13)
-    assert schedule.occurrence_after("pro_max", 12, ist(2026, 12, 6, 14)) == ist(2026, 12, 7, 1)
-    assert schedule.describe("pro_max", 12) == "01:00, 13:00 IST"
+    # Pro Max repositories: daily, like Pro. Its followers & following: every 3 hours.
+    assert schedule.describe("pro_max", 12) == "daily at 01:00 IST"
+    assert schedule.occurrence_after("pro_max", 12, ist(2026, 12, 6, 8), A) == ist(2026, 12, 6, 10)
+    assert schedule.describe("pro_max", 12, A) == "01:00, 04:00, 07:00, 10:00, 13:00, 16:00, 19:00, 22:00 IST"
+    assert schedule.describe("pro", 1, A) == "00:05, 12:05 IST"
+    assert schedule.describe("free", 1, A) == "daily at 00:05 IST"
     assert schedule.describe("pro", 1) == "daily at 00:05 IST"
 
 
@@ -63,8 +76,8 @@ def test_never_synced_or_stale_is_due_at_once():
     new = make_connected_user("u1", "a@x.com", 1, "alice")
     assert schedule.ensure(new, "free", NOW)["next_at"] == NOW
     old = make_connected_user("u2", "b@x.com", 2, "bob")
-    synced(old, NOW - timedelta(hours=13))
-    assert schedule.ensure(old, "pro_max", NOW)["next_at"] == NOW  # older than 12 hours
+    synced(old, NOW - timedelta(hours=25))
+    assert schedule.ensure(old, "pro_max", NOW)["next_at"] == NOW  # older than 24 hours
     fresh = make_connected_user("u3", "c@x.com", 3, "carol")
     synced(fresh, NOW - timedelta(hours=1))
     assert schedule.ensure(fresh, "pro_max", NOW)["next_at"] > NOW
@@ -80,8 +93,10 @@ def test_upgrading_moves_the_account_to_the_new_cycle():
     assert doc["plan"] == "pro" and doc["next_at"] > NOW.replace(tzinfo=None) - timedelta(seconds=1)
     database.get_db()["users"].update_one({"_id": uid}, {"$set": {"granted_plan": "pro_max"}})
     schedule.reconcile(NOW)
-    assert col().find_one({"_id": uid})["plan"] == "pro_max"
-    assert col().find_one({"_id": uid})["next_at"].replace(tzinfo=timezone.utc) == NOW  # 20 h > 12 h: now
+    doc = col().find_one({"_id": uid})
+    assert doc["plan"] == "pro_max" and doc["next_at"].replace(tzinfo=timezone.utc) > NOW  # 20 h < 24 h
+    # ...but followers & following now come every 3 hours.
+    assert NOW < doc["a_next_at"].replace(tzinfo=timezone.utc) <= NOW + timedelta(hours=3)
 
 
 def test_people_who_leave_are_dropped(monkeypatch):
@@ -256,6 +271,77 @@ def test_settings_show_the_schedule(client):
     s = client.get("/api/settings", headers=h("u1", "a@x.com")).json()["schedule"]
     assert s["plan"] == "pro" and s["every_hours"] == 24 and s["place"].startswith("daily at ")
     assert datetime.fromisoformat(s["next_at"])
+    assert s["audience"]["every_hours"] == 12 and datetime.fromisoformat(s["audience"]["next_at"])
+
+
+# ── Followers & following checks ─────────────────────────────────────────────
+
+def _due_check(plan="pro_max"):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice", plan=plan)
+    synced(uid, NOW - timedelta(hours=1))
+    doc = schedule.ensure(uid, plan, NOW)
+    return uid, doc["a_next_at"]
+
+
+def test_followers_and_following_are_checked_at_their_own_time(setup, checks):
+    uid, at = _due_check()
+    assert schedule.dispatch(at - timedelta(minutes=1))["audience"]["done"] == 0
+    r = schedule.dispatch(at + timedelta(minutes=2))
+    assert r["started"] == 0 and r["audience"]["done"] == 1 and len(checks) == 1
+    assert setup == []  # no full sync for it
+    nxt = col().find_one({"_id": uid})["a_next_at"].replace(tzinfo=timezone.utc)
+    assert nxt == at + timedelta(hours=3)  # Pro Max: every 3 hours, on the cycle
+    run = database.get_db()["sync_runs"].find_one({"account": uid})
+    assert (run["kind"], run["trigger"], run["status"]) == ("followers", "scheduled", "done")
+    assert schedule.dispatch(at + timedelta(minutes=3))["audience"]["done"] == 0  # claimed once
+
+
+def test_a_check_right_after_a_full_sync_is_skipped(setup, checks):
+    uid, at = _due_check()
+    synced(uid, at - timedelta(minutes=10))  # a full sync covered followers & following
+    assert schedule.dispatch(at + timedelta(minutes=1))["audience"]["skipped"] == 1 and checks == []
+
+
+def test_a_check_waits_while_a_full_sync_runs(setup, checks):
+    uid, at = _due_check()
+    database.get_db()["sync_jobs"].insert_one({"_id": uid, "status": "running"})
+    assert schedule.dispatch(at + timedelta(minutes=1))["audience"]["skipped"] == 1 and checks == []
+
+
+def test_checks_stop_when_the_run_is_short_of_time(setup, checks):
+    uid, at = _due_check()
+    r = schedule.dispatch(at + timedelta(minutes=1), remaining_ms=lambda: 30_000)
+    assert r["audience"]["waiting"] == 1 and checks == []
+    assert col().find_one({"_id": uid})["a_next_at"] == at.replace(tzinfo=None)  # still due
+
+
+def test_a_failed_check_is_logged_and_waits_for_its_next_time(setup, monkeypatch):
+    uid, at = _due_check()
+    def boom():
+        raise RuntimeError("GitHub down")
+    monkeypatch.setattr(sync_runner, "run_audience_check", boom)
+    assert schedule.dispatch(at + timedelta(minutes=1))["audience"]["failed"] == 1
+    run = database.get_db()["sync_runs"].find_one({"account": uid})
+    assert run["status"] == "failed" and "next time" in run["error"]
+
+
+def test_older_schedules_get_a_check_time(setup):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice", plan="pro")
+    synced(uid, NOW - timedelta(hours=1))
+    schedule.ensure(uid, "pro", NOW)
+    col().update_one({"_id": uid}, {"$unset": {"a_offset": "", "a_next_at": ""}})
+    doc = schedule.ensure(uid, "pro", NOW)
+    assert NOW < doc["a_next_at"] <= NOW + timedelta(hours=12) and "a_offset" in col().find_one({"_id": uid})
+
+
+def test_the_check_covers_followers_and_following_together(monkeypatch):
+    from app.services import follower_service, following_service, sync_state
+    calls = []
+    monkeypatch.setattr(follower_service, "sync_followers", lambda: calls.append("followers") or {"total_followers": 5})
+    monkeypatch.setattr(following_service, "sync_following", lambda: calls.append("following") or 7)
+    monkeypatch.setattr(sync_state, "mark_synced", lambda full=False: calls.append(("marked", full)))
+    assert REAL_CHECK() == {"total_followers": 5, "total_following": 7}
+    assert calls == ["followers", "following", ("marked", False)]  # not a full sync
 
 
 @pytest.mark.parametrize("zone,abbr", [("America/New_York", "EST"), ("Asia/Kolkata", "IST"), ("Europe/London", "GMT")])

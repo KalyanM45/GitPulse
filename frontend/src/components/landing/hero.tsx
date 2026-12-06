@@ -65,7 +65,7 @@ function Pillars() {
     {
       icon: Users,
       title: "Audience tracking",
-      body: "Every follower, unfollower and re-follow, and when it happened.",
+      body: "Every follower, unfollower and re-follow, and the day it happened.",
     },
     {
       icon: LineChart,

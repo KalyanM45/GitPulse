@@ -12,7 +12,7 @@ One full sync for one user (`services/sync_runner.run_full_sync`):
 | Step | GitHub calls | Stored as |
 |---|---|---|
 | 1. Profile | `GET /user` | `meta.profile:<user>` (cached 6 h; served instantly to every page) |
-| 2. Followers | `GET /users/{login}/followers` (paged) + GraphQL names | `follower_snapshots` + `follower_events` (diff, with a time window) |
+| 2. Followers | `GET /users/{login}/followers` (paged) + GraphQL names | `follower_snapshots` + `follower_events` (diff) |
 | 3. Following | `GET /user/following` (paged) + GraphQL names | `following_snapshots` (GitHub's order kept) |
 | 4. Repositories | `GET /user/repos`, then per repo: languages, traffic views/clones, referrers, popular paths, commit activity, commit count, branches, watchers | `repo_snapshots`, `traffic_daily`, `star_snapshots` |
 | 5. Contributions | GraphQL `contributionsCollection` per year since the account was created, and contributions by repository for the last 12 months | `contributions`, `contribution_repos` |
@@ -45,9 +45,9 @@ flowchart LR
 - **Followers:** the current list is diffed against the stored one by **GitHub
   user id**. Joins become `followed` events and departures become `unfollowed`
   events. A changed login is recorded as a rename, never as an unfollow. GitHub
-  never says when someone followed, so each event stores `since_at` (the previous
-  sync) and `event_at` (this one): the change happened in between. The first
-  sync's events are the baseline.
+  never says when someone followed, so each event stores `event_at` (the check
+  that noticed it) and `since_at` (the check before). The app shows the date of
+  `event_at` in the person's time zone. The first sync's events are the baseline.
 - **Stars:** a snapshot per repository per sync, plus the backfilled history from
   stargazer dates, gives star growth from the first star.
 
@@ -68,17 +68,28 @@ flowchart LR
 |---|---|---|
 | Right after connecting GitHub | A background job (`sync_jobs` tracks progress): the API invokes the sync-worker Lambda asynchronously, or starts a thread when run locally | One job per account at a time, enforced atomically; a job with no progress for 10 minutes is stopped (`sync_stalled`) |
 | "Sync" button | The same background job; the browser polls its progress | Free: not available (429 `sync_not_in_plan`); Pro: 3 per day, reset at 00:00 IST (429 `sync_limit` after); Pro Max: any time. A press made while a sync runs isn't counted |
-| Every 5 minutes | EventBridge → worker `sync_all` (`app/schedule.py`): stops stalled jobs, then starts the accounts whose set time has come | See "Each account's set time" below |
-| Hourly | EventBridge → worker `sync_followers`: followers only, for accounts with a Pro or Pro Max user, within the run's time budget | Locally: the in-process scheduler (`ENABLE_SCHEDULER`) |
+| Every 5 minutes | EventBridge → worker `sync_all` (`app/schedule.py`): stops stalled jobs, starts the full syncs whose set time has come, then runs the followers & following checks that are due | See "Each account's set times" below. Locally: the in-process scheduler (`ENABLE_SCHEDULER`) |
 
-### Each account's set time
+### Each account's set times
 
-Every account has a fixed place in its plan's cycle. Cycles are counted from
-00:00 IST, 1 January 2026, in 5-minute places: Pro Max repeats every 12 hours
-(144 places), Pro every 24 hours (288), Free every 48 hours (576). A new account
-takes the least-used place, earliest first, so the first Free account syncs at
-00:00 IST every other day, the next at 00:05, and so on; when all places are
-taken, accounts share them. Changing plan moves the account to the new cycle.
+Every account has two cycles, each with a fixed place:
+
+| Plan | Followers & following check | Full sync (repositories and everything else) |
+|---|---|---|
+| Free | every 24 hours (288 places) | every 48 hours (576 places) |
+| Pro | every 12 hours (144) | every 24 hours (288) |
+| Pro Max | every 3 hours (36) | every 24 hours (288) |
+
+Followers and following are always checked together, so the two lists never
+disagree. Repository stats from GitHub (traffic, clones) are daily, so a full sync
+more than once a day would add nothing; the follower check takes seconds, so it
+runs more often.
+
+Cycles are counted from 00:00 IST, 1 January 2026, in 5-minute places. A new
+account takes the least-used place in each cycle, earliest first, so the first Free
+account syncs at 00:00 IST every other day, the next at 00:05, and so on; when all
+places are taken, accounts share them. Changing plan moves the account to the new
+cycles.
 
 The dispatcher, every 5 minutes:
 - reads only the accounts due now (`next_at` is indexed);
@@ -96,7 +107,14 @@ A sync may take longer than 5 minutes: places only decide when a sync starts. An
 account that has never synced, or whose data is older than its plan's interval,
 is due at once. Plans and members are checked against the schedule every hour.
 
-Every run (scheduled, retry, Sync now, first sync after connecting, follower check)
+Followers & following checks (`check_audiences`, same run): due accounts are taken
+Pro Max first and claimed by moving `a_next_at` to the next place in their cycle.
+A check is skipped while a full sync of the account runs or when any sync finished
+in the 30 minutes before its place, and isn't started when less than a minute of
+the run is left (it stays due for the next run). A failed check isn't retried; the
+next one comes at its next place.
+
+Every run (scheduled, retry, Sync now, first sync after connecting, followers & following check)
 is written to `sync_runs` and shown in the sync history on **Settings → Data syncs**, kept 90 days.
 
 Every finished sync writes `SyncSucceeded` / `SyncFailed` / `SyncReconnectNeeded`
@@ -145,4 +163,4 @@ Commit totals on the overview leave out forks: a fork carries the history of the
 repository it was copied from, so its commits are mostly other people's.
 
 The scheduler decides what is due from `last_full_sync_at`, which only a complete
-sync writes; the hourly follower sync moves `last_sync_at` only.
+sync writes; the followers & following check moves `last_sync_at` only.

@@ -99,6 +99,23 @@ def run_full_sync(progress: Callable[..., None] = lambda step, detail=None: None
         raise
 
 
+def run_audience_check() -> dict:
+    """Followers and following, together, for the user in scope: the short check
+    that runs between full syncs. Raises on failure (a 401 flags the token, as in
+    run_full_sync)."""
+    from ..github_account import mark_token_revoked
+
+    try:
+        followers = follower_service.sync_followers()
+        following = following_service.sync_following()
+    except requests.HTTPError as e:
+        if is_unauthorized(e) and not mark_token_revoked(current(), e):
+            raise GitHubHiccup("GitHub refused one request but still accepts the token.") from e
+        raise
+    sync_state.mark_synced()
+    return {**followers, "total_following": following}
+
+
 def _run_full_sync(progress: Callable[..., None]) -> dict:
     from ..github_account import adopt_legacy_data
 

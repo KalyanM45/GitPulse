@@ -16,8 +16,8 @@ backend/app/
 ├── demo.py              Demo tenant resolution + read-only guard
 ├── github_account.py    Connect/disconnect GitHub, token storage, account registry
 ├── cron.py              Scheduled syncs: dispatch() (full syncs) and
-│                        sync_followers_for_pro() (hourly); main() for local runs
-├── scheduler.py         Optional in-process hourly follower sync (local server only)
+│                        main() for local runs
+├── scheduler.py         Optional in-process scheduler (local server only)
 ├── lambda_handler.py    AWS Lambda entry points: api (Mangum) and worker
 ├── metrics.py           CloudWatch custom metrics (Embedded Metric Format log lines)
 ├── insights.py          Admin usage figures (Sessions tab)
@@ -48,7 +48,7 @@ backend/app/
 │   └── contributions.py /api/contributions*
 └── services/            Business logic, all reading through tenant_db()
     ├── github_service.py         GitHub REST/GraphQL client (pooled session, Retry-After)
-    ├── follower_service.py       Follower diff, events with windows, relationships
+    ├── follower_service.py       Follower diff, events, relationships
     ├── following_service.py      Following list
     ├── repo_service.py           Repository stats, daily traffic, overview, upkeep
     ├── repo_health_service.py    Open issues/PRs, releases, license; "waiting on you"
@@ -148,7 +148,7 @@ frontend switches on `code` and shows `message`.
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | `/api/settings` | user | `{timezone, schedule {plan, every_hours, next_at, retry_at, place}}` |
+| GET | `/api/settings` | user | `{timezone, schedule {plan, every_hours, next_at, retry_at, place, audience {every_hours, next_at, place}}}` |
 | PUT | `/api/settings` | user | `{timezone}`: an IANA zone, or `null` for the browser's own. `422 unknown_timezone`; `429` after 30 changes an hour |
 | GET | `/api/settings/activity` | user | Sync history, newest first: `?limit=30&before=<iso>&source=scheduled\|you` → `{runs[], more}` |
 
@@ -233,8 +233,10 @@ rate_limits      { _id: "<key>|<window>", count, expires_at }   TTL
 sync_jobs        { _id: account, status: "running" | "done" | "failed", step,
                    detail, started_at, progress_at, finished_at, error, error_code,
                    trigger, run_id }
-sync_schedule    { _id: account, plan, offset, next_at, retry_at?, updated_at }
-                                                 indexes: next_at, retry_at, (plan, offset)
+sync_schedule    { _id: account, plan, offset, next_at, retry_at?,
+                   a_offset, a_next_at, updated_at }   a_ = followers & following check
+                                                 indexes: next_at, retry_at, (plan, offset),
+                                                          a_next_at, (plan, a_offset)
 sync_runs        { account, kind: "full" | "followers", trigger, started_by?, status,
                    started_at, finished_at, duration_s, repos, error, error_code,
                    expires_at }                  TTL 90 days
@@ -246,7 +248,7 @@ follower_snapshots  { owner_id, github_id, login, name, avatar_url, html_url,
                       captured_at, previous_logins[], is_initial }
 follower_events     { owner_id, github_id, login, name, avatar_url, html_url,
                       event_type: "followed" | "unfollowed",
-                      since_at, event_at }        happened between since_at and event_at
+                      since_at, event_at }        noticed at event_at; previous check at since_at
 following_snapshots { owner_id, github_id, login, name, avatar_url, html_url,
                       position, captured_at }
 repo_snapshots      { owner_id, name, full_name, description, is_private, is_fork,
@@ -287,7 +289,7 @@ dependency, so it runs in the request's own context; sync endpoints then run in 
 worker thread that inherits a copy of it. Background jobs set it explicitly with
 `with use(tenant):`, and the parallel repository fetch copies it into each thread.
 
-### 5.2 Follower diff and follow windows (`follower_service.sync_followers`)
+### 5.2 Follower diff (`follower_service.sync_followers`)
 
 ```
 current = GitHub followers, keyed by immutable github_id
@@ -295,13 +297,13 @@ stored  = follower_snapshots, keyed by github_id
 new     = current − stored  → insert snapshot + "followed" event
 lost    = stored − current  → delete snapshot + "unfollowed" event
 both    = login changed?    → update login, add the old one to previous_logins (no event)
-window  = since_at (the previous sync) … event_at (now); none on the first sync
+event_at = now; since_at = the previous sync (kept, not shown); none on the first sync
 guard   : GitHub returns 0 while many are stored → abort (protects against a bad response)
 ```
 
-GitHub never says when someone followed, so each change is recorded with the
-window in which it must have happened. The UI shows it as "between 4:52 pm and
-9:34 pm" (or across days when the window is longer). The first sync's events are
+GitHub never says when someone followed, so each change is recorded at the check
+that noticed it, and the UI shows that date in the person's time zone. Checks run
+every 3 to 24 hours depending on the plan. The first sync's events are
 the baseline: everyone already following, not new followers.
 
 ### 5.3 Traffic accumulation (`repo_service`)

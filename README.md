@@ -66,7 +66,7 @@ your history keeps growing long after GitHub has forgotten it:
 | | Feature | What you get |
 |---|---|---|
 | 📈 | **Traffic history** | Daily views and clones per repository, kept forever, plus referrers and popular pages |
-| 👥 | **Audience** | Every follow and unfollow with the time window it happened in; not following back, fans, back and forth, lost. Renamed accounts are recognised, not counted as losses. |
+| 👥 | **Audience** | Every follow and unfollow, with the day it happened; not following back, fans, back and forth, lost. Renamed accounts are recognised, not counted as losses. |
 | ⭐ | **Repository insights** | Star history from the very first star, commits, languages, releases, license and top repositories |
 | 👁️ | **Profile views** | Daily profile views, read from the view counter in your profile README |
 | 🟩 | **Contributions** | Heatmaps by year, streaks and weekly rhythm, and where your work went, organisation repositories included |
@@ -81,9 +81,9 @@ your history keeps growing long after GitHub has forgotten it:
 | | Free | Pro | Pro Max |
 |---|:---:|:---:|:---:|
 | Full history and every dashboard | ✓ | ✓ | ✓ |
-| Scheduled syncs | Every 48 hours | Every 24 hours | Every 12 hours |
+| Followers & following checks | Every 24 hours | Every 12 hours | Every 3 hours |
+| Repository syncs | Every 48 hours | Every 24 hours | Every 24 hours |
 | Sync now | — | 3 a day | Unlimited |
-| Hourly follower checks | — | ✓ | ✓ |
 | AI reports *(coming soon)* | — | 5 repositories | All repositories |
 
 Free is available today. Pro and Pro Max are coming soon.

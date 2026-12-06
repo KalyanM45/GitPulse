@@ -89,6 +89,8 @@ def ensure_indexes() -> None:
     db["sync_schedule"].create_index("next_at")
     db["sync_schedule"].create_index("retry_at", sparse=True)
     db["sync_schedule"].create_index([("plan", 1), ("offset", 1)])
+    db["sync_schedule"].create_index("a_next_at", sparse=True)
+    db["sync_schedule"].create_index([("plan", 1), ("a_offset", 1)], sparse=True)
     # Activity log: newest first per account, deleted after 90 days.
     db["sync_runs"].create_index([("account", 1), ("started_at", -1)])
     db["sync_runs"].create_index("expires_at", expireAfterSeconds=0)

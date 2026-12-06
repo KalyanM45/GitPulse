@@ -8,9 +8,9 @@ export const UPGRADE_PROMPT_KEY = "gitpulse:upgrade-shown:";
 export const PLAN_NAMES: Record<Plan, string> = { free: "Free", pro: "Pro", pro_max: "Pro Max" };
 
 export const PLAN_TAGLINES: Record<Plan, string> = {
-  free: "Your GitHub analytics, refreshed every other day.",
-  pro: "Fresher data, on-demand syncs and, soon, AI reports for your key repositories.",
-  pro_max: "Data refreshed twice a day, unlimited syncs and, soon, AI reports for every repository.",
+  free: "Your GitHub analytics, with followers checked every day.",
+  pro: "Daily data, followers twice a day, on-demand syncs and, soon, AI reports for your key repositories.",
+  pro_max: "Followers checked every 3 hours, unlimited syncs and, soon, AI reports for every repository.",
 };
 
 /** What each plan includes, for the Billing page and the upgrade prompt. */
@@ -19,22 +19,23 @@ export function planFeatures(billing: Billing): Record<Plan, string[]> {
   return {
     free: [
       "Followers, repositories, traffic and contributions",
-      "Automatic sync every 48 hours, at a set time",
+      "Followers & following checked every day",
+      "Repositories synced every 48 hours",
       "No on-demand syncs",
       "No AI analysis reports",
     ],
     pro: [
-      "Automatic sync every day, at a set time",
+      "Followers & following checked every 12 hours",
+      "Repositories synced every day",
       `"Sync now" up to ${pro.manual_syncs_per_day} times a day`,
       `AI analysis reports for up to ${pro.analysis_repos} repositories (coming soon)`,
-      "Follower changes checked every hour",
       "Everything in Free",
     ],
     pro_max: [
-      "Automatic sync every 12 hours, at set times",
+      "Followers & following checked every 3 hours",
+      "Repositories synced every day",
       `Unlimited "Sync now"`,
       "AI analysis reports for every repository you own (coming soon)",
-      "Follower changes checked every hour",
       "Everything in Pro",
     ],
   };

@@ -290,32 +290,59 @@ function Schedule() {
         ? "Not included"
         : `${billing.sync.manual_left_today ?? 0} of ${billing.sync.manual_per_day} left today`;
 
+  const rows: { what: string; covers: string; nextAt: string | null; every: number }[] = [
+    { what: "Followers & following", covers: "Checked together, so both lists always match", nextAt: s.audience.next_at, every: s.audience.every_hours },
+    { what: "Full sync", covers: "Repositories, traffic, stars, contributions, and followers too", nextAt: s.next_at, every: s.every_hours },
+  ];
+
   return (
     <Panel>
       <PanelHeader
         title="Automatic syncs"
-        description={`On ${PLAN_NAMES[s.plan]}, your data syncs by itself every ${s.every_hours} hours, at the same set time each cycle.`}
+        description={`On ${PLAN_NAMES[s.plan]}, your data refreshes by itself at set times.`}
         action={
           billing?.enabled && s.plan !== "pro_max" ? (
             <Button asChild variant="ghost" size="sm">
-              <Link href="/billing">Sync more often</Link>
+              <Link href="/billing">Check followers more often</Link>
             </Button>
           ) : undefined
         }
       />
-      <dl className="grid gap-5 px-6 pb-5 sm:grid-cols-2 lg:grid-cols-4">
-        <Fact label="Next sync">
-          <span className="tnum">{formatDateTime(s.next_at)}</span>
-          <span className="block text-[12px] font-normal text-ink-3">{relativeTime(s.next_at)}</span>
-        </Fact>
-        <Fact label="Set time">{scheduleLabel(s.next_at, s.every_hours)}</Fact>
-        <Fact label="Every">{s.every_hours} hours</Fact>
-        <Fact label={"“Sync now”"}>{manual}</Fact>
+      <div className="overflow-x-auto px-6">
+        <table className="w-full min-w-[560px] text-left text-[13.5px]">
+          <thead>
+            <tr className="border-b border-hairline text-[12px] text-ink-3">
+              <th className="py-2 pr-4 font-normal">What</th>
+              <th className="py-2 pr-4 font-normal">Every</th>
+              <th className="py-2 pr-4 font-normal">Set times</th>
+              <th className="py-2 font-normal">Next</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.what} className="border-b border-hairline last:border-0">
+                <td className="py-3 pr-4 align-top">
+                  <span className="font-medium text-ink">{r.what}</span>
+                  <span className="block text-[12px] text-ink-3">{r.covers}</span>
+                </td>
+                <td className="py-3 pr-4 align-top text-ink">{r.every} hours</td>
+                <td className="py-3 pr-4 align-top text-ink">{setTimes(r.nextAt, r.every)}</td>
+                <td className="py-3 align-top">
+                  <span className="tnum text-ink">{formatDateTime(r.nextAt)}</span>
+                  <span className="block text-[12px] text-ink-3">{r.nextAt ? relativeTime(r.nextAt) : ""}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <dl className="px-6 pt-4 pb-5">
+        <Fact label={"“Sync now” (a full sync)"}>{manual}</Fact>
       </dl>
       {s.retry_at && (
         <div className="px-6 pb-5">
           <FormAlert tone="info">
-            The last automatic sync didn&rsquo;t finish. GitPulse will try again at {formatDateTime(s.retry_at)}.
+            The last full sync didn&rsquo;t finish. GitPulse will try again at {formatDateTime(s.retry_at)}.
           </FormAlert>
         </div>
       )}
@@ -325,20 +352,32 @@ function Schedule() {
           <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-ink-2">
-          <li>Each account has its own set time, so syncs are spread out. Yours stays the same until your plan changes.</li>
           <li>
-            When many syncs are due together, paid plans go first, so a sync can start a few minutes late. A large
+            Followers and following take seconds to check, so they&rsquo;re checked more often. GitHub doesn&rsquo;t
+            record when someone followed, so GitPulse shows the date it noticed the change.
+          </li>
+          <li>Repository stats from GitHub are daily, so a full sync more than once a day wouldn&rsquo;t add anything.</li>
+          <li>Each account has its own set times, so syncs are spread out. Yours stay the same until your plan changes.</li>
+          <li>
+            When many syncs are due together, paid plans go first, so one can start a few minutes late. A large
             account may take longer to finish; that&rsquo;s fine.
           </li>
-          <li>A &ldquo;Sync now&rdquo; in the 30 minutes before your set time counts, and the automatic one is skipped.</li>
-          <li>If an automatic sync fails, GitPulse tries once more 30 minutes later.</li>
           <li>
-            Times are shown in your time zone ({zoneAbbr()}). The cycle itself is fixed at {s.place}.
+            A sync in the 30 minutes before a set time counts for it, and the automatic one is skipped. A full sync
+            that fails is tried once more 30 minutes later.
           </li>
+          <li>Times are shown in your time zone ({zoneAbbr()}). The cycles themselves are fixed in IST.</li>
         </ul>
       </details>
     </Panel>
   );
+}
+
+/** "Daily at 6:05 AM", or for short cycles "Every 3 hours from 1:05 AM". */
+function setTimes(nextAt: string | null, every: number): string {
+  if (!nextAt) return "—";
+  const label = scheduleLabel(nextAt, every);
+  return every < 12 ? `From ${label.split(", ")[0]}` : label;
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -362,7 +401,7 @@ const FILTERS: { id: Filter; label: string }[] = [
 /** Where a sync came from: [source, detail]. */
 function source(r: SyncRun): [string, string | null] {
   const who = r.started_by === "you" ? "You" : r.started_by === "member" ? "Another member" : null;
-  const followers = r.kind === "followers" ? "Followers only" : null;
+  const followers = r.kind === "followers" ? "Followers & following" : null;
   switch (r.trigger) {
     case "scheduled":
       return ["Scheduled", followers];

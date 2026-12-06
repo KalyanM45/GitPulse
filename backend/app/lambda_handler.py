@@ -8,8 +8,9 @@ The worker takes one of these events:
     {"task": "sync_user", "user_id": "<id>"}   sent by the API (sync_runner.start_job);
                                                user_id is the GitHub account's data id
     {"task": "sync_all"}                       EventBridge, every 5 minutes: start the
-                                               syncs that are due (schedule.py)
-    {"task": "sync_followers"}                 EventBridge, hourly
+                                               full syncs that are due, then run the
+                                               due followers & following checks
+                                               (schedule.py)
 """
 
 import logging
@@ -48,10 +49,7 @@ def worker(event: dict, context) -> dict:
         return {"ok": True}
 
     if task == "sync_all":
-        return cron.dispatch()
-
-    if task == "sync_followers":
-        return cron.sync_followers_for_pro(context.get_remaining_time_in_millis)
+        return cron.dispatch(context.get_remaining_time_in_millis)
 
     log.error("Unknown worker task: %s", event)
     return {"ok": False}

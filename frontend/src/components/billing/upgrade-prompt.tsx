@@ -112,11 +112,10 @@ function ComingSoon({ user, billing, close }: { user: AppUser; billing: Billing;
       <div className="rounded-xl border border-hairline bg-white/[0.02] px-4 py-3">
         <div className="text-[12px] font-medium tracking-wide text-ink-3 uppercase">Your plan</div>
         <p className="mt-1 text-[13px] text-ink-2">
-          {billing.plan === "free"
-            ? "Free: your data refreshes automatically every 48 hours. “Sync now” isn't included."
-            : `${PLAN_NAMES[billing.plan]}: your data refreshes automatically every ${
-                billing.plans[billing.plan].sync_every_hours
-              } hours.`}
+          {`${PLAN_NAMES[billing.plan]}: followers & following are checked every ${
+            billing.plans[billing.plan].audience_every_hours
+          } hours, and repositories sync every ${billing.plans[billing.plan].sync_every_hours} hours.`}
+          {billing.plan === "free" && " “Sync now” isn't included."}
         </p>
       </div>
 

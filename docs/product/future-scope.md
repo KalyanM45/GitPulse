@@ -8,10 +8,10 @@ for anything large, so the approach can be agreed. Finished items move to
 
 | Theme | Items |
 |---|---|
-| [Product](#product) | Landing page refresh, Issues page, choosing your sync time, paid plans, AI reports, profile view counter, older follow windows |
+| [Product](#product) | Landing page refresh, Issues page, choosing your sync time, paid plans, AI reports, profile view counter |
 | [Platform and infrastructure](#platform-and-infrastructure) | Terraform, per-environment OAuth apps, deploy checks, CI updates |
 | [Security](#security) | Content-Security-Policy, origin-verified API, read-only GitHub App, key rotation, account deletion |
-| [Performance and scale](#performance-and-scale) | Follower sync fan-out, demo caching, lighter syncs, smaller bundles |
+| [Performance and scale](#performance-and-scale) | Demo caching, lighter syncs, smaller bundles |
 | [Experience and polish](#experience-and-polish) | Payments UX, page titles and link previews, accessibility, visual smoothness |
 
 ---
@@ -78,16 +78,11 @@ day. A GitPulse-hosted badge would give hourly counts, unique visitors and
 referrers, without a third party. It means serving an image endpoint and counting
 hits cheaply.
 
-### 7. Time windows for older follows
-Follows recorded after follow windows were introduced show when they happened as a
-window ("between 4:52 pm and 9:34 pm"); older ones show the day they were first
-seen. The windows can be rebuilt from past sync history with a one-off migration.
-
 ---
 
 ## Platform and infrastructure
 
-### 8. Terraform for everything
+### 7. Terraform for everything
 The backend is described in `template.yaml` (AWS SAM). Everything else (the Vercel
 project, MongoDB Atlas, Firebase, the GitHub OAuth apps, environment secrets and
 DNS) is configured by hand. Move it to Terraform so every environment is built from
@@ -95,19 +90,19 @@ the same files, a new environment takes one command, and every change is reviewe
 pull request. Import the existing resources first (`terraform import`), keep state
 remote (S3 with locking), then decide whether the Lambda functions stay in SAM.
 
-### 9. A GitHub OAuth app per environment
+### 8. A GitHub OAuth app per environment
 GitHub keeps a limited number of tokens per user for each OAuth app, so connecting
 repeatedly in one environment can invalidate the token another environment holds.
 Give each environment, local development included, its own GitHub OAuth app and
 its own Firebase project.
 
-### 10. Check deploy settings against the template
+### 9. Check deploy settings against the template
 Add a CI step that compares the deploy configuration's parameter names with
 `template.yaml`, so a renamed or removed parameter fails early with a clear message.
 Then drop the parameters the template keeps only for older configurations
 (`AllowedEmails`, the `Smtp*` group, `NotifyEmails`).
 
-### 11. Keep GitHub Actions current
+### 10. Keep GitHub Actions current
 Move `actions/checkout` and `actions/setup-python` to the releases built for
 Node.js 24, ahead of GitHub retiring the Node.js 20 runtime.
 
@@ -115,26 +110,26 @@ Node.js 24, ahead of GitHub retiring the Node.js 20 runtime.
 
 ## Security
 
-### 12. Content-Security-Policy
+### 11. Content-Security-Policy
 Add a CSP in `frontend/vercel.json`: `default-src 'self'`, plus Firebase and Google
 sign-in, GitHub avatars and the payment gateways' checkout scripts. Ship it as
 `Content-Security-Policy-Report-Only` first, then enforce it.
 
-### 13. API reachable only through the app
+### 12. API reachable only through the app
 The browser calls the API through the frontend's own origin. Have that proxy add a
 secret header and have the API require it (payment webhooks excepted). Client IPs
 then come only from the trusted proxy hop.
 
-### 14. Read-only access to GitHub
+### 13. Read-only access to GitHub
 GitHub only shares repository traffic with OAuth apps through the broad `repo`
 scope. A GitHub App with read-only permissions (Administration: read, Metadata,
 Contents: read) gives the same data with no write access at all.
 
-### 15. Token key rotation
+### 14. Token key rotation
 Encrypt GitHub tokens with `MultiFernet([new, old])` and re-encrypt on read, so the
 encryption key can be rotated without everyone reconnecting GitHub.
 
-### 16. Your data, your control
+### 15. Your data, your control
 - Disconnecting GitHub also revokes the grant at GitHub, not only the stored token.
 - A "Delete my account and data" button: the Firebase user, the user record, and
   any synced data not shared with another account.
@@ -144,17 +139,12 @@ encryption key can be rotated without everyone reconnecting GitHub.
 
 ## Performance and scale
 
-### 17. Hourly follower sync for every paid account
-The hourly follower check runs accounts one after another in a single worker run.
-Fan it out to one worker run per account, as full syncs already do, so it scales
-with the number of paid accounts.
-
-### 18. Cache the public demo
+### 16. Cache the public demo
 Demo data changes only when the demo account syncs. Serve `/demo/api/*` with
 `Cache-Control: public, s-maxage=300, stale-while-revalidate=600` so the edge
 answers most requests, and rate-limit it per IP.
 
-### 19. Lighter syncs
+### 17. Lighter syncs
 - Contributions: fetch the current and previous year on each sync and the full
   history once a week, instead of every year every time.
 - Repositories: fetch details only for repositories pushed since the last sync;
@@ -163,13 +153,13 @@ answers most requests, and rate-limit it per IP.
 - Followers: store follow-back counts at sync time instead of computing them on
   each request, for accounts with very large audiences.
 
-### 20. Smaller downloads and packages
+### 18. Smaller downloads and packages
 - Load the Firebase SDK lazily on the landing page, which only needs to know
   whether someone is signed in (about 80–100 kB less on a first visit).
 - Ship only production dependencies in the Lambda package (`uvicorn[standard]` and
   `apscheduler` are for local runs).
 
-### 21. More precise usage figures
+### 19. More precise usage figures
 Count active time from the presence check-in and user-initiated requests only (not
 background polling), and record each 2-minute block once per session even when
 several requests arrive together.

@@ -83,7 +83,7 @@ Anyone with a verified email gets in; there is no approval step.
 | 5.4 | Pro user presses **Sync** | Runs; the button shows how many of today's 3 are left. After the 3rd it's disabled until 00:00 IST, shown in the user's time zone (429 `sync_limit` from the API). |
 | 5.5 | Pro user presses **Sync** while a sync is already running | 409, and the press isn't counted |
 | 5.6 | Pro Max user | **Sync** any time, no count shown |
-| 5.7 | Scheduled syncs | Each account at its own set time: Free every 48 hours, Pro every 24, Pro Max every 6. Paid plans start first when many are due. A sync up to 30 min before the set time counts for it; a failed one is retried once after 30 min. |
+| 5.7 | Scheduled syncs | Each account at its own set times. Followers & following: Free every 24 hours, Pro every 12, Pro Max every 3, always together. Repositories: Free every 48 hours, Pro and Pro Max every 24. Paid plans start first when many are due. A sync up to 30 min before the set time counts for it; a failed one is retried once after 30 min. |
 | 5.8 | Pro subscriber picks **Upgrade to Pro Max** on Billing | Same subscription switched to the Pro Max price, prorated (Stripe; Razorpay cards). Razorpay UPI subscriptions can't change plan: 409 asking to cancel and subscribe again. |
 | 5.9 | Plan given by an admin before the user connected GitHub | Tied to the GitHub account they connect |
 | 5.10 | Admin picks Free / Pro / Pro Max for a member on **Members** | Saved as a grant; admins themselves are always Pro Max |

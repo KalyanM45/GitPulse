@@ -32,15 +32,24 @@ Every date and time in the app is shown in one time zone, chosen by the person.
 API: `GET /api/settings`, `PUT /api/settings` with `{ "timezone": "Europe/Berlin" }`
 (`null` = browser default; an unknown zone is refused with 422 `unknown_timezone`).
 
-## Each account's own sync time
+## Each account's own sync times
 
-Automatic syncs are spread across the day instead of all starting together.
+Automatic syncs are spread across the day instead of all starting together. Each
+account has two cycles: a quick followers & following check, and a full sync of
+repositories and everything else.
 
-| Plan | Syncs every | Places in the cycle |
-|---|---|---|
-| Free | 48 hours | 576 |
-| Pro | 24 hours | 288 |
-| Pro Max | 12 hours | 144 |
+| Plan | Followers & following | Full sync | Places (followers / full) |
+|---|---|---|---|
+| Free | every 24 hours | every 48 hours | 288 / 576 |
+| Pro | every 12 hours | every 24 hours | 144 / 288 |
+| Pro Max | every 3 hours | every 24 hours | 36 / 288 |
+
+- **Why two cycles:** followers and following take seconds to check and change
+  any time, so they're checked often, always together so both lists match.
+  GitHub's repository stats are daily, so a full sync more than once a day adds
+  nothing.
+- **Follow dates:** GitHub keeps no date for a follow, so a follow or unfollow is
+  shown with the date of the check that noticed it, in the person's time zone.
 
 - **Places:** each plan's cycle is divided into 5-minute places, counted from
   00:00 IST. A new account takes the least-used place, earliest first: the first
@@ -59,10 +68,11 @@ Automatic syncs are spread across the day instead of all starting together.
 - **Edge cases:** a "Sync now" in the 30 minutes before the place counts for it;
   a failed scheduled sync is retried once after 30 minutes (not when GitHub access
   was revoked); an account that has never synced, or whose data is older than its
-  plan's interval, syncs at once.
+  plan's interval, syncs at once. A followers & following check is skipped while a
+  full sync runs or right after one, and a failed check waits for its next place.
 
-Settings → Data syncs shows the next sync, the set times in the person's own zone,
-the plan's interval and how many "Sync now" are left today.
+Settings → Data syncs shows both cycles (how often, the set times in the person's
+own zone, and the next run) and how many "Sync now" are left today.
 
 Details: [Sync engine](../architecture/system-design/sync-engine.md#each-accounts-set-time).
 
@@ -74,7 +84,7 @@ last 90 days, newest first.
 | Column | Shows |
 |---|---|
 | When | Start time, in the person's zone |
-| Source | **Scheduled** (with "Retry after a failed sync" or "Followers only" where it applies), **Sync now** (You / Another member), or **First sync** (after connecting GitHub) |
+| Source | **Scheduled** (with "Retry after a failed sync" or "Followers & following" where it applies), **Sync now** (You / Another member), or **First sync** (after connecting GitHub) |
 | Status | Done, Failed (with the reason) or Running (updates every 10 seconds) |
 | Duration, Repos | How long it took and how many repositories it covered |
 

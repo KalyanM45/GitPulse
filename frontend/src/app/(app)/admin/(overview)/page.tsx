@@ -137,9 +137,9 @@ function AttentionRow({ icon, title, detail, action }: { icon: ReactNode; title:
 function Plans({ data }: { data: AdminOverview | undefined }) {
   const rows = data
     ? [
-        { label: "Free", value: data.plans.by_tier.free, hint: "Syncs every 48 hours" },
-        { label: "Pro", value: data.plans.by_tier.pro, hint: "Syncs every 24 hours, 3 on-demand" },
-        { label: "Pro Max", value: data.plans.by_tier.pro_max, hint: "Every 12 hours; includes admins" },
+        { label: "Free", value: data.plans.by_tier.free, hint: "Followers daily, repositories every 48 h" },
+        { label: "Pro", value: data.plans.by_tier.pro, hint: "Followers every 12 h, repositories daily" },
+        { label: "Pro Max", value: data.plans.by_tier.pro_max, hint: "Followers every 3 h; includes admins" },
         { label: "Paying", value: data.plans.pro_paid, hint: "Active subscription, either tier" },
         { label: "Given by an admin", value: data.plans.pro_granted, hint: "No payment" },
       ]

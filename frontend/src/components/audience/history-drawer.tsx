@@ -5,7 +5,7 @@ import { UserMinus, UserPlus } from "lucide-react";
 import { Dialog, DrawerContent } from "@/components/ui/overlays";
 import { ErrorState } from "@/components/ui/error-state";
 import { EmptyState, Skeleton } from "@/components/ui/primitives";
-import { changeWindow, formatDateTime, relativeTime } from "@/lib/format";
+import { followDate } from "@/lib/format";
 import { useFollowerHistory } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
@@ -80,11 +80,7 @@ export function HistoryDrawer({
                         <p className="text-[13.5px] font-medium text-ink">
                           {gained ? "Followed you" : "Unfollowed you"}
                         </p>
-                        <p className="mt-0.5 text-[12px] text-ink-3" title={changeWindow(ev.event_at, ev.since_at).title}>
-                          {ev.since_at
-                            ? changeWindow(ev.event_at, ev.since_at).label
-                            : `${formatDateTime(ev.event_at)} · ${relativeTime(ev.event_at)}`}
-                        </p>
+                        <p className="mt-0.5 text-[12px] text-ink-3">{followDate(ev.event_at)}</p>
                         {/* If the login on the event differs from the one we searched,
                             it's the same person under an older name. */}
                         {ev.login !== login && (

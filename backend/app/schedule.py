@@ -1,14 +1,18 @@
 """When each GitHub account syncs on its own.
 
-Every plan repeats on a fixed cycle, counted from 00:00 IST (India Standard Time,
-UTC+5:30, no daylight saving):
+Each account has two cycles, both counted from 00:00 IST (India Standard Time,
+UTC+5:30, no daylight saving), with the intervals set in billing/plans.py:
 
-    Pro Max   every 12 hours   144 five-minute places in the cycle
-    Pro       every 24 hours   288
-    Free      every 48 hours   576
+                full sync (everything)        followers & following check
+    Free        every 48 hours, 576 places    every 24 hours, 288 places
+    Pro         every 24 hours, 288 places    every 12 hours, 144 places
+    Pro Max     every 24 hours, 288 places    every 3 hours,   36 places
 
-Each GitHub account gets a fixed place (an offset into its plan's cycle) when it
-first appears: the least-used place, earliest first, so the first account syncs
+(a place is 5 minutes). A full sync runs in its own worker invocation; the
+followers & following check takes seconds and runs inside the dispatcher. A full
+sync covers followers and following too, so a check right after one is skipped.
+
+Each GitHub account gets a fixed place in each cycle when it first appears: the least-used place, earliest first, so the first account syncs
 at 00:00 IST, the next at 00:05, and so on. Once every place is taken, new
 accounts share the emptiest ones, and places freed by people who leave are used
 again. The place is a start time, not a time limit: a sync may run as long as it
@@ -53,8 +57,15 @@ SLOT = timedelta(minutes=5)
 # 00:00 IST on a fixed day: every cycle is counted from here. 48-hour cycles stay
 # 48 hours across month ends (no calendar-date rules).
 ANCHOR = datetime(2026, 1, 1, tzinfo=IST)
-# Each plan's cycle is its sync interval, set in billing/plans.py.
-PERIOD = {p: timedelta(hours=plans.LIMITS[p]["sync_every_hours"]) for p in plans.PLANS}
+# Each plan's cycles are its intervals, set in billing/plans.py.
+FULL, AUDIENCE = "full", "audience"
+PERIOD = {
+    (p, kind): timedelta(hours=plans.LIMITS[p][key])
+    for p in plans.PLANS
+    for kind, key in ((FULL, "sync_every_hours"), (AUDIENCE, "audience_every_hours"))
+}
+# Where each cycle keeps its place and next time in a schedule document.
+FIELDS = {FULL: ("offset", "next_at"), AUDIENCE: ("a_offset", "a_next_at")}
 _RANK = {plans.PRO_MAX: 0, plans.PRO: 1, plans.FREE: 2}
 
 # Syncs allowed to run at once (scheduled and on-demand together).
@@ -79,17 +90,17 @@ def _now(now: datetime | None) -> datetime:
     return (_aware(now) or datetime.now(timezone.utc)).astimezone(timezone.utc)
 
 
-def period(plan: str) -> timedelta:
-    return PERIOD.get(plan, PERIOD[plans.FREE])
+def period(plan: str, kind: str = FULL) -> timedelta:
+    return PERIOD.get((plan, kind), PERIOD[(plans.FREE, kind)])
 
 
-def places(plan: str) -> int:
-    return int(period(plan) / SLOT)
+def places(plan: str, kind: str = FULL) -> int:
+    return int(period(plan, kind) / SLOT)
 
 
-def occurrence_after(plan: str, offset: int, t: datetime) -> datetime:
+def occurrence_after(plan: str, offset: int, t: datetime, kind: str = FULL) -> datetime:
     """The first time strictly after t that this place in the plan's cycle comes round."""
-    p = period(plan)
+    p = period(plan, kind)
     first = ANCHOR + offset * SLOT
     t = _now(t)
     if t < first:
@@ -98,25 +109,27 @@ def occurrence_after(plan: str, offset: int, t: datetime) -> datetime:
     return (first + cycles * p).astimezone(timezone.utc)
 
 
-def describe(plan: str, offset: int) -> str:
-    """The place as people read it, in IST: "06:05 IST" or "day 2, 06:05 IST"."""
+def describe(plan: str, offset: int, kind: str = FULL) -> str:
+    """The place as people read it, in IST: "daily at 06:05 IST", "every other
+    day at 06:05 IST", or the times of day for shorter cycles."""
     at = ANCHOR + offset * SLOT
-    clock = at.strftime("%H:%M IST")
-    if plan == plans.PRO_MAX:
-        hours = ", ".join((at + i * period(plan)).strftime("%H:%M") for i in range(timedelta(days=1) // period(plan)))
-        return f"{hours} IST"
-    if plan == plans.FREE:
-        return f"every other day at {clock}"
-    return f"daily at {clock}"
+    p = period(plan, kind)
+    if p >= timedelta(hours=48):
+        return f"every other day at {at:%H:%M} IST"
+    if p >= timedelta(hours=24):
+        return f"daily at {at:%H:%M} IST"
+    times = sorted(((at + i * p).strftime("%H:%M") for i in range(timedelta(days=1) // p)))
+    return ", ".join(times) + " IST"
 
 
-def _pick_offset(plan: str) -> int:
+def _pick_offset(plan: str, kind: str = FULL) -> int:
     """The least-used place in this plan's cycle, earliest first."""
+    field = FIELDS[kind][0]
     used = {d["_id"]: d["n"] for d in _col().aggregate([
-        {"$match": {"plan": plan}},
-        {"$group": {"_id": "$offset", "n": {"$sum": 1}}},
+        {"$match": {"plan": plan, field: {"$exists": True}}},
+        {"$group": {"_id": "$" + field, "n": {"$sum": 1}}},
     ])}
-    return min(range(places(plan)), key=lambda i: (used.get(i, 0), i))
+    return min(range(places(plan, kind)), key=lambda i: (used.get(i, 0), i))
 
 
 def account_plan(users: list[dict]) -> str:
@@ -129,14 +142,22 @@ def ensure(data_id, plan: str, now: datetime | None = None) -> dict:
     now = _now(now)
     doc = _col().find_one({"_id": data_id})
     if doc and doc.get("plan") == plan:
-        return doc
+        if "a_offset" in doc:
+            return doc
+        # Scheduled before the followers & following check had its own cycle.
+        a_offset = _pick_offset(plan, AUDIENCE)
+        extra = {"a_offset": a_offset, "a_next_at": occurrence_after(plan, a_offset, now, AUDIENCE)}
+        _col().update_one({"_id": data_id}, {"$set": extra})
+        return {**doc, **extra}
     offset = _pick_offset(plan)
+    a_offset = _pick_offset(plan, AUDIENCE)
     # Never synced, or older than this plan allows (new account, an upgrade, or
     # data from before the schedule existed): due now. Otherwise its next place.
     last = plans.last_synced_at(data_id)
     stale = last is None or last < now - period(plan)
     nxt = now if stale else occurrence_after(plan, offset, now)
-    fields = {"plan": plan, "offset": offset, "next_at": nxt, "updated_at": now}
+    fields = {"plan": plan, "offset": offset, "next_at": nxt, "updated_at": now,
+              "a_offset": a_offset, "a_next_at": occurrence_after(plan, a_offset, now, AUDIENCE)}
     _col().update_one({"_id": data_id}, {"$set": fields, "$unset": {"retry_at": ""}}, upsert=True)
     if doc:
         log.info("Moved account %s from %s to %s (offset %d).", data_id, doc.get("plan"), plan, offset)
@@ -154,12 +175,18 @@ def for_user(user: dict, now: datetime | None = None) -> dict:
 
 def public(doc: dict) -> dict:
     plan = doc["plan"]
+    hours = lambda kind: int(period(plan, kind).total_seconds() // 3600)
     return {
         "plan": plan,
-        "every_hours": int(period(plan).total_seconds() // 3600),
+        "every_hours": hours(FULL),
         "next_at": _aware(doc["next_at"]).isoformat(),
         "retry_at": _aware(doc["retry_at"]).isoformat() if doc.get("retry_at") else None,
         "place": describe(plan, doc["offset"]),
+        "audience": {
+            "every_hours": hours(AUDIENCE),
+            "next_at": _aware(doc["a_next_at"]).isoformat() if doc.get("a_next_at") else None,
+            "place": describe(plan, doc["a_offset"], AUDIENCE) if "a_offset" in doc else None,
+        },
     }
 
 
@@ -196,8 +223,9 @@ def _next_for_claim(doc: dict, now: datetime) -> dict:
     return {"next_at": nxt}  # a retry: the regular time stays
 
 
-def dispatch(now: datetime | None = None) -> dict:
-    """Start the due syncs, highest plan first, within MAX_RUNNING."""
+def dispatch(now: datetime | None = None, remaining_ms=lambda: 10**9) -> dict:
+    """Start the due full syncs, highest plan first, within MAX_RUNNING; then run
+    the due followers & following checks while time allows."""
     from .github_account import tenants_for_account
     from .services import sync_runner
 
@@ -241,4 +269,60 @@ def dispatch(now: datetime | None = None) -> dict:
     if counts["waiting"]:
         metrics.emit(SyncWaiting=counts["waiting"])
     log.info("Dispatch: %s", counts)
+    return {**counts, "audience": check_audiences(now, remaining_ms)}
+
+
+# A check takes seconds; stop starting new ones with less than this left, and
+# leave the rest due for the next run.
+_CHECK_BUDGET_MS = 60_000
+
+
+def check_audiences(now: datetime, remaining_ms=lambda: 10**9) -> dict:
+    """Run the due followers & following checks, highest plan first."""
+    from .github_account import mark_token_revoked, tenants_for_account
+    from .services import sync_log, sync_runner
+    from .services.sync_runner import is_unauthorized
+    from .tenant import use
+
+    db = database.get_db()
+    due = list(_col().find({"a_next_at": {"$lte": now}}))
+    due.sort(key=lambda d: (_RANK.get(d["plan"], 9), _aware(d["a_next_at"])))
+    counts = {"done": 0, "failed": 0, "skipped": 0, "waiting": 0}
+    for doc in due:
+        if remaining_ms() < _CHECK_BUDGET_MS:
+            counts["waiting"] += 1
+            continue
+        claimed = _col().update_one(
+            {"_id": doc["_id"], "a_next_at": doc["a_next_at"]},
+            {"$set": {"a_next_at": occurrence_after(doc["plan"], doc["a_offset"], now, AUDIENCE)}},
+        ).modified_count
+        if not claimed:
+            continue
+        # A full sync running now, or one that just finished, covers it.
+        meta = db["meta"].find_one({"_id": f"sync:{doc['_id']}"}, {"last_sync_at": 1}) or {}
+        last = _aware(meta.get("last_sync_at"))
+        running = db["sync_jobs"].find_one({"_id": doc["_id"], "status": "running"}, {"_id": 1})
+        tenants = tenants_for_account(doc["_id"])
+        if running or (last and last >= _aware(doc["a_next_at"]) - FRESH) or not tenants:
+            counts["skipped"] += 1
+            continue
+        tenant = tenants[0]
+        run_id = sync_log.start(tenant.user_id, "scheduled", kind="followers")
+        with use(tenant):
+            try:
+                sync_runner.run_audience_check()
+                sync_log.finish(run_id, failed=False)
+                counts["done"] += 1
+            except Exception as e:
+                counts["failed"] += 1
+                if is_unauthorized(e) and mark_token_revoked(tenant, e):
+                    sync_log.finish(run_id, failed=True, code="github_reconnect_required",
+                                    error="GitHub access was revoked. Reconnect your GitHub account.")
+                else:
+                    metrics.emit(SyncFailed=1)
+                    sync_log.finish(run_id, failed=True,
+                                    error="The followers & following check failed. It runs again at its next time.")
+                    log.exception("Followers & following check failed for @%s.", tenant.github_login)
+    if counts["done"] or counts["failed"] or counts["waiting"]:
+        log.info("Followers & following checks: %s", counts)
     return counts

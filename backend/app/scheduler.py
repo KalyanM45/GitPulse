@@ -1,6 +1,6 @@
-"""In-process periodic follower sync, for a long-running local server.
+"""In-process periodic followers & following check, for a long-running local server.
 
-Followers only; full syncs come from `python -m app.cron`. On AWS Lambda this is
+Followers and following only, together; full syncs come from `python -m app.cron`. On AWS Lambda this is
 never started: EventBridge schedules run the sync worker instead (app/cron.py).
 """
 
@@ -10,9 +10,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from .config import SYNC_INTERVAL_MINUTES
 from .github_account import iter_tenants, mark_token_revoked
-from .services.follower_service import sync_followers
-from .services.sync_runner import is_unauthorized
-from .services.sync_state import mark_synced
+from .services.sync_runner import is_unauthorized, run_audience_check
 from .tenant import use
 
 log = logging.getLogger(__name__)
@@ -26,14 +24,13 @@ def _run_follower_sync():
     for tenant in iter_tenants():
         with use(tenant):
             try:
-                result = sync_followers()
-                mark_synced()
-                log.info("Scheduled follower sync for @%s: %s", tenant.github_login, result)
+                result = run_audience_check()
+                log.info("Scheduled followers & following check for @%s: %s", tenant.github_login, result)
             except Exception as e:
                 if is_unauthorized(e) and mark_token_revoked(tenant, e):
                     pass  # logged there; the user is asked to reconnect
                 else:
-                    log.exception("Scheduled follower sync failed for @%s.", tenant.github_login)
+                    log.exception("Scheduled followers & following check failed for @%s.", tenant.github_login)
 
 
 def start_scheduler():

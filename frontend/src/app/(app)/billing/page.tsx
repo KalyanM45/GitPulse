@@ -317,14 +317,20 @@ function SyncSchedule({ billing }: { billing: Billing }) {
         : `${s.manual_left_today ?? 0} of ${s.manual_per_day} left today`;
   return (
     <Panel>
-      <PanelHeader title="Your syncs" description="Each account syncs at its own set time. Times are shown in your time zone (Settings)." />
-      <dl className="grid gap-4 px-6 pb-6 sm:grid-cols-3">
+      <PanelHeader title="Your syncs" description="Each account syncs at its own set times. Times are shown in your time zone (Settings)." />
+      <dl className="grid gap-4 px-6 pb-6 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <dt className="text-[12px] text-ink-3">Next automatic sync</dt>
+          <dt className="text-[12px] text-ink-3">Followers &amp; following</dt>
+          <dd className="mt-1 text-[14px] font-medium text-ink">
+            Every {billing.plans[billing.plan].audience_every_hours} hours
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[12px] text-ink-3">Next full sync</dt>
           <dd className="tnum mt-1 text-[14px] font-medium text-ink">{formatDateTime(s.next_scheduled_at)}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-ink-3">Automatic schedule</dt>
+          <dt className="text-[12px] text-ink-3">Full sync schedule</dt>
           <dd className="mt-1 text-[14px] font-medium text-ink">
             {scheduleLabel(s.next_scheduled_at, billing.plans[billing.plan].sync_every_hours)}
           </dd>

@@ -75,7 +75,7 @@ flowchart LR
 | **Identity provider** | Accounts, passwords, email verification and reset, GitHub OAuth | Firebase Authentication |
 | **API** | Verifies identity and sessions, enforces access and plans, serves data, starts syncs, handles payments | Python 3.13, FastAPI on AWS Lambda (Function URL, via Mangum) |
 | **Sync worker** | Pulls GitHub data and turns it into history, one run per account | The same code as a second Lambda function (up to 15 minutes a run) |
-| **Scheduler** | Full-sync dispatcher every 5 minutes; follower check every hour for paid plans | Amazon EventBridge rules → sync worker |
+| **Scheduler** | One dispatcher every 5 minutes: full syncs and followers & following checks, each account at its own set times | Amazon EventBridge rule → sync worker |
 | **Billing** | Free, Pro and Pro Max; subscriptions; plans given by admins | Razorpay (India) and Stripe (international), via REST and webhooks |
 | **Monitoring** | Logs, sync and payment metrics, alarms | Amazon CloudWatch (JSON logs, Embedded Metric Format, alarms, dashboard) |
 | **Database** | Users, sessions, plans, snapshots, events, daily traffic | MongoDB Atlas |
@@ -101,7 +101,7 @@ flowchart TB
     subgraph AWS
         api[API Lambda<br/>FastAPI · Function URL · 30 s]
         worker[Sync worker Lambda<br/>15 min per run]
-        eb[EventBridge<br/>full sync every 2 h · followers hourly]
+        eb[EventBridge<br/>dispatcher every 5 min]
         cw[CloudWatch<br/>logs · metrics · alarms]
     end
     subgraph "MongoDB Atlas"
@@ -143,7 +143,7 @@ flowchart TB
 | Multi-tenancy | **Shared collections + `owner_id`**, enforced centrally | Database per user | Simple to operate. One wrapper enforces isolation, so a query can't forget it. |
 | Same GitHub account, several users | **One copy of the data per GitHub account**; each user signs in to GitHub themselves | One copy per user | No duplicate syncs. The GitHub sign-in proves each person controls the account. A rejected token falls back to another user's. |
 | Sync execution | **One async worker invocation per account** (a thread when run locally) | Job queue (SQS, Redis); one long cron job | Each sync gets its own 15 minutes and a failure affects one account. Lambda's async invocation is the queue. |
-| Follow times | **A window: between the previous check and this one** | A single "first seen" time | GitHub never says when someone followed. A window is honest about what's known and still precise. |
+| Follow times | **The date of the check that noticed it, with frequent checks** | A time window between two checks | GitHub never says when someone followed. A date is honest; checks every 3 to 24 hours by plan keep it accurate. |
 | Hosting | **AWS Lambda + EventBridge** | Always-on container | No idle cost, no warm-up pings, no separate job runner. |
 | Payments | **Razorpay and Stripe, via REST** | One gateway; the gateways' SDKs | Razorpay covers UPI and Indian cards, Stripe the rest of the world. Every webhook is re-read from the gateway's API, so event order never matters. |
 | Demo | **Same pages and endpoints, re-mounted read-only** | Screenshots or a fake dataset | Always real and current, with no duplicate code. |
@@ -154,7 +154,7 @@ flowchart TB
 |---|---|---|
 | Users | Open sign-up; sized for hundreds of accounts | Stateless API scales horizontally on Lambda |
 | Sync throughput | One worker run per account, 8 repositories fetched in parallel within a run | Skip unchanged repositories; fetch fewer contribution years ([Future Scope](../product/future-scope.md)) |
-| Hourly follower check | Paid accounts in one worker run, within its time budget | One worker run per account |
+| Followers & following checks | Run inside the dispatcher, within its time budget; a check takes seconds | One worker run per account |
 | GitHub rate limits | Each user's own token (5,000 calls an hour each); `Retry-After` honoured | Already scales per user |
 | Storage | One star snapshot per repository per sync | Snapshot only on change; archive old events |
 | Read traffic | Indexed queries, every per-user index led by `owner_id` | Edge caching for the public demo |

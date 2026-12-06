@@ -54,7 +54,7 @@ def mark_synced(full: bool = False) -> str:
     refetch of everything.
 
     `full` marks a complete sync (every step). The scheduler decides when the next
-    full sync is due from that alone: the hourly follower-only sync also moves
+    full sync is due from that alone: the followers & following check also moves
     last_sync_at, and counting it would keep a Pro account from ever being due.
     """
     now = datetime.now(timezone.utc)

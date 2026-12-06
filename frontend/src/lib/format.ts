@@ -276,32 +276,10 @@ export function timeOfDay(iso: string | null | undefined): string {
 }
 
 /**
- * When a follow or unfollow happened, as closely as anyone can know. GitHub keeps
- * no date for it, so GitPulse only learns it between two checks: after the
- * previous one (`since`) and by the one that noticed it (`at`). Showing the time
- * of the check alone would read as the moment they followed, which it isn't.
- *
- * Without `since` (the first sync, or a change recorded before windows were kept)
- * the check time is all there is, said as "Seen …".
+ * The day a follow or unfollow was recorded, in the display zone ("Dec 6").
+ * GitHub keeps no time for it, so GitPulse records it at the next followers &
+ * following check: a date is what can honestly be said.
  */
-export function changeWindow(
-  at: string | null | undefined,
-  since?: string | null,
-): { label: string; title: string } {
-  const end = parseApiDate(at);
-  if (!end) return { label: "—", title: "" };
-  const start = parseApiDate(since);
-  if (!start || start >= end)
-    return {
-      label: `Seen ${relativeTime(at)}`,
-      title: `Noticed by the check at ${formatDateTime(at)}. GitHub doesn't record the exact time.`,
-    };
-  const sameDay = dayKey(start) === dayKey(end);
-  const label = sameDay
-    ? `${dayPart(end)}, ${clock(start)} – ${clock(end)}`
-    : `${dayPart(start)} ${clock(start)} – ${dayPart(end)} ${clock(end)}`;
-  return {
-    label,
-    title: `Happened between GitPulse's checks at ${formatDateTime(since)} and ${formatDateTime(at)}. GitHub doesn't record the exact time.`,
-  };
+export function followDate(at: string | null | undefined): string {
+  return formatDate(at);
 }

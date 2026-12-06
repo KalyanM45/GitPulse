@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { ErrorState, StaleNote } from "@/components/ui/error-state";
 import { EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
-import { changeWindow, comma, formatDateTime, relativeTime, sizedAvatar } from "@/lib/format";
+import { comma, followDate, sizedAvatar } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import {
   isEvent,
@@ -173,13 +173,11 @@ export default function AudiencePage() {
     {
       id: "when",
       header: view === "unfollowed" ? "Unfollowed" : view === "repeat" ? "Last change" : "Followed",
-      width: 190,
+      width: 150,
       cell: (row) => {
         if (isRepeat(row))
           return (
-            <span className="text-[12.5px] text-ink-3" title={formatDateTime(row.last_at)}>
-              {relativeTime(row.last_at)}
-            </span>
+            <span className="text-[12.5px] text-ink-3">{followDate(row.last_at)}</span>
           );
         // Their first sync's followers were already there: no follow time to give.
         if (!isEvent(row) && row.is_initial)
@@ -188,10 +186,9 @@ export default function AudiencePage() {
               Before tracking
             </span>
           );
-        const w = changeWindow(isEvent(row) ? row.event_at : row.captured_at, row.since_at);
         return (
-          <span className="text-[12.5px] text-ink-3" title={w.title}>
-            {w.label}
+          <span className="text-[12.5px] text-ink-3">
+            {followDate(isEvent(row) ? row.event_at : row.captured_at)}
           </span>
         );
       },
