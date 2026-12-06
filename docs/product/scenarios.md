@@ -128,4 +128,18 @@ Anyone with a verified email gets in; there is no approval step.
 | 7.15 | Tab hidden, or no mouse/keyboard for 5 minutes | No check-ins: no time counted, and they show as offline after 5 minutes |
 | 7.16 | Admin ends a session while that tab sits open | Signed out at the next check-in (within a minute), not only on the next click |
 
+## 8. Settings
+
+| # | Action | Expected |
+|---|---|---|
+| 8.1 | Opens **Settings** for the first time | General shows the browser's zone, "(from your browser)", the time there and a **Change** button; no list is shown |
+| 8.2 | **Change** → picks a zone | Saved, the dialog closes, and every date in the app redraws in that zone |
+| 8.3 | Picks "Use my browser's time zone" | The saved zone is cleared; dates follow the browser again |
+| 8.4 | Zone with daylight saving (e.g. America/New_York) | Times and the abbreviation (EST / EDT) follow the date shown |
+| 8.5 | API sent an unknown zone | 422 `unknown_timezone`, nothing saved |
+| 8.6 | Opens **Data syncs** | Next sync, set times in their zone, interval, "Sync now" left today, then the sync history |
+| 8.7 | Filters history by **Scheduled** or **Started by people** | Only those syncs, across the whole 90 days, with **Load more** |
+| 8.8 | Two people share one GitHub account | Each sees their own syncs as "You" and the other's as "Another member" |
+| 8.9 | A sync is running | Its row shows Running and updates until it finishes |
+
 ---

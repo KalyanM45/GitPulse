@@ -1,0 +1,99 @@
+# Delivered
+
+Roadmap items that are built and available, with how each one works. Planned work
+is in [Future Scope](future-scope.md).
+
+| Item | Where to find it |
+|---|---|
+| [Display time zone](#display-time-zone) | Settings → General |
+| [Each account's own sync time](#each-accounts-own-sync-time) | Settings → Data syncs |
+| [Sync history](#sync-history) | Settings → Data syncs |
+| [Bug reports and ideas](#bug-reports-and-ideas) | Sidebar → Report an issue |
+
+---
+
+## Display time zone
+
+Every date and time in the app is shown in one time zone, chosen by the person.
+
+- **Default:** the browser's own zone. Nothing is asked up front; Settings →
+  General shows the zone in use and the current time there, with a **Change**
+  button.
+- **Changing it:** a dialog lists every IANA time zone with its current offset and
+  full name, searchable by city, region, name or offset ("Tokyo", "GMT+5:30").
+  "Use my browser's time zone" returns to the default.
+- **Daylight saving** is applied automatically. A zone's offset and abbreviation
+  (EST / EDT) follow the date being shown, and "today" / "yesterday" are worked
+  out in the chosen zone.
+- **Server side:** the choice is stored on the user (`users.timezone`), checked
+  against the server's zone database, and limited to 30 changes an hour.
+  Messages written by the API, such as when the next sync is, use the same zone.
+
+API: `GET /api/settings`, `PUT /api/settings` with `{ "timezone": "Europe/Berlin" }`
+(`null` = browser default; an unknown zone is refused with 422 `unknown_timezone`).
+
+## Each account's own sync time
+
+Automatic syncs are spread across the day instead of all starting together.
+
+| Plan | Syncs every | Places in the cycle |
+|---|---|---|
+| Free | 48 hours | 576 |
+| Pro | 24 hours | 288 |
+| Pro Max | 6 hours | 72 |
+
+- **Places:** each plan's cycle is divided into 5-minute places, counted from
+  00:00 IST. A new account takes the least-used place, earliest first: the first
+  Free account syncs at 00:00 IST every other day, the next at 00:05, and so on.
+  When every place is taken, accounts share them. Changing plan moves the account
+  to the new plan's cycle.
+- **Dispatcher:** runs every 5 minutes and starts only the accounts that are due,
+  Pro Max first, then Pro, then Free, with at most `SYNC_MAX_RUNNING` (default
+  10) running at once. The rest start on the next run.
+- **A place sets when a sync starts, not how long it may take.** A large account
+  can run well past 5 minutes.
+- **Safety:** each due account is claimed with a conditional update before it
+  starts, so two runs never start the same account. The next time is the next
+  place after now, so a late start never shifts the schedule and missed places
+  are not replayed.
+- **Edge cases:** a "Sync now" in the 30 minutes before the place counts for it;
+  a failed scheduled sync is retried once after 30 minutes (not when GitHub access
+  was revoked); an account that has never synced, or whose data is older than its
+  plan's interval, syncs at once.
+
+Settings → Data syncs shows the next sync, the set times in the person's own zone,
+the plan's interval and how many "Sync now" are left today.
+
+Details: [Sync engine](../architecture/system-design/sync-engine.md#each-accounts-set-time).
+
+## Sync history
+
+Settings → Data syncs lists every sync of the connected GitHub account from the
+last 90 days, newest first.
+
+| Column | Shows |
+|---|---|
+| When | Start time, in the person's zone |
+| Source | **Scheduled** (with "Retry after a failed sync" or "Followers only" where it applies), **Sync now** (You / Another member), or **First sync** (after connecting GitHub) |
+| Status | Done, Failed (with the reason) or Running (updates every 10 seconds) |
+| Duration, Repos | How long it took and how many repositories it covered |
+
+- Filter by source: All, Scheduled, or Started by people. The filter runs on the
+  server, so it covers the whole history; **Load more** pages back.
+- People sharing one GitHub account see each other as "Another member", never by
+  name or email.
+- Stored in `sync_runs` with a 90-day TTL. No tokens or GitHub responses are kept.
+
+API: `GET /api/settings/activity?limit=30&before=<iso>&source=scheduled|manual`.
+
+## Bug reports and ideas
+
+**Report an issue** at the bottom of the sidebar offers two links, both opening
+GitHub in a new tab:
+
+- **Report a bug:** a new issue in the GitPulse repository, with a short template
+  (what happened, what was expected, the page it happened on) already filled in.
+- **Suggest an idea:** a new post in the Ideas category of GitHub Discussions, where
+  ideas can be discussed and voted on.
+
+Both are public, so the dialog reminds people not to include private details.

@@ -3,11 +3,12 @@
 The GitPulse roadmap: what's planned next, why it matters and roughly what it
 takes. Items are grouped by theme and listed in rough priority order within each
 group. Ideas and pull requests for any of them are welcome; open an issue first
-for anything large, so the approach can be agreed.
+for anything large, so the approach can be agreed. Finished items move to
+[Delivered](delivered.md), with how they work.
 
 | Theme | Items |
 |---|---|
-| [Product](#product) | Landing page refresh, Issues page, sync scheduling, paid plans, AI reports, profile view counter, older follow windows |
+| [Product](#product) | Landing page refresh, Issues page, choosing your sync time, paid plans, AI reports, profile view counter, older follow windows |
 | [Platform and infrastructure](#platform-and-infrastructure) | Terraform, per-environment OAuth apps, deploy checks, CI updates |
 | [Security](#security) | Content-Security-Policy, origin-verified API, read-only GitHub App, key rotation, account deletion |
 | [Performance and scale](#performance-and-scale) | Follower sync fan-out, demo caching, lighter syncs, smaller bundles |
@@ -43,12 +44,13 @@ Most of the data is already fetched during sync (`attention_items`). It needs a
 wider fetch (all open items, not only those waiting on you), a paged and filtered
 API route, and the page.
 
-### 3. Choose when your account syncs
-Each account has a set time in its plan's cycle, given by GitPulse and shown on
-Settings → Sync schedule. Let each person choose it instead:
-- pick the time of day for their full sync, in their own time zone, from the
-  places still free in their plan's cycle
-- pause and resume syncing
+### 3. Choose your own sync time
+Each account already syncs at its own set time, given by GitPulse and shown on
+Settings → Data syncs ([Delivered](delivered.md#each-accounts-own-sync-time)).
+Let each person choose it:
+- pick the time of day, in their own time zone, from the places still free in
+  their plan's cycle
+- pause and resume automatic syncs
 - `PUT /api/settings/schedule`
 
 The dispatcher already reads each account's own time, so only choosing it is new.

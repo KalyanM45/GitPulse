@@ -41,6 +41,7 @@ backend/app/
 │   ├── access.py        /api/access/status, /api/admin/members*
 │   ├── admin.py         /api/admin/overview, insights, metrics, sessions
 │   ├── billing.py       /api/billing/*
+│   ├── settings.py      /api/settings, /api/settings/activity
 │   ├── followers.py     /api/profile, /api/sync*, /api/followers*, /api/following
 │   ├── repos.py         /api/repos*
 │   ├── insights.py      /api/insights
@@ -142,6 +143,14 @@ frontend switches on `code` and shows `message`.
 | GET | `/api/contributions/{year}` | Full calendar for one year |
 | GET | `/api/contributions/repositories` | Contributions by repository over the last 12 months |
 | GET | `/api/insights?days=7\|30\|90\|0` | Trends for a range (0 = all recorded): traffic, followers, stars, profile views, trending repositories, referrers, rhythm |
+
+### Settings
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | `/api/settings` | user | `{timezone, schedule {plan, every_hours, next_at, retry_at, place}}` |
+| PUT | `/api/settings` | user | `{timezone}`: an IANA zone, or `null` for the browser's own. `422 unknown_timezone`; `429` after 30 changes an hour |
+| GET | `/api/settings/activity` | user | Sync history, newest first: `?limit=30&before=<iso>&source=scheduled\|manual` → `{runs[], more}` |
 
 ### Billing
 

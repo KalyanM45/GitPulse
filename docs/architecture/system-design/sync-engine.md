@@ -97,7 +97,7 @@ account that has never synced, or whose data is older than its plan's interval,
 is due at once. Plans and members are checked against the schedule every hour.
 
 Every run (scheduled, retry, Sync now, first sync after connecting, follower check)
-is written to `sync_runs` and shown on **Settings → Activity**, kept 90 days.
+is written to `sync_runs` and shown in the sync history on **Settings → Data syncs**, kept 90 days.
 
 Every finished sync writes `SyncSucceeded` / `SyncFailed` / `SyncReconnectNeeded`
 and `SyncDurationSeconds` to CloudWatch (namespace `GitPulse`).

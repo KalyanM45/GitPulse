@@ -25,7 +25,7 @@ Long-term traffic history, follower tracking and repository insights for your Gi
 ![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-ff9900?style=flat-square&logo=awslambda&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase_Auth-dd2c00?style=flat-square&logo=firebase&logoColor=white)
 
-[Live demo](https://app.hemakalyan.dev/gitpulse/demo/dashboard) · [Documentation](docs/README.md) · [Roadmap](docs/product/future-scope.md) · [Report a bug](https://github.com/KalyanM45/GitPulse/issues/new) · [Request a feature](https://github.com/KalyanM45/GitPulse/issues/new)
+[Live demo](https://app.hemakalyan.dev/gitpulse/demo/dashboard) · [Documentation](docs/README.md) · [Roadmap](docs/product/future-scope.md) · [Report a bug](https://github.com/KalyanM45/GitPulse/issues/new) · [Suggest an idea](https://github.com/KalyanM45/GitPulse/discussions/new?category=ideas)
 
 </div>
 

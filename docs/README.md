@@ -12,6 +12,7 @@ behind it.
 | [Workflows](product/workflows.md) | Every journey step by step: demo, sign-up, onboarding, syncing |
 | [Scenarios](product/scenarios.md) | Every user situation and the screen it should land on |
 | [Future Scope](product/future-scope.md) | The roadmap: planned features, platform work, security and performance |
+| [Delivered](product/delivered.md) | Finished roadmap items and how they work: time zone, sync schedule, sync history, issue links |
 
 ## System design deep-dives
 
@@ -43,7 +44,8 @@ docs/
 └── product/
     ├── workflows.md             User journeys
     ├── scenarios.md             Expected behaviour, case by case
-    └── future-scope.md          Roadmap
+    ├── future-scope.md          Roadmap
+    └── delivered.md             Finished roadmap items
 ```
 
 Diagrams are written in [Mermaid](https://mermaid.js.org/) and render directly on GitHub.
