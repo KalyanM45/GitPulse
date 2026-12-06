@@ -54,6 +54,35 @@ def _backfill_snapshot_ids(docs: list[dict], by_login: dict) -> None:
             col.update_one({"login": doc["login"]}, {"$set": {"github_id": gid}})
 
 
+def _follow_history(gids) -> tuple[datetime | None, dict]:
+    """The start of tracking (the first sync's events) and, for each of these people
+    whose last recorded change is a follow, when that follow was recorded."""
+    first = _events_col().find_one({}, {"event_at": 1}, sort=[("event_at", 1)])
+    if not first or not gids:
+        return None, {}
+    latest: dict = {}
+    for ev in _events_col().find(
+        {"github_id": {"$in": list(gids)}}, {"github_id": 1, "event_type": 1, "event_at": 1}
+    ).sort("event_at", 1):
+        latest[ev["github_id"]] = ev
+    return first["event_at"], {g: e["event_at"] for g, e in latest.items() if e["event_type"] == "followed"}
+
+
+def _repair_follow_dates() -> int:
+    """After the list was rebuilt over existing history: followers marked "already
+    following when tracking began" whose follow was recorded later get that date, and
+    the rest are dated when tracking began, so the newest follows still sort first."""
+    flagged = {d["github_id"]: d["captured_at"] for d in _snapshots_col().find(
+        {"is_initial": True}, {"github_id": 1, "captured_at": 1}) if d.get("github_id")}
+    start, followed = _follow_history(flagged)
+    fixed = 0
+    for gid, at in followed.items():
+        if flagged[gid] != at:
+            _snapshots_col().update_one({"github_id": gid}, {"$set": {"captured_at": at, "is_initial": at <= start}})
+            fixed += 1
+    return fixed
+
+
 def sync_followers() -> dict:
     now = datetime.now(timezone.utc)
 
@@ -86,6 +115,11 @@ def sync_followers() -> dict:
     since = None if is_first_sync else sync_state.last_synced_at()
     if since and since >= now:
         since = None
+    # A list rebuilt over existing history (the account was connected again, or the
+    # data was restored): people whose follow is already recorded keep its date and
+    # get no second "followed" event.
+    start, known = _follow_history(new_ids) if is_first_sync else (None, {})
+    baseline = is_first_sync and start is None  # truly the first sync: no history at all
 
     # Display names: resolve for people we haven't named yet — new followers, plus
     # anyone stored before the `name` field existed. One batched GraphQL call per
@@ -107,6 +141,20 @@ def sync_followers() -> dict:
 
     for gid in new_ids:
         user = current_map[gid]
+        followed_at = known.get(gid)
+        if followed_at:
+            _snapshots_col().update_one(
+                {"github_id": gid},
+                {"$set": {
+                    **make_follower_snapshot(
+                        gid, user["login"], user["avatar_url"], user["html_url"], followed_at,
+                        name=names.get(user["login"], ""),
+                    ),
+                    "is_initial": followed_at <= start,
+                }},
+                upsert=True,
+            )
+            continue
         events.append(make_follower_event(
             github_id=gid,
             login=user["login"],
@@ -129,7 +177,7 @@ def sync_followers() -> dict:
                     name=names.get(user["login"], ""),
                     since_at=since,
                 ),
-                "is_initial": is_first_sync,
+                "is_initial": baseline,
             }},
             upsert=True,
         )
@@ -191,6 +239,7 @@ def sync_followers() -> dict:
 
     if events:
         _events_col().insert_many(events)
+    _repair_follow_dates()
 
     return {
         "synced_at": now.isoformat(),

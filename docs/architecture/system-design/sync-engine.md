@@ -48,6 +48,8 @@ flowchart LR
   never says when someone followed, so each event stores `event_at` (the check
   that noticed it) and `since_at` (the check before). The app shows the date of
   `event_at` in the person's time zone. The first sync's events are the baseline.
+  If the list is rebuilt over existing history (an account connected again), each
+  follower keeps the date of their last recorded follow and no event is repeated.
 - **Stars:** a snapshot per repository per sync, plus the backfilled history from
   stargazer dates, gives star growth from the first star.
 

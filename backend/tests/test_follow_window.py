@@ -63,3 +63,44 @@ def test_no_window_when_the_previous_sync_time_is_not_earlier(monkeypatch, me):
     _sync(monkeypatch, [1, 2])
     new = next(d for d in fs.get_current_followers()["data"] if d["login"] == "u2")
     assert new["since_at"] is None
+
+
+def _history(when: dict):
+    """Follow events as an earlier tracker recorded them: {github id: [(type, at)]}."""
+    from app.models.follower import make_follower_event
+    tenant.tenant_db()["follower_events"].insert_many([
+        make_follower_event(github_id=g, login=f"u{g}", avatar_url="", html_url="",
+                            event_type=t, event_at=at)
+        for g, evs in when.items() for t, at in evs])
+
+
+JUN, AUG, SEP = (datetime(2026, m, d) for m, d in ((6, 24), (8, 7), (9, 12)))
+
+
+def test_a_rebuilt_list_keeps_the_follow_dates_already_recorded(monkeypatch, me):
+    # Tracking began in June (u1 was already there); u2 followed in August; u3
+    # followed, left and came back in September.
+    _history({1: [("followed", JUN)], 2: [("followed", AUG)],
+              3: [("followed", JUN), ("unfollowed", AUG), ("followed", SEP)]})
+    _sync(monkeypatch, [1, 2, 3, 4])  # the follower list starts empty: rebuilt
+
+    rows = {d["login"]: d for d in fs.get_current_followers()["data"]}
+    assert rows["u1"]["is_initial"] is True
+    assert (rows["u2"]["is_initial"], rows["u2"]["captured_at"][:10]) == (False, "2026-08-07")
+    assert (rows["u3"]["is_initial"], rows["u3"]["captured_at"][:10]) == (False, "2026-09-12")
+    # u4 isn't in the history: a new follow, recorded now like its event.
+    assert rows["u4"]["is_initial"] is False and fs.get_follower_history("u4")[0]["event_type"] == "followed"
+    # No second "followed" event for people already recorded.
+    assert tenant.tenant_db()["follower_events"].count_documents({"github_id": 2}) == 1
+
+
+def test_followers_wrongly_marked_as_already_there_are_repaired(monkeypatch, me):
+    _history({1: [("followed", JUN)], 2: [("followed", AUG)]})
+    _sync(monkeypatch, [1, 2])
+    snaps = tenant.tenant_db()["follower_snapshots"]
+    snaps.update_many({}, {"$set": {"is_initial": True, "captured_at": datetime(2026, 12, 5)}})  # the bad state
+    _sync(monkeypatch, [1, 2])
+    rows = fs.get_current_followers()["data"]
+    assert [r["login"] for r in rows] == ["u2", "u1"]  # newest follow first
+    assert (rows[0]["is_initial"], rows[0]["captured_at"][:10]) == (False, "2026-08-07")
+    assert (rows[1]["is_initial"], rows[1]["captured_at"][:10]) == (True, "2026-06-24")  # when tracking began
