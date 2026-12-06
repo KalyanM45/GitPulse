@@ -105,6 +105,8 @@ def test_first_syncs_followers_are_the_baseline_not_new_followers(db):
     d, _ = db
     for i in range(50):  # the first sync: everyone already following
         d["follower_events"].insert_one({"login": f"old{i}", "event_type": "followed", "event_at": at("2026-11-28", 9)})
+    d["follower_events"].insert_one({"login": "old7", "event_type": "unfollowed", "event_at": at("2026-11-28", 10)})
+    d["follower_events"].insert_one({"login": "old7", "event_type": "followed", "event_at": at("2026-11-28", 11)})
     d["follower_events"].insert_one({"login": "new1", "event_type": "followed", "event_at": at("2026-12-01")})
     d["follower_events"].insert_one({"login": "new2", "event_type": "followed", "event_at": at("2026-12-02")})
     d["follower_events"].insert_one({"login": "old3", "event_type": "unfollowed", "event_at": at("2026-12-02")})
@@ -112,13 +114,14 @@ def test_first_syncs_followers_are_the_baseline_not_new_followers(db):
     d["follower_snapshots"].insert_many([{"login": f"old{i}"} for i in range(50) if i != 3] + [{"login": "new2"}])
 
     a = ins.get_insights(7)["audience"]
-    assert a["gained"] == 2 and a["lost"] == 2 and a["net"] == 0
+    # old7 left and came back later on the first day: real changes, so counted
+    assert a["gained"] == 3 and a["lost"] == 3 and a["net"] == 0
     assert a["tracking_since"] == "2026-11-28"
     by = {p["date"]: p["followers"] for p in a["series"]}
     assert by["2026-11-27"] is None  # before tracking began
     assert by["2026-11-28"] == 50 and by["2026-12-01"] == 51 and by["2026-12-02"] == 51
     assert by["2026-12-03"] == 50 == a["total"]
-    assert [(r["login"], r["still_following"]) for r in a["recent"]] == [("new2", True), ("new1", False)]
+    assert [(r["login"], r["still_following"]) for r in a["recent"]] == [("new2", True), ("new1", False), ("old7", True)]
     assert a["previous_net"] is None  # tracking hadn't started
 
 

@@ -270,7 +270,7 @@ function AudiencePanel({ data, loading }: { data: Insights | undefined; loading:
           { label: "Net change", value: a && tracked ? signed(a.net) : "—",
             sub: a?.previous_net != null ? `${signed(a.previous_net)} the period before` : undefined },
           { label: "Gained", value: a && tracked ? comma(a.gained) : "—" },
-          { label: "Lost", value: a && tracked ? comma(a.lost) : "—" },
+          { label: "Unfollows", value: a && tracked ? comma(a.lost) : "—", sub: a && tracked ? "Includes people who came back" : undefined },
         ]}
       />
       {loading || !a ? (

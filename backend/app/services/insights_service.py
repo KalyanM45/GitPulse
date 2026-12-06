@@ -214,11 +214,12 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
     net_by_day: dict[date, int] = defaultdict(int)
     gained_by_day: dict[date, int] = defaultdict(int)
     lost_by_day: dict[date, int] = defaultdict(int)
+    first_at = first["event_at"] if first else None  # every first-sync event shares this time
     for e in events.find({"event_at": {"$gte": since}}, {"event_at": 1, "event_type": 1}):
         d = e["event_at"].date()
         step = 1 if e["event_type"] == "followed" else -1
         net_by_day[d] += step
-        if d != baseline:  # the first sync's "everyone already following"
+        if e["event_at"] != first_at:  # the first sync's "everyone already following"
             (gained_by_day if step > 0 else lost_by_day)[d] += 1
 
     # Followers at the end of each day: today's count, less what changed after it.
@@ -265,7 +266,7 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
 
     # Newest followers since the baseline, and whether they still follow.
     recent = list(events.find(
-        {"event_type": "followed", "event_at": {"$gte": datetime.combine(baseline + timedelta(days=1), datetime.min.time())}}
+        {"event_type": "followed", "event_at": {"$gt": first_at}}
         if baseline else {"_id": None},
         {"_id": 0, "login": 1, "avatar_url": 1, "html_url": 1, "event_at": 1, "since_at": 1},
     ).sort("event_at", -1).limit(6))
