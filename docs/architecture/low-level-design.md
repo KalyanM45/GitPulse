@@ -344,8 +344,9 @@ Time to close and time to merge are medians over items opened by other people.
 ### 5.6 Profile views (`profile_views_service`)
 
 GitHub has no API for profile views. When the profile README shows a komarev view
-counter, a sync reads it at most once a day and stores the count and the day's gain
-(less GitPulse's own read). No counter is ever created for someone who doesn't use one.
+counter, a scheduled sync reads it at most once a day; a sync someone starts reads it
+again. Each day stores the latest count, the number of GitPulse's own reads, and the
+day's gain since the previous day's last read, less those reads. No counter is ever created for someone who doesn't use one.
 
 ### 5.7 Token verification (`auth/firebase.py`)
 

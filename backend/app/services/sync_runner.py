@@ -313,8 +313,9 @@ def _run(tenant: Tenant, last_try: bool = True) -> str:
     """Run the sync; "ok", "failed" or "unauthorized". An unauthorized run that
     isn't the last try leaves the job running for the next token."""
     jobs = _jobs()
-    doc = jobs.find_one({"_id": tenant.user_id}, {"started_at": 1}) or {}
+    doc = jobs.find_one({"_id": tenant.user_id}, {"started_at": 1, "trigger": 1}) or {}
     run_started_at = doc.get("started_at")
+    started_by_someone = doc.get("trigger") in ("manual", "connect")
     mine = {"_id": tenant.user_id, "status": "running",
             **({"started_at": run_started_at} if run_started_at else {})}
     last_beat = [datetime.min.replace(tzinfo=timezone.utc)]
@@ -334,6 +335,9 @@ def _run(tenant: Tenant, last_try: bool = True) -> str:
     started = time.monotonic()
     hook = github_service.on_request.set(heartbeat)
     try:
+        if started_by_someone:
+            with profile_views_service.read_again_today():
+                return _run_tracked(tenant, progress, started, last_try, run_started_at)
         return _run_tracked(tenant, progress, started, last_try, run_started_at)
     finally:
         github_service.on_request.reset(hook)

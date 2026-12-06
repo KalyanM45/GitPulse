@@ -357,8 +357,8 @@ def _rhythm(db, today: date, start: date | None) -> dict:
 
 def _profile_views(db, days: list[date], prev: list[date], bucket: int) -> dict:
     """Views of the GitHub profile page, from the profile README's view counter
-    (read once a day by the sync; see profile_views_service). A day's figure is
-    what the counter gained since the read before; days without a read are null."""
+    (read by the sync; see profile_views_service). A day's figure is what the
+    counter gained since the day before's last read; days without a read are null."""
     from .profile_views_service import counter_status
 
     status = counter_status()

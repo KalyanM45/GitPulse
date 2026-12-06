@@ -25,7 +25,7 @@ still fails it):
 |---|---|---|
 | Issues and PRs (`repo_health_service`) | GraphQL, 8 repositories per request: open issues and PRs, releases, license | Figures on `repo_snapshots`; `attention_items` (replaced per repository checked) |
 | Star history backfill (`star_service`) | Stargazer dates, once per repository that hasn't been backfilled | `star_snapshots` marked `backfilled` |
-| Profile views (`profile_views_service`) | The profile README's view counter, at most once a day | `profile_views` |
+| Profile views (`profile_views_service`) | The profile README's view counter: once a day on schedule, and on every sync someone starts | `profile_views` |
 
 Finally `meta.sync:<user>` is stamped. Open browser tabs poll that timestamp and
 refresh when it moves.

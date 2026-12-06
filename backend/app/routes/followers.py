@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from ..services import follower_service, following_service
 from ..services import sync_runner
 from ..services import profile_service, sync_state
+from ..services.profile_views_service import read_again_today
 from .. import access, database
 from ..auth.deps import require_user
 from ..billing import plans
@@ -59,7 +60,8 @@ def trigger_sync(user: dict = Depends(require_user)):
     try:
         # `synced_at` lets the browser recognise this sync when it next polls
         # /api/sync-status and skip a redundant refresh.
-        return sync_runner.run_full_sync()
+        with read_again_today():
+            return sync_runner.run_full_sync()
     except Exception as e:
         if sync_runner.is_unauthorized(e):
             # run_full_sync has flagged the connection; the app sends them to reconnect.
