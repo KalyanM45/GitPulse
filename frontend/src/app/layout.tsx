@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { Providers } from "@/components/providers";
 import { IS_DEV } from "@/lib/app-env";
 import "./globals.css";
@@ -51,6 +52,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to content
         </a>
         <Providers>{children}</Providers>
+        {/* Visitor counts (no cookies). Off on the dev copy so tests don't count. */}
+        {!IS_DEV && <Analytics />}
       </body>
     </html>
   );
