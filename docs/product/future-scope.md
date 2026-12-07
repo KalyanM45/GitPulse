@@ -66,11 +66,55 @@ billing on:
   plan to turn active, rather than relying on the verify call alone
 - run a real purchase, renewal, plan change and cancellation end to end on each gateway
 
-### 5. AI reports
-The paid plans include reports written by AI: a weekly summary of what changed and
-what to do next, per repository. It needs a prompt over the week's insights, a
-place to show it (Overview and email), and a cost limit per plan. Until it ships,
-every mention of it says "coming soon".
+### 5. AI repository reports
+The **Analyse** button on Repositories (today "coming soon") opens a report written
+by AI about one repository: how the code works, how it is built and shipped, how it
+got here, and how it is doing.
+
+**What the report covers**
+1. **Overview:** what the project does, who it is for and how mature it looks.
+2. **Tech stack:** languages, frameworks and libraries grouped by role (interface,
+   API, data, testing), with versions; each one cites the file that shows it.
+3. **Tools and services:** CI/CD, hosting, databases, sign-in and outside APIs,
+   found from configuration and the names (never the values) of environment variables.
+4. **Architecture and workflow:** the main parts and how they talk, how a request
+   or a piece of data moves through them, and a diagram.
+5. **Build and delivery pipeline:** how to run, test, build and deploy it, read
+   from the CI workflows, scripts and infrastructure files.
+6. **Code map:** the main folders and what lives in each.
+7. **History:** the project's story from its commits, pull requests, issues and
+   releases: the phases it went through and the main features, each with its commits.
+8. **Problems and root causes:** the problems the project ran into, found from fix
+   and revert commits and the issues they close. For each one: what went wrong,
+   the root cause, how it was fixed and what changed afterwards, with links to the
+   commits. Each one is marked as confirmed (an issue or commit says so) or inferred.
+9. **Quality signals:** tests, type checks, linting, CI, documentation, license, and
+   a warning when something like a committed secrets file is found.
+10. **Activity and reach:** traffic, stars, commit rhythm and response times, from
+   the data GitPulse already keeps.
+11. **Next steps:** three to five concrete improvements.
+
+**How it works**
+- Code does the counting and the fact finding; AI only reads and writes. A scan
+  fetches the file tree (one call), the files that describe the project (README,
+  manifests, Dockerfiles, CI workflows, infrastructure, configuration) and the
+  commit history with pull requests, closed issues and releases. Rules detect the
+  stack and pick the 20–30 most telling source files, plus the diffs of the main
+  fix commits. Generated files, lockfiles, vendored code and binaries are skipped.
+- One AI request writes the report as structured sections, so every claim can
+  cite a file or a commit and the page can link to it. Very large repositories are
+  covered in part, and the report says so.
+- One report is kept per repository, tagged with the commit it read: analysing
+  again does nothing until the code changes. The code itself is never stored.
+- Reports run in the background, like syncs, and queue when the day's AI quota
+  is used up.
+- Private repositories send only figures by default; their code is read only when
+  the owner turns that on. The public demo never shows a private repository's report.
+
+**Before it ships:** choose the AI provider and test the quality and cost on real
+repositories, set the number of reports per plan per day, and decide on the
+diagram library (loaded only on the report page). Until it ships, every mention of
+it says "coming soon".
 
 ### 6. A GitPulse profile view counter
 Profile views are read today from the komarev badge in a profile README, once a
