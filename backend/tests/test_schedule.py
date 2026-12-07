@@ -27,6 +27,21 @@ def ist(y, mo, d, hh=0, mm=0):
     return datetime(y, mo, d, hh, mm, tzinfo=IST).astimezone(timezone.utc)
 
 
+class _InlineThread:
+    """Runs a sync "thread" at once, so a test reads what it started without racing it."""
+
+    def __init__(self, target, args=(), **_):
+        self.target, self.args = target, args
+
+    def start(self):
+        self.target(*self.args)
+
+
+@pytest.fixture(autouse=True)
+def inline_syncs(monkeypatch):
+    monkeypatch.setattr(sync_runner.threading, "Thread", _InlineThread)
+
+
 @pytest.fixture(autouse=True)
 def checks(monkeypatch):
     """The followers & following checks the dispatcher ran (GitHub not called)."""
@@ -357,3 +372,271 @@ def test_daylight_saving_is_handled():
     user = {"timezone": "America/New_York"}
     assert plans.local_time(user, datetime(2026, 7, 1, 16, 0, tzinfo=timezone.utc)) == "Jul 1, 12:00 PM EDT"
     assert plans.local_time(user, datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc)) == "Dec 1, 12:00 PM EST"
+
+
+# ── The line ─────────────────────────────────────────────────────────────────
+
+def _tenant(uid):
+    from app.github_account import tenants_for_account
+    return tenants_for_account(uid)[0]
+
+
+def _job(uid):
+    return database.get_db()["sync_jobs"].find_one({"_id": uid})
+
+
+def test_syncs_past_the_cap_wait_in_line_and_start_in_order(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    a, b, c = (make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in (1, 2, 3))
+    assert sync_runner.start_job(_tenant(a), trigger="connect")
+    assert sync_runner.start_job(_tenant(b), trigger="connect")
+    assert sync_runner.start_job(_tenant(c), trigger="connect")
+    assert [_job(u)["status"] for u in (a, b, c)] == ["running", "queued", "queued"]
+    assert [t.user_id for t in setup] == [a]
+    # Nothing is logged for a sync until it starts, so its duration excludes the wait.
+    assert database.get_db()["sync_runs"].count_documents({}) == 1
+
+    places = [sync_runner.job_status(u)["queue"] for u in (b, c)]
+    assert [(p["position"], p["ahead"]) for p in places] == [(1, 0), (2, 1)]
+    assert places[0]["estimated_start_at"] < places[1]["estimated_start_at"]
+    assert sync_runner.job_status(a)["queue"] is None
+
+    # Already waiting: a second start is refused, and its place kept.
+    assert not sync_runner.start_job(_tenant(b), trigger="manual")
+    # A sync ending frees its slot for the next in line, first come first served.
+    sync_runner._finish(a, failed=False)
+    assert _job(b)["status"] == "running" and _job(c)["status"] == "queued"
+    assert sync_runner.job_status(c)["queue"]["position"] == 1
+    run = database.get_db()["sync_runs"].find_one({"account": b})
+    assert run["trigger"] == "connect" and run["status"] == "running"
+    sync_runner._finish(b, failed=True, message="boom")
+    assert _job(c)["status"] == "running"
+    assert [t.user_id for t in setup] == [a, b, c]
+
+
+def test_the_estimate_follows_the_typical_sync(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 2)
+    database.get_db()["sync_runs"].insert_many([
+        {"kind": "full", "status": "done", "duration_s": d, "finished_at": NOW} for d in (100, 600, 600)])
+    users = [make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in range(5)]
+    for u in users:
+        sync_runner.start_job(_tenant(u), trigger="connect")
+    now = datetime.now(timezone.utc)
+    starts = [datetime.fromisoformat(sync_runner.job_status(u)["queue"]["estimated_start_at"]) - now
+              for u in users[2:]]
+    # Two running, typical 600 s: the first two in line start as they end, the third a round later.
+    assert [round(s.total_seconds() / 60) for s in starts] == [10, 10, 20]
+
+
+def test_the_line_goes_before_scheduled_syncs(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    busy = make_connected_user("u1", "a@x.com", 1, "busy", plan="pro_max")
+    waiting = make_connected_user("u2", "b@x.com", 2, "waiting")
+    due = make_connected_user("u3", "c@x.com", 3, "due", plan="pro_max")
+    sync_runner.start_job(_tenant(busy), trigger="manual")
+    sync_runner.start_job(_tenant(waiting), trigger="connect")
+    schedule.reconcile(NOW)
+    database.get_db()["sync_jobs"].update_one({"_id": busy}, {"$set": {"status": "done"}})
+    result = schedule.dispatch(NOW + timedelta(minutes=5))
+    assert result["queued_started"] == 1 and result["started"] == 0
+    assert _job(waiting)["status"] == "running" and _job(due) is None
+
+
+def test_sync_now_while_waiting_keeps_the_place(client, monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    other = make_connected_user("u9", "z@x.com", 9, "other")
+    sync_runner.start_job(_tenant(other), trigger="connect")
+    make_connected_user("u1", "a@x.com", 1, "alice", plan="pro_max")
+    first = client.post("/api/github/sync", headers=h("u1", "a@x.com"))
+    assert first.status_code == 202 and first.json()["status"] == "queued"
+    assert first.json()["queue"]["position"] == 1
+    again = client.post("/api/github/sync", headers=h("u1", "a@x.com"))
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "sync_running"
+
+
+# ── The line: where it could break ───────────────────────────────────────────
+
+def _queue(*uids):
+    for u in uids:
+        assert sync_runner.start_job(_tenant(u), trigger="connect")
+
+
+def test_the_cap_holds_when_two_starts_race(monkeypatch, setup):
+    """Both read "a slot is free", both claim: the second one joins the line."""
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    a, b = (make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in (1, 2))
+    _queue(a)
+    real = sync_runner._running
+    reads = [0]  # b's first count misses a; later ones see the truth
+    monkeypatch.setattr(sync_runner, "_running", lambda: reads.pop() if reads else real())
+    _queue(b)
+    assert _job(b)["status"] == "queued" and _job(b)["queued_at"] is not None
+    assert [t.user_id for t in setup] == [a]
+    assert database.get_db()["sync_runs"].count_documents({"account": b}) == 0
+
+
+def test_the_cap_holds_when_two_lines_move_at_once(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    a, b = (make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in (1, 2))
+    _queue(a, b)
+    queued_at = _job(b)["queued_at"]
+    # Another line already took the slot a's end freed: this one sees room, then
+    # finds the cap passed once it has claimed b, and gives b back.
+    database.get_db()["sync_jobs"].update_one({"_id": a}, {"$set": {"status": "done"}})
+    real = sync_runner._running
+    first = [True]
+
+    def racing():
+        if first[0]:
+            first[0] = False
+            return 0
+        return real() + 1  # the other line's start
+
+    monkeypatch.setattr(sync_runner, "_running", racing)
+    assert sync_runner.start_queued() == 0
+    job = _job(b)
+    assert job["status"] == "queued" and job["queued_at"] == queued_at and job.get("started_at") is None
+    monkeypatch.setattr(sync_runner, "_running", real)
+    assert sync_runner.start_queued() == 1 and _job(b)["status"] == "running"
+
+
+def test_a_stalled_sync_frees_its_slot_for_the_line(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    a, b = (make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in (1, 2))
+    _queue(a, b)
+    old = datetime.now(timezone.utc) - timedelta(minutes=11)
+    database.get_db()["sync_jobs"].update_one({"_id": a}, {"$set": {"progress_at": old, "started_at": old}})
+    # Its own tab polling (or the schedule run) stops the stalled one; its slot goes to the line.
+    sync_runner.job_status(a)
+    assert _job(a)["status"] == "failed" and _job(a)["error_code"] == "sync_stalled"
+    assert _job(b)["status"] == "running"
+
+
+def test_the_schedule_run_clears_a_stalled_sync_and_starts_the_line(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    a, b = (make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in (1, 2))
+    _queue(a, b)
+    old = datetime.now(timezone.utc) - timedelta(minutes=11)
+    database.get_db()["sync_jobs"].update_one({"_id": a}, {"$set": {"progress_at": old, "started_at": old}})
+    schedule.dispatch()
+    assert _job(a)["status"] == "failed" and _job(b)["status"] == "running"
+
+
+def test_someone_who_disconnects_while_waiting_doesnt_block_the_line(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    a, b, c = (make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in (1, 2, 3))
+    _queue(a, b, c)
+    database.get_db()["users"].update_one({"_id": b}, {"$unset": {"github": ""}})
+    sync_runner._finish(a, failed=False)
+    assert _job(b)["status"] == "failed" and _job(b)["error_code"] == "github_reconnect_required"
+    assert _job(c)["status"] == "running"
+
+
+def test_a_failed_handoff_to_the_worker_moves_the_line_on(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    users = [make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in range(4)]
+    _queue(*users)
+    monkeypatch.setattr(sync_runner, "SYNC_WORKER_FUNCTION", "worker")
+    handed = []
+
+    def invoke(tenant):
+        handed.append(tenant.user_id)
+        if tenant.user_id == users[1]:
+            raise RuntimeError("Lambda refused")
+
+    monkeypatch.setattr(sync_runner, "_invoke_worker", invoke)
+    sync_runner._finish(users[0], failed=False)
+    # users[1] couldn't be handed over: it fails (with a message), users[2] goes next.
+    assert _job(users[1])["status"] == "failed" and "try again" in _job(users[1])["error"].lower()
+    assert [_job(u)["status"] for u in users[2:]] == ["running", "queued"]
+    assert handed == [users[1], users[2]]
+    assert database.get_db()["sync_jobs"].count_documents({"status": "running"}) == 1
+
+
+def test_a_long_line_never_passes_the_cap_and_keeps_its_order(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 3)
+    users = [make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in range(25)]
+    _queue(*users)
+    jobs = database.get_db()["sync_jobs"]
+    assert jobs.count_documents({"status": "running"}) == 3
+    assert [sync_runner.job_status(u)["queue"]["position"] for u in users[3:]] == list(range(1, 23))
+    order = [t.user_id for t in setup]
+    while jobs.count_documents({"status": {"$in": ["running", "queued"]}}):
+        assert jobs.count_documents({"status": "running"}) <= 3
+        oldest = jobs.find_one({"status": "running"}, sort=[("started_at", 1)])
+        sync_runner._finish(oldest["_id"], failed=False)
+        order = [t.user_id for t in setup]
+    assert order == users  # first come, first served
+
+
+def test_scheduled_syncs_wait_while_people_are_in_line(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    a, b, c = (make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in (1, 2, 3))
+    _queue(a, b, c)
+    database.get_db()["sync_jobs"].update_one({"_id": a}, {"$set": {"status": "done"}})
+    due = make_connected_user("u9", "z@x.com", 9, "due", plan="pro_max")
+    result = schedule.dispatch(NOW)
+    # b takes the slot; c is still waiting, so the scheduled one isn't claimed and stays due.
+    assert result["queued_started"] == 1 and result["started"] == 0 and result["waiting"] >= 1
+    assert _job(due) is None and col().find_one({"_id": due})["next_at"] is not None
+
+
+def test_reconnecting_while_waiting_keeps_the_place(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    a, b, c = (make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in (1, 2, 3))
+    _queue(a, b, c)
+    before = _job(b)["queued_at"]
+    assert not sync_runner.start_job(_tenant(b), trigger="connect")
+    assert _job(b)["queued_at"] == before and sync_runner.job_status(b)["queue"]["position"] == 1
+
+
+def test_a_press_refused_while_waiting_isnt_counted(client, monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    other = make_connected_user("u9", "z@x.com", 9, "other")
+    _queue(other)
+    uid = make_connected_user("u1", "a@x.com", 1, "alice", plan="pro")
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+    used = database.get_db()["users"].find_one({"_id": uid})["manual_syncs"]["count"]
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 409
+    assert database.get_db()["users"].find_one({"_id": uid})["manual_syncs"]["count"] == used == 1
+
+
+def test_the_estimate_handles_dates_stored_without_a_zone(monkeypatch, setup):
+    """pymongo hands dates back without a time zone; the estimate mustn't trip on them."""
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    a, b = (make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in (1, 2))
+    _queue(a, b)
+    naive_old = (datetime.now(timezone.utc) - timedelta(hours=1)).replace(tzinfo=None)
+    jobs = database.get_db()["sync_jobs"]
+    jobs.update_one({"_id": a}, {"$set": {"started_at": naive_old, "progress_at": datetime.now(timezone.utc).replace(tzinfo=None)}})
+    jobs.update_one({"_id": b}, {"$set": {"queued_at": naive_old}})
+    place = sync_runner.job_status(b)["queue"]
+    start = datetime.fromisoformat(place["estimated_start_at"])
+    # a ran past the typical time: it's about to end, never "in the past".
+    assert start > datetime.now(timezone.utc)
+    assert place["queued_at"].endswith("+00:00")
+
+
+def test_no_line_when_slots_are_free(monkeypatch, setup):
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 3)
+    users = [make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in range(3)]
+    _queue(*users)
+    assert all(_job(u)["status"] == "running" and sync_runner.job_status(u)["queue"] is None for u in users)
+
+
+def test_a_worker_outage_fails_the_whole_line_cleanly(monkeypatch, setup):
+    """If every handoff fails (say, Lambda is throttled), each job fails with a
+    message: none stays waiting forever, and nothing recurses out of control."""
+    monkeypatch.setattr(schedule, "MAX_RUNNING", 1)
+    users = [make_connected_user(f"u{i}", f"{i}@x.com", i, f"user{i}") for i in range(300)]
+    _queue(*users)
+    monkeypatch.setattr(sync_runner, "SYNC_WORKER_FUNCTION", "worker")
+
+    def refuse(tenant):
+        raise RuntimeError("Rate exceeded")
+
+    monkeypatch.setattr(sync_runner, "_invoke_worker", refuse)
+    sync_runner._finish(users[0], failed=False)
+    jobs = database.get_db()["sync_jobs"]
+    assert jobs.count_documents({"status": "queued"}) == 0
+    assert jobs.count_documents({"status": "failed"}) == 299

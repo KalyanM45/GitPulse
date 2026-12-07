@@ -166,8 +166,8 @@ def start_sync(user: dict = Depends(require_user)):
     blocked = plans.sync_now_blocked(user)
     if blocked:
         raise HTTPException(429, blocked)
-    if (sync_runner.job_status(account_id(user)) or {}).get("status") == "running":
-        raise HTTPException(409, {"code": "sync_running", "message": "A sync is already running."})
+    if (sync_runner.job_status(account_id(user)) or {}).get("status") in ("running", "queued"):
+        raise HTTPException(409, {"code": "sync_running", "message": "A sync is already running or waiting to start."})
     # Counted before starting, so two quick presses can't both use the last one.
     if not plans.count_manual_sync(user):
         raise HTTPException(429, plans.sync_now_blocked(database.get_db()["users"].find_one({"_id": user["_id"]})

@@ -156,8 +156,8 @@ function Plans({ data }: { data: AdminOverview | undefined }) {
 
 // ── GitHub accounts and syncs ───────────────────────────────────────────────
 
-const SYNC_TONE = { done: "positive", running: "brand", failed: "negative", never: "neutral" } as const;
-const SYNC_LABEL = { done: "Synced", running: "Syncing", failed: "Failed", never: "Never synced" };
+const SYNC_TONE = { done: "positive", running: "brand", queued: "neutral", failed: "negative", never: "neutral" } as const;
+const SYNC_LABEL = { done: "Synced", running: "Syncing", queued: "In line", failed: "Failed", never: "Never synced" };
 
 function SyncHealth({ data }: { data: AdminOverview | undefined }) {
   const { shown, pager } = usePaged(data?.accounts ?? [], 10);

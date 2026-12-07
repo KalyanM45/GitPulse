@@ -76,7 +76,9 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   // A sync running for this account, whoever started it: this tab's Sync button,
   // another tab or person sharing the account, or the schedule.
   const job = isDemo ? null : syncStatus?.job;
-  const running = sync.isPending || job?.status === "running";
+  // Waiting in line counts as running here: the sync is on its way, nothing to press.
+  const queued = job?.status === "queued";
+  const running = sync.isPending || job?.status === "running" || queued;
 
   // When a sync ends well, show the line full for a moment before it goes, so it
   // visibly reaches 100%.
@@ -106,9 +108,10 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
     prevStatus.current = jobStatus;
     if (prev === undefined || prev === jobStatus) return; // first reading is the baseline
     if (sync.isPending || Date.now() < ownSyncUntil.current) return;
-    if (prev === "running" && jobStatus === "done") {
+    const wasOn = prev === "running" || prev === "queued";
+    if (wasOn && jobStatus === "done") {
       setToast({ tone: "ok", msg: "Sync finished: your data is up to date." });
-    } else if (prev === "running" && jobStatus === "failed") {
+    } else if (wasOn && jobStatus === "failed") {
       setToast({ tone: "err", msg: job?.error || "The sync didn't finish." });
     }
   }, [jobStatus, job?.error, sync.isPending]);
@@ -154,7 +157,9 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             {/* The span keeps the tooltip working while the button is disabled. */}
             <Tooltip
               content={
-                running
+                queued
+                  ? "Every sync slot is busy right now. Yours starts by itself when one frees up; you can keep using GitPulse."
+                  : running
                   ? "Pulling the latest data from GitHub"
                   : blocked
                     ? syncInfo!.next_scheduled_at && blocked.code === "sync_limit"
@@ -175,7 +180,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                   className="gap-2"
                 >
                   {!running && <RefreshCw className="size-3.5" />}
-                  {running ? "Syncing…" : "Sync"}
+                  {queued ? "In line…" : running ? "Syncing…" : "Sync"}
                   {!running && typeof left === "number" && left > 0 && (
                     <span className="tnum rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-ink-3">{left}</span>
                   )}

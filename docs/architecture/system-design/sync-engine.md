@@ -109,6 +109,18 @@ A sync may take longer than 5 minutes: places only decide when a sync starts. An
 account that has never synced, or whose data is older than its plan's interval,
 is due at once. Plans and members are checked against the schedule every hour.
 
+### The line
+
+The cap holds for syncs people start too (connecting GitHub, "Sync now"). One
+asked for while every slot is taken is stored as `queued` and waits in line,
+first come first served; it starts the moment a running sync finishes, and the
+dispatcher starts the line before any scheduled sync. Only one sync per account
+runs or waits at a time, so pressing Sync again keeps the place. The app shows
+the place in line and an expected start: each running sync is assumed to end
+after the typical sync time (the median of the last 50 that finished), and the
+line moves one place per freed slot. Time in line doesn't count toward the
+run's duration in the activity log.
+
 Followers & following checks (`check_audiences`, same run): due accounts are taken
 Pro Max first and claimed by moving `a_next_at` to the next place in their cycle.
 A check is skipped while a full sync of the account runs or when any sync finished

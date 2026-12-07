@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, Check, Eye, Github, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Eye, Github, Hourglass, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -10,6 +10,7 @@ import { authMessage, githubApi, type GitHubPreview, type SyncJob } from "@/lib/
 import { getGitHubAccessToken } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 import { sizedAvatar } from "@/lib/format";
+import { waitLabel } from "@/components/shell/sync-progress";
 
 const DEFAULT_STEPS = [
   { id: "profile", label: "Profile" },
@@ -41,7 +42,9 @@ export default function ConnectPage() {
 
   const gh = appUser?.github;
   const connected = !!gh?.connected && !gh.needs_reconnect;
-  const running = job?.status === "running";
+  // Waiting in line for a free slot: followed like a running sync; it starts by itself.
+  const queued = job?.status === "queued";
+  const running = job?.status === "running" || queued;
   // The GitHub account this login is permanently linked to, if any.
   const linkedLogin = gh?.linked_login || (gh?.connected ? gh.login : undefined);
 
@@ -274,17 +277,40 @@ export default function ConnectPage() {
 
   return (
     <AuthShell
-      title={failed ? "Sync didn't finish" : idleWithoutData ? "Ready to sync" : "Analysing your GitHub"}
+      title={failed ? "Sync didn't finish" : idleWithoutData ? "Ready to sync" : queued ? "You're in line" : "Analysing your GitHub"}
       subtitle={
         <>
           Connected as{" "}
           <span className="font-medium text-ink-2">@{gh?.login}</span>.{" "}
-          {running &&
-            "This can take a few minutes. You can leave this page and come back."}
+          {queued
+            ? "Lots of people are syncing right now. Yours starts by itself and keeps its place if you leave this page."
+            : running && "This can take a few minutes. You can leave this page and come back."}
         </>
       }
     >
       <div className="space-y-5">
+        {queued && (
+          <div className="flex items-center gap-4 rounded-xl border border-hairline bg-white/[0.02] px-4 py-3.5" role="status" aria-live="polite">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-indigo-2/15 text-indigo-lift">
+              <Hourglass className="size-4.5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-medium text-ink">
+                {job?.queue ? (
+                  <>
+                    <span className="tnum">#{job.queue.position}</span> in line
+                    {job.queue.ahead > 0 && (
+                      <span className="font-normal text-ink-3"> · {job.queue.ahead} ahead of you</span>
+                    )}
+                  </>
+                ) : (
+                  "Waiting for a free slot"
+                )}
+              </p>
+              <p className="mt-0.5 text-[12.5px] text-ink-3">{waitLabel(job?.queue)}</p>
+            </div>
+          </div>
+        )}
         <ol className="space-y-2.5" aria-label="Sync progress">
           {steps.map((s, i) => {
             const done = running ? i < currentIdx : job?.status === "done";

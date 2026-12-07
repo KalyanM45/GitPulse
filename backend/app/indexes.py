@@ -85,6 +85,8 @@ def ensure_indexes() -> None:
     # ── Users and jobs ──
     ensure_user_indexes()
     db["sync_jobs"].create_index("status")
+    # The line of syncs waiting for a free slot, oldest first.
+    db["sync_jobs"].create_index([("status", 1), ("queued_at", 1)])
     # The schedule: each run reads only what's due; places are counted per plan.
     db["sync_schedule"].create_index("next_at")
     db["sync_schedule"].create_index("retry_at", sparse=True)

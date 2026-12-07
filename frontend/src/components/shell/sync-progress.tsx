@@ -1,7 +1,20 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import type { SyncJob } from "@/lib/auth";
+import type { SyncJob, SyncQueue } from "@/lib/auth";
+
+/** How long until a sync waiting in line should start, in words. Rounded up to
+ * the minute: "any moment now", "about 7 min", "about 1 h 20 min". */
+export function waitLabel(queue: SyncQueue | null | undefined, now = Date.now()): string {
+  const at = queue ? new Date(queue.estimated_start_at).getTime() : NaN;
+  if (!Number.isFinite(at)) return "Starting soon";
+  const min = Math.ceil((at - now) / 60_000);
+  if (min <= 1) return "Starting any moment now";
+  if (min < 60) return `Starts in about ${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `Starts in about ${h} h${m ? ` ${m} min` : ""}`;
+}
 
 /** Share of a sync's time each step takes, measured on real syncs: the repositories
  * (several GitHub calls per repository) are nearly all of it; followers and following
@@ -33,6 +46,25 @@ export function progressOf(job: SyncJob | null | undefined) {
  */
 export function SyncStatusText({ job }: { job: SyncJob | null | undefined }) {
   const { steps, stepIndex, step, detail, overall } = progressOf(job);
+
+  if (job?.status === "queued") {
+    const place = job.queue?.position;
+    return (
+      <div className="hidden w-[16rem] min-w-0 items-center sm:flex" role="status" aria-live="polite">
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="truncate text-[12px] font-medium text-ink-2">Waiting for a free slot</span>
+            {place ? (
+              <span className="shrink-0 text-[12px] text-ink-3 tabular-nums">
+                <span className="font-medium text-ink">#{place}</span> in line
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-0.5 truncate text-[11.5px] text-ink-3">{waitLabel(job.queue)}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="hidden w-[16rem] min-w-0 items-center sm:flex" role="status" aria-live="polite">

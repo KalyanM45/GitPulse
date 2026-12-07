@@ -200,10 +200,12 @@ export const api = {
       if (err.status === 409 && err.code === "sync_running") job = { status: "running" };
       else throw new ApiError(err.message || "Sync failed", err.status ?? 0, err.code);
     }
-    const started = Date.now();
-    while (job.status === "running") {
-      if (Date.now() - started > 20 * 60_000) throw new ApiError("The sync is taking unusually long.", 504);
-      await new Promise((r) => setTimeout(r, 2000));
+    // Waiting in line has no time limit; the clock starts once the sync does.
+    let started = Date.now();
+    while (job.status === "running" || job.status === "queued") {
+      if (job.status === "queued") started = Date.now();
+      else if (Date.now() - started > 20 * 60_000) throw new ApiError("The sync is taking unusually long.", 504);
+      await new Promise((r) => setTimeout(r, job.status === "queued" ? 5000 : 2000));
       job = await githubApi.syncStatus();
     }
     if (job.status === "failed") {

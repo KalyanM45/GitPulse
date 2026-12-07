@@ -21,7 +21,9 @@ needs (up to the worker's 15 minutes), and several run side by side.
 The dispatcher (`dispatch`, every 5 minutes) starts the syncs that are due:
 Pro Max first, then Pro, then Free, and never more than MAX_RUNNING at once, so
 the database and GitHub aren't flooded. Anything that doesn't fit stays due and
-starts on the next run, still in plan order.
+starts on the next run, still in plan order. Syncs people asked for (connecting
+GitHub, Sync now) that found every slot taken wait in a line
+(sync_runner.start_queued) and go before the schedule's own.
 
 Correctness:
   - Each account's next sync time (`next_at`) is stored, with an index, so a run
@@ -238,8 +240,12 @@ def dispatch(now: datetime | None = None, remaining_ms=lambda: 10**9) -> dict:
     due = list(_col().find({"$or": [{"next_at": {"$lte": now}}, {"retry_at": {"$lte": now}}]}))
     due.sort(key=lambda d: (_RANK.get(d["plan"], 9), _aware(d["next_at"])))
 
+    # Those waiting in line (connected GitHub, pressed Sync now) go first.
+    queued = sync_runner.start_queued()
     room = MAX_RUNNING - database.get_db()["sync_jobs"].count_documents({"status": "running"})
-    counts = {"started": 0, "fresh": 0, "running": 0, "no_token": 0, "waiting": 0, "lost": 0}
+    if database.get_db()["sync_jobs"].find_one({"status": "queued"}, {"_id": 1}):
+        room = 0  # still a line: scheduled syncs wait behind it
+    counts = {"queued_started": queued, "started": 0, "fresh": 0, "running": 0, "no_token": 0, "waiting": 0, "lost": 0}
     for doc in due:
         if room <= 0:
             counts["waiting"] += 1

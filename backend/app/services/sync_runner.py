@@ -73,6 +73,7 @@ def reap_stalled_jobs(account=None) -> int:
     if n:
         metrics.emit(SyncStalled=n)
         log.warning("Stopped %d sync job(s) that made no progress for %s.", n, _NO_PROGRESS_LIMIT)
+        _start_queued_safely()  # their slots are free
     return n
 
 
@@ -197,36 +198,108 @@ def job_status(account) -> dict | None:
         "error_code": doc.get("error_code"),
         # The finished sync's summary (counts), for the Sync button's toast.
         "result": doc.get("result"),
+        # While waiting in line: its place and when it should start.
+        "queue": queue_place(doc) if doc["status"] == "queued" else None,
     }
 
 
+# ── The line ─────────────────────────────────────────────────────────────────
+# At most schedule.MAX_RUNNING syncs run at once: they share the AWS account's
+# Lambda concurrency with the API. A sync someone asks for while every slot is
+# taken (connecting GitHub, Sync now) waits in line, first come first served, and
+# starts the moment a running one finishes. The schedule's own syncs start only
+# when nobody is waiting (schedule.dispatch starts the line first).
+
+# How long a sync takes when there's no history yet to measure it from.
+_TYPICAL_DEFAULT_S = 180
+
+
+def _max_running() -> int:
+    from .. import schedule
+    return schedule.MAX_RUNNING
+
+
+def _running() -> int:
+    return _jobs().count_documents({"status": "running"})
+
+
+def _typical_duration_s() -> float:
+    """The median length of the last 50 finished full syncs, across accounts."""
+    runs = database.get_db()["sync_runs"].find(
+        {"kind": "full", "status": "done", "duration_s": {"$gt": 0}}, {"duration_s": 1},
+    ).sort("finished_at", -1).limit(50)
+    times = sorted(r["duration_s"] for r in runs)
+    if not times:
+        return _TYPICAL_DEFAULT_S
+    return max(times[len(times) // 2], 30)
+
+
+def queue_place(doc: dict) -> dict:
+    """Where a queued job stands: how many are ahead of it, and when it should
+    start if each sync takes the typical time (a slot frees when a running sync
+    ends; the line moves one per freed slot)."""
+    import heapq
+
+    now = datetime.now(timezone.utc)
+    queued_at = doc.get("queued_at") or now
+    # The database keeps milliseconds: two joining in the same one are ordered by id,
+    # as start_queued takes them.
+    ahead = _jobs().count_documents({"status": "queued", "$or": [
+        {"queued_at": {"$lt": queued_at}},
+        {"queued_at": queued_at, "_id": {"$lt": doc["_id"]}},
+    ]})
+    typical = timedelta(seconds=_typical_duration_s())
+    # When each slot is free: running syncs end after the typical time (one past
+    # it is about to end); empty slots are free now.
+    ends = []
+    for j in _jobs().find({"status": "running"}, {"started_at": 1}):
+        started = j.get("started_at")
+        started = started.replace(tzinfo=timezone.utc) if started and started.tzinfo is None else started
+        ends.append(max(started + typical, now + timedelta(seconds=30)) if started else now + typical)
+    slots = max(_max_running(), 1)
+    ends = sorted(ends)[:slots] + [now] * max(slots - len(ends), 0)
+    heapq.heapify(ends)
+    start = now
+    for _ in range(ahead + 1):
+        start = heapq.heappop(ends)
+        heapq.heappush(ends, start + typical)
+    return {"position": ahead + 1, "ahead": ahead, "estimated_start_at": _iso(start),
+            "queued_at": _iso(queued_at)}
+
+
 def start_job(tenant: Tenant, trigger: str = "manual", started_by=None) -> bool:
-    """Start a background sync of the tenant's GitHub account. False if one is
-    already running for it (started by anyone sharing the account).
+    """Start a background sync of the tenant's GitHub account, or put it in line
+    when every slot is taken. False if one is already running or waiting for it
+    (started by anyone sharing the account).
 
     trigger and started_by go to the activity log (sync_log): "scheduled" or
     "retry" from the schedule, "manual" or "connect" with the user who did it."""
     now = datetime.now(timezone.utc)
     if started_by is None and trigger in ("manual", "connect"):
         started_by = tenant.token_owner
+    # Read before the claim, so this job doesn't count itself.
+    wait = _running() >= _max_running() or bool(_jobs().find_one({"status": "queued"}, {"_id": 1}))
     try:
         _jobs().find_one_and_update(
             {
                 "_id": tenant.user_id,
-                "$or": [{"status": {"$ne": "running"}}, _stalled(now)],
+                "$or": [{"status": {"$nin": ["running", "queued"]}}, _stalled(now)],
             },
             {
                 "$set": {
-                    "status": "running",
-                    "step": STEPS[0][0],
+                    "status": "queued" if wait else "running",
+                    "step": None if wait else STEPS[0][0],
                     "detail": None,
-                    "started_at": now,
-                    "progress_at": now,
+                    "queued_at": now if wait else None,
+                    "started_at": None if wait else now,
+                    "progress_at": None if wait else now,
                     "finished_at": None,
                     "error": None,
                     "error_code": None,
                     "result": None,
                     "trigger": trigger,
+                    "started_by": started_by,
+                    "token_owner": tenant.token_owner,
                     "run_id": None,
                 }
             },
@@ -234,8 +307,83 @@ def start_job(tenant: Tenant, trigger: str = "manual", started_by=None) -> bool:
             return_document=ReturnDocument.AFTER,
         )
     except DuplicateKeyError:
-        return False  # a running job exists, so the upsert collided with it
-    # Logged only once the job is ours, so a refused start leaves no entry.
+        return False  # a running or waiting job exists, so the upsert collided with it
+    if not wait and _running() > _max_running():
+        # Another start took the last slot between the count and the claim: join
+        # the line instead, so the cap holds (it's what keeps the API responsive).
+        wait = bool(_jobs().update_one(
+            {"_id": tenant.user_id, "status": "running", "run_id": None},
+            {"$set": {"status": "queued", "step": None, "queued_at": now, "started_at": None, "progress_at": None}},
+        ).modified_count)
+    if wait:
+        log.info("Sync for %s is waiting in line.", tenant.github_login)
+        _start_queued_safely()  # a slot may have freed since the count
+        return True
+    _launch(tenant, trigger, started_by)
+    return True
+
+
+def start_queued() -> int:
+    """Start waiting jobs, oldest first, while there's a free slot. Called when a
+    sync ends and by every schedule run."""
+    from ..github_account import tenants_for_account
+
+    # A start that fails finishes its job, and finishing starts the line: don't
+    # run the line again from inside itself.
+    if getattr(_line, "busy", False):
+        return 0
+    _line.busy = True
+    try:
+        return _start_queued(tenants_for_account)
+    finally:
+        _line.busy = False
+
+
+_line = threading.local()
+
+
+def _start_queued(tenants_for_account) -> int:
+    started = 0
+    while _running() < _max_running():
+        now = datetime.now(timezone.utc)
+        doc = _jobs().find_one_and_update(
+            {"status": "queued"},
+            {"$set": {"status": "running", "step": STEPS[0][0], "started_at": now, "progress_at": now}},
+            sort=[("queued_at", 1), ("_id", 1)],
+            return_document=ReturnDocument.AFTER,
+        )
+        if not doc:
+            break
+        if _running() > _max_running():
+            # Two lines moving at once took the same slot: give this one back,
+            # keeping its place (queued_at is unchanged). The next finish or
+            # schedule run starts it.
+            _jobs().update_one({"_id": doc["_id"], "status": "running", "run_id": None},
+                               {"$set": {"status": "queued", "step": None, "started_at": None, "progress_at": None}})
+            break
+        prefer = doc.get("token_owner")
+        tenants = sorted(tenants_for_account(doc["_id"]), key=lambda t: t.token_owner != prefer)
+        if not tenants:
+            _finish(doc["_id"], failed=True, message="GitHub access was revoked. Reconnect your GitHub account.",
+                    code="github_reconnect_required")
+            continue
+        _launch(tenants[0], doc.get("trigger") or "manual", doc.get("started_by"))
+        started += 1
+    return started
+
+
+def _start_queued_safely() -> None:
+    try:
+        start_queued()
+    except Exception:
+        log.exception("Couldn't start the next sync in line; the schedule tries again within 5 minutes.")
+
+
+def _launch(tenant: Tenant, trigger: str, started_by) -> None:
+    """Run the job just marked running for the tenant's account: log it, then hand
+    it to the worker (Lambda) or a thread (a long-running server)."""
+    # Logged only once the job is ours and starting, so a refused start leaves no
+    # entry and the run's duration doesn't include the wait in line.
     run_id = sync_log.start(tenant.user_id, trigger, started_by=started_by)
     _jobs().update_one({"_id": tenant.user_id, "status": "running", "run_id": None}, {"$set": {"run_id": run_id}})
 
@@ -245,11 +393,9 @@ def start_job(tenant: Tenant, trigger: str = "manual", started_by=None) -> bool:
         except Exception:
             log.exception("Couldn't hand the sync for %s to the worker", tenant.github_login)
             _finish(tenant.user_id, failed=True, message="Couldn't start the sync. Please try again.")
-            return True  # a job was started (and failed); the app reads its status
     else:
         threading.Thread(target=run_job, args=(tenant.user_id, tenant.token_owner),
                          name=f"sync-{tenant.github_login}", daemon=True).start()
-    return True
 
 
 def _invoke_worker(tenant: Tenant) -> None:
@@ -307,6 +453,7 @@ def _finish(user_id, failed: bool, message: str | None = None, code: str | None 
     if failed and job.get("trigger") == "scheduled" and code != "github_reconnect_required":
         from .. import schedule
         schedule.mark_retry(user_id)
+    _start_queued_safely()
 
 
 def _run(tenant: Tenant, last_try: bool = True) -> str:

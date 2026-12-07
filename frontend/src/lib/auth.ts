@@ -199,8 +199,19 @@ export interface GitHubConnection {
   linked_login?: string;
 }
 
+/** A sync waiting for a free slot: its place in line and when it should start
+ * (assuming each sync ahead takes the typical time). */
+export interface SyncQueue {
+  position: number;
+  ahead: number;
+  estimated_start_at: string;
+  queued_at: string;
+}
+
 export interface SyncJob {
-  status: "running" | "done" | "failed" | "idle";
+  /** queued: waiting in line for a free slot; it starts by itself. */
+  status: "queued" | "running" | "done" | "failed" | "idle";
+  queue?: SyncQueue | null;
   step?: string | null;
   /** How far into the current step, while running (the repositories step reports
    * it): `done` of `total`, and the `item` (repository) being fetched now. */
@@ -559,7 +570,7 @@ export interface AdminOverview {
     login: string | null;
     people: string[];
     last_sync_at: string | null;
-    status: "running" | "done" | "failed" | "never";
+    status: "queued" | "running" | "done" | "failed" | "never";
     error: string | null;
     finished_at: string | null;
   }[];

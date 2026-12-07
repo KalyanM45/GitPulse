@@ -199,7 +199,11 @@ export function useSyncWatcher() {
     queryFn: ({ signal }) => api.syncStatus(signal),
     // Often while a sync runs (the progress panel follows it), every minute otherwise:
     // soon enough to notice a scheduled sync starting.
-    refetchInterval: (q) => (syncing || q.state.data?.job?.status === "running" ? 3000 : 60_000),
+    refetchInterval: (q) => {
+      const status = q.state.data?.job?.status;
+      if (syncing || status === "running") return 3000;
+      return status === "queued" ? 10_000 : 60_000; // waiting in line: its place changes slowly
+    },
     refetchIntervalInBackground: false,
     staleTime: 0,
   });
