@@ -16,6 +16,9 @@ import {
   Lightbulb,
   SearchX,
   Download,
+  GitCommit,
+  GitPullRequest,
+  CircleDot,
   Star,
   Trophy,
 } from "lucide-react";
@@ -80,6 +83,14 @@ export function RepoPage({ name }: { name: string }) {
   // The range on screen can lag the tabs while the next one loads.
   const fetchingRange = q.isFetching && d?.range.days !== days;
 
+  // A private repository has no public audience: only collaborators can view it and
+  // nobody new can star it, so its page leads with the work. Anything recorded while
+  // it was public (views, stars, referrers) still shows; only empty panels hide.
+  const isPrivate = !!d?.repo.is_private;
+  const hasViews = !!d && d.traffic.views > 0;
+  const hasStars = !!d && (d.repo.stars > 0 || d.star_history.some((p) => p.stars > 0));
+  const hasSources = !!d && (d.repo.referrers.length > 0 || d.repo.popular_paths.length > 0);
+
   const notFound = q.isError && (q.error as { status?: number } | null)?.status === 404;
   if (notFound) {
     return (
@@ -101,19 +112,34 @@ export function RepoPage({ name }: { name: string }) {
       <Header data={d} name={name} base={base} days={days} onDays={setDays} />
       <QueryGate queries={[q]} what="this repository">
         <div className={cn("space-y-6 transition-opacity", fetchingRange && "opacity-60")}>
-          <KpiGrid fourUp kpis={kpis(d)} loading={loading} />
+          <KpiGrid fourUp kpis={isPrivate ? privateKpis(d!) : kpis(d)} loading={loading} />
           <HighlightsPanel data={d} />
-          <TrafficPanel data={d} />
-          <div className="grid gap-6 xl:grid-cols-2">
-            <StarsPanel data={d} />
-            <WeekdayPanel data={d} />
-          </div>
-          <CommitsPanel data={d} />
+          {isPrivate ? (
+            <>
+              <CommitsPanel data={d} />
+              <TrafficPanel data={d} clonesOnly={!hasViews} />
+              {(hasStars || hasViews) && (
+                <div className={cn("grid gap-6", hasStars && hasViews && "xl:grid-cols-2")}>
+                  {hasStars && <StarsPanel data={d} />}
+                  {hasViews && <WeekdayPanel data={d} />}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <TrafficPanel data={d} />
+              <div className="grid gap-6 xl:grid-cols-2">
+                <StarsPanel data={d} />
+                <WeekdayPanel data={d} />
+              </div>
+              <CommitsPanel data={d} />
+            </>
+          )}
           <div className="grid gap-6 xl:grid-cols-2">
             <OpenWorkPanel data={d} />
             <WaitingPanel data={d} />
           </div>
-          <div className="grid gap-6 xl:grid-cols-2">
+          {(!isPrivate || hasSources) && <div className="grid gap-6 xl:grid-cols-2">
             <Panel>
               <PanelHeader title="Referrers" description="Sites that sent visitors in the last 14 days" />
               <RailList
@@ -138,7 +164,7 @@ export function RepoPage({ name }: { name: string }) {
                 }))}
               />
             </Panel>
-          </div>
+          </div>}
           {/* A repository with no code (only docs or links) has no languages to show. */}
           {d && !Object.keys(d.repo.languages).length ? (
             <FactsPanel data={d} />
@@ -275,6 +301,32 @@ function kpis(d: RepoAnalytics | undefined): Kpi[] {
   ];
 }
 
+function privateKpis(d: RepoAnalytics): Kpi[] {
+  const r = d.repo;
+  const t = d.traffic;
+  return [
+    {
+      label: "Commits",
+      value: r.commits_last_year,
+      icon: GitCommit,
+      sub: r.pushed_at ? `in the last year · last push ${relativeTime(r.pushed_at)}` : "in the last year",
+    },
+    {
+      label: "Clones",
+      value: t.clones,
+      icon: Download,
+      hint: "Only people with access can clone a private repository, so this counts your own machines, collaborators and CI runs",
+      sub: `${comma(t.clones_uniques)} unique cloners ${rangeName(d.range.days)}`,
+    },
+    t.views > 0
+      ? { label: "Views", value: t.views, icon: Eye, hint: "Only people with access can view a private repository", sub: `${comma(t.views_uniques)} unique visitors` }
+      : { label: "Open issues", value: r.open_issues_only ?? 0, icon: CircleDot, sub: "As of the last sync" },
+    r.stars > 0
+      ? { label: "Stars", value: r.stars, icon: Star, sub: "Kept from when it was public" }
+      : { label: "Open pull requests", value: r.open_prs ?? 0, icon: GitPullRequest, sub: "As of the last sync" },
+  ];
+}
+
 /* ── What stood out ────────────────────────────────────────────────────────── */
 
 function highlights(d: RepoAnalytics): string[] {
@@ -347,8 +399,9 @@ function HighlightsPanel({ data }: { data: RepoAnalytics | undefined }) {
 
 /* ── Traffic ───────────────────────────────────────────────────────────────── */
 
-function TrafficPanel({ data }: { data: RepoAnalytics | undefined }) {
-  const [metric, setMetric] = useState<"views" | "clones">("views");
+function TrafficPanel({ data, clonesOnly = false }: { data: RepoAnalytics | undefined; clonesOnly?: boolean }) {
+  const [picked, setMetric] = useState<"views" | "clones">("views");
+  const metric = clonesOnly ? "clones" : picked;
   const t = data?.traffic;
   const days = data?.range.days ?? 30;
 
@@ -368,10 +421,14 @@ function TrafficPanel({ data }: { data: RepoAnalytics | undefined }) {
   return (
     <Panel>
       <PanelHeader
-        title="Traffic"
-        description={`${bucketTitle(data?.range.bucket_days ?? 1)} ${metric} ${rangeName(days)}`}
+        title={clonesOnly ? "Clones" : "Traffic"}
+        description={
+          clonesOnly
+            ? `${bucketTitle(data?.range.bucket_days ?? 1)} clones ${rangeName(days)}, by people and machines with access`
+            : `${bucketTitle(data?.range.bucket_days ?? 1)} ${metric} ${rangeName(days)}`
+        }
         action={
-          <Tabs value={metric} onValueChange={(v) => setMetric(v as "views" | "clones")}>
+          !clonesOnly && <Tabs value={metric} onValueChange={(v) => setMetric(v as "views" | "clones")}>
             <TabsList>
               <TabsTrigger value="views">Views</TabsTrigger>
               <TabsTrigger value="clones">Clones</TabsTrigger>
