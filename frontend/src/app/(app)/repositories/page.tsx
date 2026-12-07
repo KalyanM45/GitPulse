@@ -1,6 +1,6 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { BookMarked, ExternalLink, SearchX, Sparkles, Star } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -14,22 +14,14 @@ import type { RepoSort, SortOrder, Visibility } from "@/lib/api";
 import { comma, formatDate, languageColor, relativeTime } from "@/lib/format";
 import type { Repo } from "@/lib/types";
 import { useDebounced, useReposOverview, useRepos } from "@/lib/hooks";
+import { useBasePath } from "@/lib/paths";
 import { usePrefs } from "@/lib/prefs";
-
-/**
- * The drawer renders nothing until a row is clicked, but it pulls in Recharts for
- * the star-history chart — which was landing in the initial bundle of a page whose
- * whole job is to show a table. Deferred until it is actually opened.
- */
-const RepoDrawer = dynamic(
-  () => import("@/components/repos/repo-drawer").then((m) => m.RepoDrawer),
-  { ssr: false },
-);
 
 export default function RepositoriesPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<Repo | null>(null);
+  const router = useRouter();
+  const base = useBasePath();
 
   const [sort, setSort] = useState<RepoSort>("stars");
   const [order, setOrder] = useState<SortOrder>("desc");
@@ -241,7 +233,7 @@ export default function RepositoriesPage() {
     <div className="space-y-8">
       <PageHeading
         title="Repositories"
-        description="Traffic, stars and clones for everything you own. Select a row for detail."
+        description="Traffic, stars and clones for everything you own. Select a repository for its full analytics."
       />
 
       <Panel className="overflow-hidden">
@@ -281,7 +273,7 @@ export default function RepositoriesPage() {
           rows={rows}
           loading={q.isLoading}
           rowKey={(r) => r.name}
-          onRowClick={setSelected}
+          onRowClick={(r) => router.push(`${base}/repositories/${encodeURIComponent(r.name)}`)}
           empty={
             q.isError ? (
               <ErrorState error={q.error} what="your repositories" onRetry={() => q.refetch()} />
@@ -309,7 +301,6 @@ export default function RepositoriesPage() {
         <Pagination page={page} perPage={perPage} total={total} onPage={setPage} />
       </Panel>
 
-      <RepoDrawer repo={selected} onClose={() => setSelected(null)} />
     </div>
   );
 }

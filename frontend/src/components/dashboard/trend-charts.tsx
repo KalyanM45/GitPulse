@@ -443,3 +443,33 @@ export function WeekdayBars({ avg, busiest }: { avg: number[]; busiest: number |
     </div>
   );
 }
+
+/* ── Commits per week, last 52 weeks (repository page) ─────────────────────── */
+
+export function CommitWeekBars({ weeks }: { weeks: { week: string; total: number }[] }) {
+  return (
+    <div className="h-60 min-w-0 px-4">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={weeks} barCategoryGap="18%" margin={MARGIN}>
+          <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
+          <XAxis {...xAxis("week", true)} />
+          <YAxis {...yAxis} />
+          <RTooltip
+            cursor={{ fill: "rgba(255,255,255,0.035)" }}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const w = payload[0].payload as { week: string; total: number };
+              return (
+                <TipBox
+                  title={`Week of ${dayLabel(w.week)}`}
+                  rows={[{ label: "Commits", value: comma(w.total), color: ACCENT }]}
+                />
+              );
+            }}
+          />
+          <Bar dataKey="total" fill={ACCENT} radius={[3, 3, 0, 0]} maxBarSize={14} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

@@ -98,16 +98,18 @@ def _change(current: int, previous: int | None) -> float | None:
 
 # ── Traffic ────────────────────────────────────────────────────────────────
 
-def _traffic(db, days: list[date], prev: list[date], sync_days: list[date]) -> tuple[dict, dict]:
-    """Daily views and clones across every repository, plus each repository's views
-    in the range. Returns (traffic section, per-repo views by day)."""
+def _traffic(db, days: list[date], prev: list[date], sync_days: list[date],
+             repo: str | None = None, floor: date | None = None) -> tuple[dict, dict]:
+    """Daily views and clones across every repository (or only `repo`), plus each
+    repository's views in the range. Returns (traffic section, per-repo views by day).
+    `floor`: no day before it counts as recorded (a repository's creation day)."""
     first_needed = (prev or days)[0].isoformat()
     by_day: dict[str, dict] = defaultdict(lambda: {"views": 0, "views_uniques": 0, "clones": 0, "clones_uniques": 0})
     repo_views: dict[str, dict[str, int]] = defaultdict(dict)
     repo_clones: dict[str, int] = defaultdict(int)
     earliest = db["traffic_daily"].find_one({}, {"date": 1}, sort=[("date", 1)])
     for r in db["traffic_daily"].find(
-        {"date": {"$gte": first_needed}},
+        {"date": {"$gte": first_needed}, **({"repo": repo} if repo else {})},
         {"_id": 0, "repo": 1, "date": 1, "views": 1, "views_uniques": 1, "clones": 1, "clones_uniques": 1},
     ):
         d = by_day[r["date"]]
@@ -120,7 +122,10 @@ def _traffic(db, days: list[date], prev: list[date], sync_days: list[date]) -> t
     # A day is recorded if we hold traffic for it, or a sync ran within GitHub's
     # window after it (GitHub leaves out days with no views, so a missing row
     # there means 0). The window is the sync's own day plus the 14 before it.
+    # Tracking began with the account's first stored traffic, whichever repository.
     start = _as_date(earliest["date"]) if earliest else None
+    if start and floor:
+        start = max(start, floor)
     covered: set[date] = {d for d in (_as_date(k) for k in by_day) if d}
     if start:
         for s in sync_days:

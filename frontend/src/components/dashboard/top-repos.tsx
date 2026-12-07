@@ -1,10 +1,12 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ExternalLink } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { Tooltip } from "@/components/ui/overlays";
 import { comma, languageColor } from "@/lib/format";
+import { useBasePath } from "@/lib/paths";
 import type { RepoSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +32,9 @@ function Head({ children, right }: { children: React.ReactNode; right?: boolean 
   );
 }
 
+/** Rows open the repository's own page. */
+const MotionLink = motion.create(Link);
+
 export function TopRepos({
   repos,
   loading,
@@ -37,6 +42,7 @@ export function TopRepos({
   repos: RepoSummary[] | undefined;
   loading?: boolean;
 }) {
+  const base = useBasePath();
   if (loading) {
     return (
       <div className="space-y-1 px-4 pb-4">
@@ -71,12 +77,10 @@ export function TopRepos({
 
         <div role="rowgroup" className="pt-1">
           {rows.map((r, i) => (
-            <motion.a
+            <MotionLink
               key={r.name}
               role="row"
-              href={r.html_url}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={`${base}/repositories/${encodeURIComponent(r.name)}`}
               initial={{ opacity: 0, x: -8 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.4, delay: i * 0.05, ease: [0.16, 1, 0.3, 1] }}
@@ -97,7 +101,7 @@ export function TopRepos({
                   <span className="truncate text-[13px] font-medium text-ink">
                     {r.name}
                   </span>
-                  <ExternalLink className="size-3 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                  <ChevronRight className="size-3.5 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
                 </div>
                 {r.language && (
                   <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-3">
@@ -135,7 +139,7 @@ export function TopRepos({
               <span className="tnum text-right text-[12.5px] text-ink-3">
                 {comma(r.branches)}
               </span>
-            </motion.a>
+            </MotionLink>
           ))}
         </div>
       </div>

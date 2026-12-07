@@ -118,6 +118,9 @@ export interface Repo {
   commits_total: number;
   /** Last 52 weeks only. A finished repo can have hundreds of commits and 0 here. */
   commits_last_year: number;
+  /** Commits per week over the last 52 weeks (days: Sunday to Saturday). Missing
+   * until a sync has recorded it. */
+  commit_weeks?: CommitWeek[];
   branches: number;
   /** GitHub's rolling 14-day window. */
   traffic_views_total: number;
@@ -166,6 +169,29 @@ export type RepoSummary = Pick<
   | "traffic_views_unique"
   | "views_all_time"
 >;
+
+export interface CommitWeek {
+  /** The week's Sunday, YYYY-MM-DD. */
+  week: string;
+  total: number;
+  days: number[];
+}
+
+/** /repos/{name}/analytics: the repository page over one range. */
+export interface RepoAnalytics {
+  range: Insights["range"];
+  repo: Repo;
+  traffic: Insights["traffic"] & { views_uniques: number; clones_uniques: number };
+  stars: Insights["stars"];
+  /** Lifetime star history, not only the range. */
+  star_history: StarPoint[];
+  /** Average views per weekday over recorded days, index 0 = Sunday. */
+  weekday_views: { avg: number[]; busiest: number | null };
+  /** This repository's views in the range against the account's other repositories. */
+  standing: { rank: number | null; repos_viewed: number; share: number | null };
+  waiting: AttentionItem[];
+  last_sync: string | null;
+}
 
 export interface TrafficDay {
   repo: string;

@@ -44,6 +44,7 @@ export const keys = {
   repos: (args: RepoListArgs) => ["repos", args] as const,
   history: (login: string) => ["history", login] as const,
   starHistory: (name: string) => ["star-history", name] as const,
+  repoAnalytics: (name: string, days: InsightRange) => ["repo-analytics", name, days] as const,
   attention: ["attention"] as const,
   contributionsByRepo: ["contributions-by-repo"] as const,
 };
@@ -142,6 +143,15 @@ export const useFollowerHistory = (login: string | null) =>
     queryKey: keys.history(login ?? ""),
     queryFn: ({ signal }) => api.followerHistory(login!, signal),
     enabled: !!login,
+  });
+
+/** The repository page. Keeps the previous range on screen while the next loads. */
+export const useRepoAnalytics = (name: string, days: InsightRange) =>
+  useQuery({
+    queryKey: keys.repoAnalytics(name, days),
+    queryFn: ({ signal }) => api.repoAnalytics(name, days, signal),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === name ? prev : undefined),
+    enabled: !!name,
   });
 
 export const useStarHistory = (name: string | null) =>

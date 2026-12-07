@@ -13,6 +13,7 @@ import type {
   Relationship,
   RepeatFollower,
   Repo,
+  RepoAnalytics,
   ReposOverview,
   StarPoint,
   SyncResult,
@@ -159,6 +160,9 @@ export const api = {
 
   repo: (name: string, signal?: AbortSignal) =>
     get<Repo>(`/repos/${encodeURIComponent(name)}`, signal),
+
+  repoAnalytics: (name: string, days: InsightRange, signal?: AbortSignal) =>
+    get<RepoAnalytics>(`/repos/${encodeURIComponent(name)}/analytics?days=${days}`, signal),
 
   starHistory: (name: string, signal?: AbortSignal) =>
     get<StarPoint[]>(`/repos/${encodeURIComponent(name)}/star-history`, signal),

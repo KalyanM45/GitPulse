@@ -1,7 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Query, HTTPException
-from ..services import repo_health_service, repo_service
+from ..services import insights_service, repo_analytics_service, repo_health_service, repo_service
 
 router = APIRouter(prefix="/api", tags=["repos"])
 log = logging.getLogger(__name__)
@@ -48,6 +48,18 @@ def list_repos(
 def repo_traffic(name: str):
     """Day-wise traffic history — everything we have accumulated, not just 14 days."""
     return repo_service.get_traffic_series(name)
+
+
+@router.get("/repos/{name}/analytics")
+def repo_analytics(name: str, days: int = Query(0)):
+    """The repository page: traffic, stars and activity over a range (7/30/90 days,
+    or 0 for everything recorded)."""
+    if days not in insights_service.RANGES:
+        raise HTTPException(status_code=422, detail=f"days must be one of {insights_service.RANGES}")
+    out = repo_analytics_service.get_repo_analytics(name, days)
+    if out is None:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    return out
 
 
 @router.get("/repos/{name}/star-history")

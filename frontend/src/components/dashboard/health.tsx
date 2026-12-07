@@ -88,7 +88,7 @@ export function AttentionPanel({ data, loading }: { data: Attention | undefined;
   );
 }
 
-function AttentionRow({ item }: { item: AttentionItem }) {
+export function AttentionRow({ item }: { item: AttentionItem }) {
   const Icon = item.kind === "pr" ? GitPullRequest : CircleDot;
   const since = parseApiDate(item.waiting_since);
   const days = since ? Math.floor((Date.now() - since.getTime()) / 86_400_000) : 0;

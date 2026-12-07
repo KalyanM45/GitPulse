@@ -114,6 +114,20 @@ _HEALTH_KEYS = (
 _FAILED = object()  # a call that raised (but not a traffic error: those are kept)
 
 
+def commit_weeks_from(activity: list[dict]) -> list[dict]:
+    """GitHub's weekly commit activity (week = Sunday as a Unix time, days = Sunday
+    to Saturday) as [{"week": "YYYY-MM-DD", "total": n, "days": [7 counts]}]."""
+    out = []
+    for w in activity or []:
+        try:
+            week = datetime.fromtimestamp(int(w["week"]), timezone.utc).date().isoformat()
+        except (KeyError, TypeError, ValueError):
+            continue
+        days = [int(x or 0) for x in (w.get("days") or [])][:7]
+        out.append({"week": week, "total": int(w.get("total") or 0), "days": days + [0] * (7 - len(days))})
+    return out
+
+
 def _fetch_repo(full_name: str) -> dict:
     """All the GitHub calls for one repository. Each failure is recorded rather
     than raised, so one bad call doesn't lose the rest. Traffic errors are kept
@@ -199,11 +213,13 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
             {"name": r["name"]},
             {
                 "_id": 0, "stars": 1, "commits_last_year": 1, "commits_total": 1,
-                "branches": 1, "watchers": 1, "license": 1, **{k: 1 for k in _HEALTH_KEYS},
+                "branches": 1, "watchers": 1, "license": 1, "commit_weeks": 1,
+                **{k: 1 for k in _HEALTH_KEYS},
             },
         ) or {}
 
         activity = f["activity"]
+        commit_weeks = prev.get("commit_weeks")
         if activity is _FAILED:
             commits_last_year = prev.get("commits_last_year", 0)
         elif activity is None:
@@ -212,6 +228,7 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
             commits_pending += 1
         else:
             commits_last_year = sum(w.get("total", 0) for w in activity)
+            commit_weeks = commit_weeks_from(activity)
 
         # All-time commits. commits_last_year only covers the last 52 weeks, so a
         # repo that was finished a year ago reports 0 there despite having hundreds.
@@ -254,6 +271,9 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
             "pushed_at": r.get("pushed_at"),
             "commits_last_year": commits_last_year,
             "commits_total": commits_total,
+            # Commits per week (and per weekday) over the last 52 weeks, for the
+            # repository page. Missing until a sync after this field was added.
+            **({"commit_weeks": commit_weeks} if commit_weeks is not None else {}),
             "branches": branches,
             # Last 14 days, straight from GitHub.
             "traffic_views_total": views_total,

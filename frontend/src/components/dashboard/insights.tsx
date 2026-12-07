@@ -15,8 +15,9 @@
  */
 
 import { motion } from "framer-motion";
-import { ArrowDownRight, ArrowUpRight, ExternalLink, Lightbulb } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChevronRight, ExternalLink, Lightbulb } from "lucide-react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { Panel, PanelHeader } from "@/components/ui/card";
@@ -25,6 +26,7 @@ import { Badge, Skeleton } from "@/components/ui/primitives";
 import { ACCENT } from "@/lib/chart-palette";
 import { comma, dayLabel, followDate, languageColor, sizedAvatar } from "@/lib/format";
 import type { InsightRange, Insights, TrendingRepo } from "@/lib/types";
+import { useBasePath } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 
 const chartLoading = (h: string) =>
@@ -61,7 +63,7 @@ export const signed = (n: number) => (n > 0 ? `+${comma(n)}` : n < 0 ? `−${com
 const plural = (n: number, one: string, many = `${one}s`) => `${comma(n)} ${n === 1 ? one : many}`;
 
 /** "Daily", "Weekly" or "Fortnightly": how the chart groups a range this long. */
-function bucketTitle(bucketDays: number) {
+export function bucketTitle(bucketDays: number) {
   return bucketDays <= 1 ? "Daily" : bucketDays === 7 ? "Weekly" : "Fortnightly";
 }
 
@@ -89,7 +91,7 @@ export function RangeTabs({ value, onChange }: { value: InsightRange; onChange: 
 
 /** Change vs the previous period. Status colour always comes with an arrow and a
  * sign, never colour alone. */
-function Delta({ change, label }: { change: number | null; label: string }) {
+export function Delta({ change, label }: { change: number | null; label: string }) {
   if (change === null) return null;
   const pct = Math.round(change * 1000) / 10;
   const up = pct > 0;
@@ -111,11 +113,11 @@ function Delta({ change, label }: { change: number | null; label: string }) {
   );
 }
 
-type StatItem = { label: string; value: ReactNode; extra?: ReactNode; sub?: ReactNode };
+export type StatItem = { label: string; value: ReactNode; extra?: ReactNode; sub?: ReactNode };
 
 /** The figures a chart shows, in one ruled row above it: two columns on phones,
  * one row of up to four from small tablets up. */
-function StatStrip({ items, loading }: { items: StatItem[]; loading?: boolean }) {
+export function StatStrip({ items, loading }: { items: StatItem[]; loading?: boolean }) {
   return (
     <dl className="mx-6 mb-4 grid grid-cols-2 overflow-hidden rounded-xl border border-hairline bg-white/[0.02] sm:grid-cols-4">
       {items.map((s, i) => (
@@ -146,7 +148,7 @@ function StatStrip({ items, loading }: { items: StatItem[]; loading?: boolean })
   );
 }
 
-function Empty({ children, className }: { children: ReactNode; className?: string }) {
+export function Empty({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div className={cn("mx-6 mb-6 flex h-56 items-center justify-center rounded-xl border border-hairline bg-white/[0.02] px-6", className)}>
       <p className="max-w-sm text-center text-[13px] leading-relaxed text-ink-3">{children}</p>
@@ -154,7 +156,7 @@ function Empty({ children, className }: { children: ReactNode; className?: strin
   );
 }
 
-function SideTitle({ children }: { children: ReactNode }) {
+export function SideTitle({ children }: { children: ReactNode }) {
   return <p className="mb-3 text-[11px] font-medium tracking-wider text-ink-3 uppercase">{children}</p>;
 }
 
@@ -428,7 +430,10 @@ function Head({ children, right }: { children: ReactNode; right?: boolean }) {
   );
 }
 
+const MotionLink = motion.create(Link);
+
 function TrendingPanel({ data, loading }: { data: Insights | undefined; loading: boolean }) {
+  const base = useBasePath();
   const [by, setBy] = useState<"views" | "stars">("views");
   const rows = useMemo(() => {
     const list = data?.trending ?? [];
@@ -474,12 +479,10 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
             </div>
             <div role="rowgroup" className="pt-1.5">
               {rows.map((r, i) => (
-                <motion.a
+                <MotionLink
                   key={r.name}
                   role="row"
-                  href={r.html_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={`${base}/repositories/${encodeURIComponent(r.name)}`}
                   initial={{ opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ duration: 0.4, delay: i * 0.04, ease: [0.16, 1, 0.3, 1] }}
@@ -496,7 +499,7 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-[13.5px] font-medium text-ink">{r.name}</span>
                         {r.is_private && <Badge tone="warning">Private</Badge>}
-                        <ExternalLink className="size-3 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                        <ChevronRight className="size-3.5 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
                       </div>
                       {r.language && (
                         <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-ink-3">
@@ -513,7 +516,7 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
                     {r.stars_gained > 0 ? `+${comma(r.stars_gained)}` : "0"}
                   </span>
                   <span className="text-right text-[13px] text-ink-3 tnum">{comma(r.stars)}</span>
-                </motion.a>
+                </MotionLink>
               ))}
             </div>
           </div>
@@ -525,7 +528,7 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
 
 /* ── Where visitors come from ──────────────────────────────────────────────── */
 
-function RailList({
+export function RailList({
   rows,
   loading,
   empty,
