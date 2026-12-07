@@ -82,3 +82,54 @@ def backfill_star_history() -> dict:
         snaps.insert_many([{**p, "repo": name} for p in points])
         filled += 1
     return {"star_history_filled": filled, "star_history_skipped": skipped}
+
+
+def compact_star_history(db, apply: bool = False) -> dict:
+    """One-time cleanup for history written before stars were stored per change:
+    syncs used to add a row per repository every time, mostly repeating the count.
+
+    For every account: first note each day a sync ran (sync_days, which insights
+    read instead), then keep one row per stretch of an unchanged count, with
+    `seen_until` set to the last time it was seen, and delete the repeats.
+    Backfilled history is left alone. Safe to run again. With apply=False it only
+    counts what it would do. Works on the raw database, across accounts."""
+    snaps = db["star_snapshots"]
+    q = {"backfilled": {"$ne": True}, "owner_id": {"$exists": True}}
+    days: set[tuple] = set()
+    runs: dict[tuple, list] = {}
+    for d in snaps.find(q, {"owner_id": 1, "repo": 1, "stars": 1, "captured_at": 1, "seen_until": 1}).sort(
+            [("owner_id", 1), ("repo", 1), ("captured_at", 1), ("_id", 1)]):
+        for at in (d.get("captured_at"), d.get("seen_until")):
+            if at is not None:
+                days.add((d["owner_id"], at.date().isoformat()))
+        runs.setdefault((d["owner_id"], d["repo"]), []).append(d)
+
+    extend: list[tuple] = []  # (kept row's _id, seen_until)
+    drop: list = []
+    for docs in runs.values():
+        head = None
+        for d in docs:
+            if head is not None and d["stars"] == head["stars"]:
+                drop.append(d["_id"])
+                last = d.get("seen_until") or d["captured_at"]
+                head["_until"] = max(head["_until"], last)
+                continue
+            if head is not None and head["_until"] != head["_orig"]:
+                extend.append((head["_id"], head["_until"]))
+            head = {**d, "_orig": d.get("seen_until") or d["captured_at"]}
+            head["_until"] = head["_orig"]
+        if head is not None and head["_until"] != head["_orig"]:
+            extend.append((head["_id"], head["_until"]))
+
+    result = {"rows": sum(len(v) for v in runs.values()), "delete": len(drop), "extend": len(extend),
+              "sync_days": len(days)}
+    if not apply:
+        return result
+    # Days first: once the repeats are gone, sync_days is the only record of them.
+    for owner, day in days:
+        db["sync_days"].update_one({"owner_id": owner, "day": day}, {"$set": {"day": day}}, upsert=True)
+    for _id, until in extend:
+        snaps.update_one({"_id": _id}, {"$set": {"seen_until": until}})
+    for i in range(0, len(drop), 1000):
+        snaps.delete_many({"_id": {"$in": drop[i:i + 1000]}})
+    return result

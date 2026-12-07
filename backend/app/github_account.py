@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 DATA_COLLECTIONS = [
     "follower_snapshots", "follower_events", "following_snapshots", "repo_snapshots",
     "star_snapshots", "traffic_daily", "contributions", "contribution_repos", "attention_items",
-    "profile_views",
+    "profile_views", "sync_days",
 ]
 
 

@@ -81,13 +81,17 @@ def _as_date(v) -> date | None:
 
 
 def _sync_days(db) -> list[date]:
-    """Days on which a sync stored repository data (each writes star snapshots)."""
-    rows = db["star_snapshots"].aggregate([
+    """Days on which a sync stored repository data. Each sync notes its day in
+    sync_days; star history from before that (one row per repository per sync) is
+    read too, so older accounts keep every day they had."""
+    days = {_as_date(r["day"]) for r in db["sync_days"].find({}, {"_id": 0, "day": 1})}
+    for r in db["star_snapshots"].aggregate([
         # Backfilled history (from stargazer dates) isn't a sync.
         {"$match": {"backfilled": {"$ne": True}}},
         {"$group": {"_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$captured_at"}}}},
-    ])
-    return sorted(d for d in (_as_date(r["_id"]) for r in rows) if d)
+    ]):
+        days.add(_as_date(r["_id"]))
+    return sorted(d for d in days if d)
 
 
 def _change(current: int, previous: int | None) -> float | None:

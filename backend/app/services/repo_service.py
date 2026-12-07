@@ -67,6 +67,27 @@ def _store_daily_traffic(repo: str, views_days: list, clones_days: list) -> None
         )
 
 
+def record_sync_day(at: datetime) -> None:
+    """Note that repository data was synced on this (UTC) day. Insights use these
+    days to tell a day with no traffic from a day nobody looked."""
+    get_db()["sync_days"].update_one({"day": at.date().isoformat()}, {"$set": {"day": at.date().isoformat()}},
+                                     upsert=True)
+
+
+def record_stars(repo: str, stars: int, at: datetime) -> None:
+    """Star history, one document per stretch of an unchanged count: `captured_at`
+    is when the count was first seen, `seen_until` the last sync that still saw it.
+    A sync that finds the same count moves `seen_until` instead of adding a row, so
+    the history grows with star changes, not with syncs."""
+    snaps = get_db()["star_snapshots"]
+    last = snaps.find_one({"repo": repo, "backfilled": {"$ne": True}}, {"stars": 1},
+                          sort=[("captured_at", -1)])
+    if last and last.get("stars") == stars:
+        snaps.update_one({"_id": last["_id"]}, {"$set": {"seen_until": at}})
+    else:
+        snaps.insert_one({"repo": repo, "stars": stars, "captured_at": at})
+
+
 def _lifetime_traffic(repo: str) -> dict:
     """Everything we have ever recorded for this repo — not just GitHub's 14 days."""
     agg = list(
@@ -297,12 +318,9 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
         }
         col.replace_one({"name": r["name"]}, doc, upsert=True)
 
-        # Append star snapshot for history tracking
-        db["star_snapshots"].insert_one({
-            "repo": r["name"],
-            "stars": current_stars,
-            "captured_at": synced_at,
-        })
+        if done == 1:
+            record_sync_day(synced_at)
+        record_stars(r["name"], current_stars, synced_at)
 
     # Remove repos no longer owned
     current_names = [r["name"] for r in repos]
@@ -406,10 +424,14 @@ def get_star_history(repo_name: str) -> list:
     _STAR_POINTS evenly spaced points so years of backfilled history stay light."""
     by_day: dict[str, dict] = {}
     for d in (get_db()["star_snapshots"]
-              .find({"repo": repo_name}, {"_id": 0, "stars": 1, "captured_at": 1})
+              .find({"repo": repo_name}, {"_id": 0, "stars": 1, "captured_at": 1, "seen_until": 1})
               .sort("captured_at", 1)):
-        key = d["captured_at"].date().isoformat() if hasattr(d.get("captured_at"), "date") else str(d.get("captured_at"))
-        by_day[key] = d
+        # A stretch of an unchanged count is two points: first and last seen.
+        for at in (d.get("captured_at"), d.get("seen_until")):
+            if at is None:
+                continue
+            key = at.date().isoformat() if hasattr(at, "date") else str(at)
+            by_day[key] = {"stars": d["stars"], "captured_at": at}
     docs = list(by_day.values())
     if len(docs) > _STAR_POINTS:
         step = len(docs) / _STAR_POINTS

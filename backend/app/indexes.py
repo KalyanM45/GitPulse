@@ -42,9 +42,26 @@ def _drop_legacy_unique_indexes(db) -> None:
                 log.info("Dropped legacy unique index %s on %s.", name, col_name)
 
 
+# Per-user collections whose every query carries owner_id (tenant.py), so an index
+# that doesn't lead with it is never the right one: it only takes space, and on the
+# free database tier, space is the limit. These are left from the single-user days.
+_SCOPED = ("follower_snapshots", "follower_events", "following_snapshots", "repo_snapshots",
+           "star_snapshots", "traffic_daily")
+
+
+def _drop_unscoped_indexes(db) -> None:
+    for col_name in _SCOPED:
+        col = db[col_name]
+        for name, spec in col.index_information().items():
+            if name != "_id_" and spec["key"][0][0] != "owner_id" and "expireAfterSeconds" not in spec:
+                col.drop_index(name)
+                log.info("Dropped unscoped index %s on %s.", name, col_name)
+
+
 def ensure_indexes() -> None:
     db = get_db()
     _drop_legacy_unique_indexes(db)
+    _drop_unscoped_indexes(db)
 
     O = ("owner_id", 1)
     # Unique only among documents that have the field (not sparse: with owner_id
@@ -73,6 +90,7 @@ def ensure_indexes() -> None:
         repos.create_index([O, (field, -1), ("name", 1)])
 
     db["star_snapshots"].create_index([O, ("repo", 1), ("captured_at", 1)])
+    db["sync_days"].create_index([O, ("day", 1)], unique=True)
 
     db["traffic_daily"].create_index([O, ("repo", 1), ("date", 1)], unique=True)
     db["traffic_daily"].create_index([O, ("date", -1)])
