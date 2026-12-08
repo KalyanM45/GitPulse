@@ -162,7 +162,8 @@ def _stars(db, span: list[date], repos: dict[str, dict]) -> dict | None:
 
 def _audience(db, span: list[date], sync_days: list[date]) -> dict | None:
     a = ins._audience(db, span, [], 30, sync_days)
-    if not a["tracking_since"]:
+    # Tracking began after this year ended: there's nothing recorded for it.
+    if not a["tracking_since"] or a["tracking_since"] > span[-1].isoformat():
         return None
     since = max(a["tracking_since"], span[0].isoformat())
     pv = ins._profile_views(db, span, [], 30)
@@ -216,7 +217,7 @@ def _archetype(c: dict | None, reach: dict | None, stars: dict | None,
         weekend, weekday = (wk[0] + wk[6]) / 2, sum(wk[1:6]) / 5
         if c["longest_streak"] >= 30:
             candidates.append((min(1.0, c["longest_streak"] / 60) + 0.3, "marathoner",
-                               f"A {c['longest_streak']}-day streak. You don't stop."))
+                               f"A {c['longest_streak']:,}-day streak. You don't stop."))
         if share >= 0.5:
             candidates.append((share + 0.2, "metronome",
                                f"Active on {round(share * 100)}% of days. Steady as a heartbeat."))
@@ -226,13 +227,13 @@ def _archetype(c: dict | None, reach: dict | None, stars: dict | None,
             candidates.append((0.8, "collaborator", "Pull requests and reviews: you build with people."))
     if stars and stars["gained"] >= 25:
         candidates.append((min(1.0, stars["gained"] / 200) + 0.4, "star_magnet",
-                           f"{stars['gained']} new stars. People keep coming back for your work."))
+                           f"{stars['gained']:,} new stars. People keep coming back for your work."))
     if reach and reach["views"] >= 2000:
         candidates.append((min(1.0, reach["views"] / 20000) + 0.4, "crowd_puller",
                            f"{reach['views']:,} views on your repositories."))
     if audience and audience["gained"] >= 25:
         candidates.append((min(1.0, audience["gained"] / 150) + 0.3, "connector",
-                           f"{audience['gained']} new followers found you."))
+                           f"{audience['gained']:,} new followers found you."))
     if repos["created"] >= 5:
         candidates.append((min(1.0, repos["created"] / 15) + 0.2, "builder",
                            f"{repos['created']} new repositories. Always starting something."))

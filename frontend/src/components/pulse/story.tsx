@@ -237,11 +237,13 @@ function Contributions({ r }: { r: PulseRecap }) {
           <p className="text-[17px] text-white/75">contributions{c.private ? `, ${comma(c.private)} of them private` : ""}.</p>
         </Seq>
       </div>
+      {/* Only what happened: a tile of zeros says nothing. */}
       <Seq i={2} className="grid grid-cols-2 gap-2">
-        <Tile label="Commits" value={comma(c.commits)} />
-        <Tile label="Pull requests" value={comma(c.prs)} icon={GitPullRequest} />
-        <Tile label="Reviews" value={comma(c.reviews)} icon={MessageSquare} />
-        <Tile label="Issues" value={comma(c.issues)} />
+        {c.commits > 0 && <Tile label="Commits" value={comma(c.commits)} />}
+        {c.prs > 0 && <Tile label="Pull requests" value={comma(c.prs)} icon={GitPullRequest} />}
+        {c.reviews > 0 && <Tile label="Reviews" value={comma(c.reviews)} icon={MessageSquare} />}
+        {c.issues > 0 && <Tile label="Issues" value={comma(c.issues)} />}
+        {c.active_days > 0 && <Tile label="Active days" value={comma(c.active_days)} />}
       </Seq>
       <Seq i={3}>
         <Bars values={c.monthly} labels={MONTHS.map((m) => m[0])} hi={c.best_month} />

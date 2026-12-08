@@ -112,6 +112,9 @@ def test_followers_from_the_first_sync_are_not_new(db):
     a = pulse.get_pulse(2026)["audience"]
     assert (a["gained"], a["lost"], a["net"], a["followers"]) == (1, 1, 0, 3)
     assert a["tracking_since"] == "2026-10-01"
+    # A year that ended before tracking began has no followers slide at all.
+    contributions(db, 2025, {"2025-05-05": 3})
+    assert pulse.get_pulse(2025)["audience"] is None
 
 
 def test_languages_and_new_repositories_skip_forks_and_old_work(db):
