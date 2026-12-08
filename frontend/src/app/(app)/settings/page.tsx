@@ -13,7 +13,7 @@ import { Dialog, DialogContent, Tabs, TabsContent, TabsList, TabsTrigger } from 
 import { EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
 import { authMessage, settingsApi, type SyncRun } from "@/lib/auth";
 import { browserTimeZone, formatDateTime, relativeTime, zoneAbbr } from "@/lib/format";
-import { PLAN_NAMES, scheduleLabel } from "@/lib/plans";
+import { manualSyncsLabel, PLAN_NAMES, scheduleLabel } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 
 type Section = "general" | "syncs";
@@ -283,12 +283,7 @@ function Schedule() {
   if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />;
   const s = data.schedule;
   const billing = appUser?.billing;
-  const manual =
-    billing?.sync.manual_per_day === null
-      ? "Unlimited"
-      : !billing?.sync.manual_per_day
-        ? "Not included"
-        : `${billing.sync.manual_left_today ?? 0} of ${billing.sync.manual_per_day} left today`;
+  const manual = manualSyncsLabel(billing?.sync);
 
   // `audience` is optional so the page still renders if it meets an older API
   // (the app and the API deploy separately).

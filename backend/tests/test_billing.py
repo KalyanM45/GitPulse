@@ -109,39 +109,136 @@ def test_due_when_older_than_the_plan_interval():
     assert plans.is_due(users().find_one({"_id": pro_id}), at(2026, 12, 6))
 
 
-# ── Sync now: none on Free, 3 a day on Pro, unlimited on Pro Max ─────────────
+# ── Sync now: 5 a week on Free, 3 a day on Pro, unlimited on Pro Max ────────
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
 
 def _jobs_done():
     database.get_db()["sync_jobs"].update_many({}, {"$set": {"status": "done"}})
 
 
-def test_free_user_cannot_sync_now(client, setup):
+def _sync_info(client):
+    return client.get("/api/auth/me", headers=h("u1", "a@x.com")).json()["billing"]["sync"]
+
+
+def test_free_user_gets_five_syncs_a_week(client, setup):
     uid = make_connected_user("u1", "a@x.com", 1, "alice")
     synced(uid, timedelta(hours=2))
+    info = _sync_info(client)
+    assert (info["manual_limit"], info["manual_window"], info["manual_left"]) == (5, "week", 5)
+    assert info["manual_blocked"] is None
+    # Resets next Monday at 00:00 IST.
+    reset = datetime.fromisoformat(info["manual_resets_at"]).astimezone(IST)
+    assert reset.weekday() == 0 and (reset.hour, reset.minute) == (0, 0)
+    assert timedelta(0) < reset - datetime.now(timezone.utc) <= timedelta(days=7)
+
+    for left in (4, 3, 2, 1, 0):
+        assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+        _jobs_done()
+        assert _sync_info(client)["manual_left"] == left
+    r = client.post("/api/github/sync", headers=h("u1", "a@x.com"))
+    assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_limit"
+    msg = r.json()["detail"]["message"]
+    assert "this week's 5" in msg and "Pro gets 3 a day" in msg
+    assert len(setup) == 5
+    assert _sync_info(client)["manual_blocked"]["code"] == "sync_limit"
+    # The inline endpoint is held to the same count.
+    assert client.post("/api/sync", headers=h("u1", "a@x.com")).status_code == 429
+
+    # Last week's count doesn't carry over.
+    users().update_one({"_id": uid}, {"$set": {"manual_syncs.period": "week:2000-01-03"}})
+    assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
+    assert users().find_one({"_id": uid})["manual_syncs"]["count"] == 1
+
+
+def test_the_week_runs_monday_to_sunday_in_ist():
+    free = {"email": "a@x.com"}
+    # Monday 7 Dec 2026 00:00 IST is Sunday 6 Dec 18:30 UTC.
+    sun_late = datetime(2026, 12, 6, 18, 29, tzinfo=timezone.utc)   # Sun 23:59 IST
+    mon = datetime(2026, 12, 6, 18, 30, tzinfo=timezone.utc)        # Mon 00:00 IST
+    next_sun = datetime(2026, 12, 13, 18, 29, tzinfo=timezone.utc)  # Sun 23:59 IST
+    next_mon = datetime(2026, 12, 13, 18, 30, tzinfo=timezone.utc)
+    assert plans._period("week", sun_late) == "week:2026-11-30"
+    assert plans._period("week", mon) == plans._period("week", next_sun) == "week:2026-12-07"
+    assert plans._period("week", next_mon) == "week:2026-12-14"
+    assert plans.manual_resets_at(free, mon) == plans.manual_resets_at(free, next_sun) == next_mon
+    # Across a year end.
+    assert plans._period("week", datetime(2027, 1, 2, 12, tzinfo=timezone.utc)) == "week:2026-12-28"
+    # A day on Pro.
+    pro = {"email": "a@x.com", "billing": {"status": "active"}}
+    assert plans._period("day", sun_late) == "2026-12-06"
+    assert plans.manual_resets_at(pro, sun_late) == mon
+
+
+def test_counts_within_the_week_and_from_an_older_record(setup):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    mon = datetime(2026, 12, 7, 3, tzinfo=timezone.utc)
+    user = lambda: users().find_one({"_id": uid})  # noqa: E731
+    # A count stored before weekly allowances (keyed by day) is a fresh start.
+    users().update_one({"_id": uid}, {"$set": {"manual_syncs": {"day": "2026-12-07", "count": 3}}})
+    assert plans.manual_syncs_left(user(), mon) == 5
+    for day in range(5):  # one a day, Monday to Friday
+        assert plans.count_manual_sync(user(), mon + timedelta(days=day))
+    assert plans.manual_syncs_left(user(), mon + timedelta(days=6)) == 0
+    assert not plans.count_manual_sync(user(), mon + timedelta(days=6))      # Sunday: none left
+    assert plans.sync_now_blocked(user(), mon + timedelta(days=6))["code"] == "sync_limit"
+    assert plans.count_manual_sync(user(), mon + timedelta(days=7))          # next Monday
+    assert plans.manual_syncs_left(user(), mon + timedelta(days=7)) == 4
+    # A refund gives the press back in the same week only.
+    plans.refund_manual_sync(user(), mon + timedelta(days=7))
+    assert plans.manual_syncs_left(user(), mon + timedelta(days=7)) == 5
+    plans.refund_manual_sync(user(), mon + timedelta(days=7))  # never below zero
+    assert user()["manual_syncs"]["count"] == 0
+
+
+def test_presses_at_once_cant_pass_the_weekly_cap(setup):
+    from concurrent.futures import ThreadPoolExecutor
+
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    user = users().find_one({"_id": uid})
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(lambda _: plans.count_manual_sync(user), range(12)))
+    assert results.count(True) == 5
+    assert users().find_one({"_id": uid})["manual_syncs"]["count"] == 5
+
+
+def test_changing_plan_starts_that_plans_count(setup):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice")
+    now = datetime(2026, 12, 9, 6, tzinfo=timezone.utc)
+    for _ in range(5):
+        assert plans.count_manual_sync(users().find_one({"_id": uid}), now)
+    assert plans.manual_syncs_left(users().find_one({"_id": uid}), now) == 0
+    users().update_one({"_id": uid}, {"$set": {"billing": {"status": "active"}}})  # upgrades to Pro
+    pro = users().find_one({"_id": uid})
+    assert plans.manual_syncs_left(pro, now) == 3
+    assert "today's 3" not in (plans.sync_now_blocked(pro, now) or {}).get("message", "")
+
+
+def test_a_plan_without_sync_now_is_refused(client, setup, monkeypatch):
+    monkeypatch.setitem(plans.LIMITS, plans.FREE, {**plans.LIMITS[plans.FREE], "manual_syncs": 0})
+    make_connected_user("u1", "a@x.com", 1, "alice")
     r = client.post("/api/github/sync", headers=h("u1", "a@x.com"))
     assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_not_in_plan"
-    assert "Upgrade to Pro" in r.json()["detail"]["message"]
     assert setup == []
-    me = client.get("/api/auth/me", headers=h("u1", "a@x.com")).json()
-    assert me["billing"]["plan"] == "free"
-    assert me["billing"]["sync"]["manual_blocked"]["code"] == "sync_not_in_plan"
-    assert datetime.fromisoformat(me["billing"]["sync"]["next_scheduled_at"])  # its own place (schedule.py)
 
 
 def test_pro_user_gets_three_syncs_a_day(client, setup):
     uid = make_connected_user("u1", "a@x.com", 1, "alice")
     users().update_one({"_id": uid}, {"$set": {"billing": {"status": "active"}}})
+    info = _sync_info(client)
+    assert (info["manual_limit"], info["manual_window"]) == (3, "day")
     for left in (2, 1, 0):
         assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
         _jobs_done()
-        me = client.get("/api/auth/me", headers=h("u1", "a@x.com")).json()
-        assert me["billing"]["sync"]["manual_left_today"] == left
+        assert _sync_info(client)["manual_left"] == left
     r = client.post("/api/github/sync", headers=h("u1", "a@x.com"))
     assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_limit"
+    assert "today's 3" in r.json()["detail"]["message"] and "Pro Max has no limit" in r.json()["detail"]["message"]
     assert len(setup) == 3
 
-    # A new UTC day starts the count again.
-    users().update_one({"_id": uid}, {"$set": {"manual_syncs.day": "2000-01-01"}})
+    # A new day starts the count again.
+    users().update_one({"_id": uid}, {"$set": {"manual_syncs.period": "2000-01-01"}})
     assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
 
 
@@ -159,8 +256,7 @@ def test_pro_max_syncs_without_limit(client, setup):
     for _ in range(5):
         assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
         _jobs_done()
-    me = client.get("/api/auth/me", headers=h("u1", "a@x.com")).json()
-    assert me["billing"]["sync"]["manual_left_today"] is None
+    assert _sync_info(client)["manual_left"] is None
 
 
 # ── Subscriptions ─────────────────────────────────────────────────────────────
@@ -269,7 +365,7 @@ def test_pro_max_checkout_and_tier_from_price(client, monkeypatch):
                 "items": {"data": [{"price": {"id": "price_max"}, "current_period_end": int(time.time()) + 86400}]}})
     me = client.get("/api/billing", headers=h("u1", "a@x.com")).json()
     assert me["plan"] == "pro_max" and me["subscription"]["plan"] == "pro_max"
-    assert me["sync"]["manual_left_today"] is None
+    assert me["sync"]["manual_left"] is None
 
 
 def test_switching_tier_with_stripe(client, monkeypatch):
@@ -467,7 +563,12 @@ def test_shared_account_free_user_still_limited(client, monkeypatch, setup):
     synced(data_id, timedelta(hours=1))
     database_jobs = __import__("app.database", fromlist=["x"]).get_db()["sync_jobs"]
     database_jobs.update_many({}, {"$set": {"status": "done"}})
-    assert client.post("/api/github/sync", headers=h("u2", "b@x.com")).status_code == 429
+    # The Free member has their own 5 a week, whatever the Pro member has.
+    for _ in range(5):
+        assert client.post("/api/github/sync", headers=h("u2", "b@x.com")).status_code == 202
+        database_jobs.update_many({}, {"$set": {"status": "done"}})
+    r = client.post("/api/github/sync", headers=h("u2", "b@x.com"))
+    assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_limit"
     assert client.post("/api/github/sync", headers=h("u1", "a@x.com")).status_code == 202
 
 

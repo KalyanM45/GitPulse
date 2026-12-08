@@ -258,8 +258,9 @@ export interface PlanLimits {
   sync_every_hours: number;
   /** Followers & following check (missing from an older API) */
   audience_every_hours?: number;
-  /** null = no limit */
-  manual_syncs_per_day: number | null;
+  /** "Sync now" presses per manual_window; null = no limit */
+  manual_syncs: number | null;
+  manual_window: "day" | "week";
   /** null = every repository */
   analysis_repos: number | null;
 }
@@ -289,9 +290,13 @@ export interface Billing {
   sync: {
     /** When this account next syncs on its own (ISO), or null if not known */
     next_scheduled_at: string | null;
-    manual_per_day: number | null;
-    /** null = no limit */
-    manual_left_today: number | null;
+    /** "Sync now" presses per day or week (manual_window); null = no limit */
+    manual_limit: number | null;
+    manual_window: "day" | "week";
+    /** Left in this day or week; null = no limit */
+    manual_left: number | null;
+    /** When the count starts again (ISO): next midnight IST, or Monday 00:00 IST */
+    manual_resets_at: string;
     /** Why "Sync now" can't run, or null */
     manual_blocked: { code: "sync_not_in_plan" | "sync_limit"; message: string } | null;
   };

@@ -125,7 +125,7 @@ sequenceDiagram
 - **Profile views:** read from the view counter in your profile README, if you use
   one (komarev); otherwise the card explains how to add one.
 - **Sync:** refreshes everything now, as a background job whose progress the top
-  bar follows (Free: scheduled syncs only; Pro: 3 a day; Pro Max: any time). Open
+  bar follows (Free: 5 a week, from Monday 00:00 IST; Pro: 3 a day; Pro Max: any time). Open
   tabs notice syncs that ran elsewhere by polling `/api/sync-status` and refresh themselves.
 
 Data shown on load comes from the browser's saved cache, so it appears instantly,

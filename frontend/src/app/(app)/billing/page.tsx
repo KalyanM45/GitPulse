@@ -20,7 +20,7 @@ import {
   type Plan,
   type RazorpaySuccess,
 } from "@/lib/auth";
-import { audienceHours, PLAN_NAMES, PLAN_TAGLINES, planFeatures, scheduleLabel } from "@/lib/plans";
+import { audienceHours, manualSyncsLabel, PLAN_NAMES, PLAN_TAGLINES, planFeatures, scheduleLabel } from "@/lib/plans";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -309,12 +309,7 @@ function Plans({
 
 function SyncSchedule({ billing }: { billing: Billing }) {
   const s = billing.sync;
-  const manual =
-    s.manual_per_day === null
-      ? "Unlimited"
-      : s.manual_per_day === 0
-        ? "Not included"
-        : `${s.manual_left_today ?? 0} of ${s.manual_per_day} left today`;
+  const manual = manualSyncsLabel(s);
   return (
     <Panel>
       <PanelHeader title="Your syncs" description="Each account syncs at its own set times. Times are shown in your time zone (Settings)." />

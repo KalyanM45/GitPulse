@@ -262,13 +262,6 @@ function clock(d: Date): string {
   return d.toLocaleTimeString("en-US", { timeZone: displayZone, hour: "numeric", minute: "2-digit" }).toLowerCase();
 }
 
-/** When "Sync now" counts reset: the next midnight in India (IST, +5:30, no daylight saving). */
-export function nextSyncReset(now: number = Date.now()): string {
-  const ist = 5.5 * 3_600_000;
-  const day = 86_400_000;
-  return new Date(Math.floor((now + ist) / day) * day + day - ist).toISOString();
-}
-
 /** A moment's time of day alone: "6:05 AM". */
 export function timeOfDay(iso: string | null | undefined): string {
   const d = parseApiDate(iso);

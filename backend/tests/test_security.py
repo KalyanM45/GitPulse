@@ -70,9 +70,13 @@ def test_removed_unmetered_sync_endpoints_are_gone(client):
 def test_inline_sync_uses_the_callers_plan(client, monkeypatch, billing):
     monkeypatch.setattr(config, "BILLING_ENABLED", billing)
     from test_tenancy import make_connected_user
-    make_connected_user(f"uid-{MEMBER}", MEMBER, 7, "member", plan="free")
+    from app.billing import plans
+    uid = make_connected_user(f"uid-{MEMBER}", MEMBER, 7, "member", plan="free")
+    # This week's Free allowance is used up.
+    database.get_db()["users"].update_one(
+        {"_id": uid}, {"$set": {"manual_syncs": {"period": plans._period("week", None), "count": 5}}})
     r = client.post("/api/sync", headers=token(MEMBER, int(time.time()) - 10))
-    assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_not_in_plan"
+    assert r.status_code == 429 and r.json()["detail"]["code"] == "sync_limit"
 
 
 def test_admin_cannot_reset_another_admins_password(client, monkeypatch):

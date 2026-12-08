@@ -56,7 +56,7 @@ def trigger_sync(user: dict = Depends(require_user)):
         raise HTTPException(429, blocked)
     if not plans.count_manual_sync(user):
         raise HTTPException(429, plans.sync_now_blocked(database.get_db()["users"].find_one({"_id": user["_id"]})
-                                                        or user) or {"code": "sync_limit", "message": "No syncs left today."})
+                                                        or user) or {"code": "sync_limit", "message": "No on-demand syncs left."})
     try:
         # `synced_at` lets the browser recognise this sync when it next polls
         # /api/sync-status and skip a redundant refresh.

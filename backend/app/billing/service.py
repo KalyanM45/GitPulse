@@ -149,8 +149,12 @@ def public_billing(user: dict) -> dict:
         "sync": {
             # When this user's plan next syncs on its own.
             "next_scheduled_at": plans.next_scheduled_at(user).isoformat() if user.get("_id") else None,
-            "manual_per_day": plans.limits(plan)["manual_syncs_per_day"],
-            "manual_left_today": left,
+            # The Sync-now allowance: `manual_limit` presses per `manual_window`
+            # ("day" or "week"), `manual_left` of them left until `manual_resets_at`.
+            "manual_limit": plans.limits(plan)["manual_syncs"],
+            "manual_window": plans.limits(plan)["manual_window"],
+            "manual_left": left,
+            "manual_resets_at": plans.manual_resets_at(user).isoformat(),
             "manual_blocked": blocked,  # {code, message} or None
         },
     }
