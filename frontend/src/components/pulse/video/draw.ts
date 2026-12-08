@@ -73,7 +73,9 @@ function text(
   ctx.fillStyle = o.color ?? "#fff";
   ctx.textAlign = o.align ?? "center";
   ctx.textBaseline = "alphabetic";
-  ctx.fillText(s, x, y);
+  // Letter spacing trails the last letter too; shift by half of it so centred text is truly centred.
+  const sp = o.spacing ?? 0;
+  ctx.fillText(s, ctx.textAlign === "center" ? x + sp / 2 : x, y);
   ctx.restore();
 }
 
@@ -241,23 +243,32 @@ function chrome(ctx: Ctx, plan: Plan, a: Assets, s: Scene, t: number) {
       ctx.fill();
     }
   });
-  // Brand line.
-  ctx.fillStyle = grad(ctx, 64, 0, 104, 0, "#818cf8", "#c084fc");
-  rrect(ctx, 64, 118, 40, 40, 12);
+  // The brand waits for the end; up here, only the year.
+  text(ctx, a, `YEAR IN PULSE · ${plan.recap.year}`, W / 2, 140, 26, { weight: 600, spacing: 8, color: "rgba(255,255,255,0.5)" });
+  ctx.restore();
+}
+
+/** The GitPulse mark: a rounded square with the pulse line, centred on (cx, cy). */
+function logo(ctx: Ctx, cx: number, cy: number, size: number) {
+  const k = size / 40;
+  ctx.save();
+  ctx.translate(cx - size / 2, cy - size / 2);
+  ctx.scale(k, k);
+  ctx.fillStyle = grad(ctx, 0, 0, 40, 0, "#818cf8", "#c084fc");
+  rrect(ctx, 0, 0, 40, 40, 12);
   ctx.fill();
   ctx.strokeStyle = "#fff";
   ctx.lineWidth = 4;
   ctx.lineJoin = "round";
+  ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(70, 139);
-  ctx.lineTo(78, 139);
-  ctx.lineTo(82, 128);
-  ctx.lineTo(88, 150);
-  ctx.lineTo(92, 139);
-  ctx.lineTo(98, 139);
+  ctx.moveTo(6, 21);
+  ctx.lineTo(14, 21);
+  ctx.lineTo(18, 10);
+  ctx.lineTo(24, 32);
+  ctx.lineTo(28, 21);
+  ctx.lineTo(34, 21);
   ctx.stroke();
-  text(ctx, a, "GitPulse", 122, 150, 34, { align: "left", weight: 700 });
-  text(ctx, a, `Year in Pulse · ${plan.recap.year}`, W - 64, 150, 30, { align: "right", weight: 500, color: "rgba(255,255,255,0.6)" });
   ctx.restore();
 }
 
@@ -480,14 +491,14 @@ const rhythm: Draw = (ctx, plan, a, s, lt) => {
   order.forEach((d, j) => {
     const y = 820 + j * 130;
     const p = enter(lt, plan.beat * 1 + j * 0.08, 0.6);
-    const w = ((W - 420) * c.weekday_avg[d]) / max;
+    const w = ((W - 440) * c.weekday_avg[d]) / max;
     const hot = d === busy;
     text(ctx, a, WEEKDAYS[d].slice(0, 3), 100, y + 58, 40, { align: "left", weight: 600, color: hot ? "#fff" : "rgba(255,255,255,0.55)", alpha: p });
     rrect(ctx, 220, y + 14, Math.max(16, w * p), 64, 32);
     ctx.fillStyle = hot ? grad(ctx, 220, 0, 220 + w, 0, "#f472b6", "#c084fc") : "rgba(255,255,255,0.16)";
     ctx.fill();
     if (hot) glow(ctx, 220 + w * p, y + 46, 120, "#f472b6", 0.5 * p);
-    text(ctx, a, c.weekday_avg[d].toFixed(1), 240 + Math.max(16, w * p), y + 60, 34, { align: "left", weight: 600, color: "rgba(255,255,255,0.7)", alpha: enter(lt, plan.beat * 2 + j * 0.05) });
+    text(ctx, a, c.weekday_avg[d].toFixed(1), W - 100, y + 60, 34, { align: "right", weight: 600, color: "rgba(255,255,255,0.7)", alpha: enter(lt, plan.beat * 2 + j * 0.05) });
   });
   rise(ctx, a, "contributions per day, on average", W / 2, 1780, 34, enter(lt, plan.beat * 3), { weight: 500, color: "rgba(255,255,255,0.5)" });
 };
@@ -585,7 +596,7 @@ const stars: Draw = (ctx, plan, a, s, lt) => {
     const q = enter(lt, plan.beat * 3 + j * 0.15);
     const y = 1200 + j * 150;
     glass(ctx, 100, y + (1 - q) * 30, W - 200, 124, q);
-    text(ctx, a, rep.name, 150, y + 78 + (1 - q) * 30, 40, { align: "left", weight: 600, alpha: q, maxW: W - 500, minScale: 0.85 });
+    text(ctx, a, rep.name, 150, y + 78 + (1 - q) * 30, 40, { align: "left", weight: 600, alpha: q, maxW: W - 500, minScale: 1 });
     text(ctx, a, `+${comma(rep.gained)} ★`, W - 150, y + 78 + (1 - q) * 30, 42, { align: "right", weight: 800, alpha: q, color: "#fcd34d" });
   });
 };
@@ -601,8 +612,8 @@ const audience: Draw = (ctx, plan, a, s, lt) => {
   for (let j = 0; j < n; j++) {
     const q = enter(lt, s.countAt! + j * 0.04, 0.5);
     const ang = (j / n) * Math.PI * 2 + lt * 0.25;
-    const x = W / 2 + Math.cos(ang) * 420;
-    const y = 600 + Math.sin(ang) * 380;
+    const x = W / 2 + Math.cos(ang) * 400;
+    const y = 610 + Math.sin(ang) * 330;
     ctx.globalAlpha = q * 0.85;
     ctx.fillStyle = j % 3 ? "#f9a8d4" : "#c4b5fd";
     ctx.beginPath();
@@ -659,7 +670,7 @@ const languages: Draw = (ctx, plan, a, s, lt) => {
     ctx.fill();
     ctx.globalAlpha = 1;
     text(ctx, a, l.name, 200, y + 44 + (1 - q) * 30, 46, { align: "left", weight: 600, alpha: q });
-    text(ctx, a, `${Math.round(l.share * 100)}%`, W - 120, y + 44 + (1 - q) * 30, 46, { align: "right", weight: 700, alpha: q, color: "rgba(255,255,255,0.7)" });
+    text(ctx, a, `${Math.round(l.share * 100)}%`, W - 132, y + 44 + (1 - q) * 30, 46, { align: "right", weight: 700, alpha: q, color: "rgba(255,255,255,0.7)" });
   });
   const created = plan.recap.repositories.created;
   if (created)
@@ -770,7 +781,17 @@ const outro: Draw = (ctx, plan, a, s, lt) => {
     text(ctx, a, st.label, x + w / 2, y + 200 + (1 - q) * 40, 34, { weight: 500, alpha: q, color: "rgba(255,255,255,0.6)" });
   });
   const q = enter(lt, plan.beat * 4);
-  text(ctx, a, "Make yours with GitPulse", W / 2, 1400 + (1 - q) * 30, 56, { weight: 700, alpha: q });
+  // GitPulse, once, at the end: the mark and the name as one centred lockup.
+  font(ctx, a, 76, 800, -1);
+  const word = ctx.measureText("GitPulse").width;
+  const mark = 92;
+  const lx = W / 2 - (mark + 28 + word) / 2;
+  ctx.save();
+  ctx.globalAlpha = q;
+  logo(ctx, lx + mark / 2, 1270 + (1 - q) * 30, mark);
+  ctx.restore();
+  text(ctx, a, "GitPulse", lx + mark + 28, 1297 + (1 - q) * 30, 76, { align: "left", weight: 800, spacing: -1, alpha: q });
+  text(ctx, a, "Make your own Year in Pulse", W / 2, 1410 + (1 - q) * 30, 40, { weight: 500, alpha: q, color: "rgba(255,255,255,0.7)" });
   rrect(ctx, W / 2 - 360, 1460 + (1 - q) * 30, 720, 100, 50);
   ctx.globalAlpha = q;
   ctx.fillStyle = grad(ctx, W / 2 - 360, 0, W / 2 + 360, 0, "#6366f1", "#a855f7");

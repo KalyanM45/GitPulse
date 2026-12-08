@@ -101,10 +101,10 @@ const V: Record<"kick" | "clap" | "hat" | "openHat" | "crash" | "heartbeat" | "i
     osc(ctx, "triangle", 200, 0, 0.12).connect(env(ctx, out, 0.002, 0.08, 0, 0.35));
   }) as Build],
   hat: [0.12, ((ctx, out, n) => {
-    noiseSrc(ctx, n, 0, 0.06, 1.4).connect(filter(ctx, "highpass", 7500)).connect(env(ctx, out, 0.001, 0.04));
+    noiseSrc(ctx, n, 0, 0.06, 1.4).connect(filter(ctx, "highpass", 6000)).connect(filter(ctx, "lowpass", 11000)).connect(env(ctx, out, 0.001, 0.04));
   }) as Build],
   openHat: [0.35, ((ctx, out, n) => {
-    noiseSrc(ctx, n, 0, 0.3, 1.7).connect(filter(ctx, "highpass", 7500)).connect(env(ctx, out, 0.001, 0.22));
+    noiseSrc(ctx, n, 0, 0.3, 1.7).connect(filter(ctx, "highpass", 6000)).connect(filter(ctx, "lowpass", 10000)).connect(env(ctx, out, 0.001, 0.16));
   }) as Build],
   crash: [2.5, ((ctx, out, n) => {
     noiseSrc(ctx, n, 0, 2.4, 0.1).connect(filter(ctx, "highpass", 5000)).connect(env(ctx, out, 0.002, 2.2));
@@ -130,13 +130,13 @@ const V: Record<"kick" | "clap" | "hat" | "openHat" | "crash" | "heartbeat" | "i
 };
 
 const pluck = (midi: number): [number, Build] => [0.45, (ctx, out) => {
-  const lp = filter(ctx, "lowpass", 5200);
-  lp.frequency.setValueAtTime(5200, 0);
-  lp.frequency.exponentialRampToValueAtTime(700, 0.22);
+  const lp = filter(ctx, "lowpass", 3000);
+  lp.frequency.setValueAtTime(3000, 0);
+  lp.frequency.exponentialRampToValueAtTime(600, 0.22);
   lp.connect(env(ctx, out, 0.002, 0.3));
   osc(ctx, "triangle", hz(midi), 0, 0.4).connect(lp);
   const sq = ctx.createGain();
-  sq.gain.value = 0.35;
+  sq.gain.value = 0.12;
   osc(ctx, "square", hz(midi), 0, 0.4).connect(sq).connect(lp);
 }];
 
@@ -181,7 +181,7 @@ const bell = (midi: number, len: number): [number, Build] => [len + 0.2, (ctx, o
 }];
 
 const tick = (i: number): [number, Build] => [0.06, (ctx, out) => {
-  osc(ctx, "sine", 1800 + i * 40, 0, 0.05).connect(env(ctx, out, 0.001, 0.03));
+  osc(ctx, "sine", 880 + i * 20, 0, 0.05).connect(env(ctx, out, 0.001, 0.03));
 }];
 
 /** A whoosh is built around the cut: `lead` seconds of rise, then a tail. */
@@ -189,7 +189,7 @@ const whoosh = (lead: number): [number, Build] => [lead + 0.4, (ctx, out, n) => 
   const t = lead;
   const bp = filter(ctx, "bandpass", 350, 1.4);
   bp.frequency.setValueAtTime(350, 0);
-  bp.frequency.exponentialRampToValueAtTime(6500, t);
+  bp.frequency.exponentialRampToValueAtTime(4000, t);
   bp.frequency.exponentialRampToValueAtTime(1200, t + 0.25);
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, 0);
@@ -242,7 +242,7 @@ export async function renderScore(plan: Plan): Promise<AudioBuffer> {
     play(t, "kick", () => V.kick, v, "drums");
     ducks.push(t);
   };
-  const clap = (t: number, v = 0.55) => play(t, "clap", () => V.clap, v, "drums", 0.25);
+  const clap = (t: number, v = 0.38) => play(t, "clap", () => V.clap, v, "drums", 0.25);
   const hat = (t: number, open: boolean, v: number) => play(t, open ? "openHat" : "hat", () => (open ? V.openHat : V.hat), v, "drums");
   const n = (x: number) => x.toFixed(3);
 
@@ -281,12 +281,12 @@ export async function renderScore(plan: Plan): Promise<AudioBuffer> {
 
       if (s.section === "build") {
         padAt(0.06, 3000);
-        play(t0, `riser${n(bar)}`, () => riser(bar - beat * 0.25), 0.35, "sfx", 0.4);
+        play(t0, `riser${n(bar)}`, () => riser(bar - beat * 0.25), 0.22, "sfx", 0.4);
         // A snare roll speeding up: eighths, sixteenths, then thirty-seconds.
         let t = t0;
         for (const [step, until] of [[beat / 2, 2], [beat / 4, 3], [beat / 8, 3.75]] as const)
           while (t < t0 + beat * until - 1e-6) {
-            clap(t, 0.12 + ((t - t0) / bar) * 0.4);
+            clap(t, 0.08 + ((t - t0) / bar) * 0.28);
             t += step;
           }
         continue;
@@ -296,7 +296,7 @@ export async function renderScore(plan: Plan): Promise<AudioBuffer> {
       const drop = s.section === "drop";
       const fade = outro && b === s.bars - 1;
 
-      padAt(fade ? 0.05 : 0.07, drop ? 2600 : 1500);
+      padAt(fade ? 0.05 : 0.075, drop ? 1900 : 1300);
 
       if (fade) {
         // The last bar rings out: no drums, one long bass note and a bell.
@@ -315,23 +315,21 @@ export async function renderScore(plan: Plan): Promise<AudioBuffer> {
           if (i % 2 === 1) clap(t);
         }
         if (!outro) {
-          hat(t + beat / 2, true, 0.1);
-          hat(t, false, 0.08);
-          hat(t + beat * 0.25, false, 0.05);
-          hat(t + beat * 0.75, false, 0.06);
+          hat(t + beat / 2, true, 0.05);
+          hat(t, false, 0.04);
         }
       }
-      if (b === 0 && (si === 1 || drop)) play(t0, "crash", () => V.crash, 0.22, "drums", 0.4);
+      if (b === 0 && (si === 1 || drop)) play(t0, "crash", () => V.crash, 0.1, "drums", 0.4);
 
       // Bass: a note on the one, then the offbeats, the house pump.
       for (let i = 0; i < 8; i++) if (i === 0 || i % 2 === 1) bassAt(t0 + i * (beat / 2), beat * 0.45, 0.42);
 
       // Arpeggio in sixteenths, louder in the bars that stand for busier months.
-      const energy = 0.06 + 0.06 * ((months[barIndex % 12] ?? 0) / busiest);
+      const energy = 0.05 + 0.045 * ((months[barIndex % 12] ?? 0) / busiest);
       const shape = [0, 1, 2, 1, 2, 0, 1, 2];
       for (let i = 0; i < 16; i++) {
         if (outro && i % 2) continue;
-        const note = chord[shape[i % 8]] - PAD + ARP + (i >= 8 && drop ? 12 : 0);
+        const note = chord[shape[i % 8]] - PAD + ARP ;
         pluckAt(t0 + i * (beat / 4), note, i % 4 === 0 ? energy * 1.3 : energy);
       }
 
@@ -345,7 +343,7 @@ export async function renderScore(plan: Plan): Promise<AudioBuffer> {
   for (const s of plan.scenes) {
     if (s.key !== "open" && s.key !== "archetype") {
       const lead = s.key === "intro" ? 1.2 : 0.55;
-      play(s.start, `whoosh${lead}`, () => whoosh(lead), 0.32, "sfx", 0.3, 0, lead);
+      play(s.start, `whoosh${lead}`, () => whoosh(lead), 0.2, "sfx", 0.3, 0, lead);
     }
     if (s.key === "intro" || s.key === "archetype") {
       play(s.start, "impact", () => V.impact, s.key === "intro" ? 0.8 : 1, "sfx", 0.8);
@@ -356,12 +354,12 @@ export async function renderScore(plan: Plan): Promise<AudioBuffer> {
       for (let i = 0; i < count; i++) {
         // Spaced like the count-up's easing: fast, then slowing to the final value.
         const x = 1 - Math.cbrt(1 - i / count);
-        play(s.start + s.countAt + x * COUNT_LEN, `tick${i}`, () => tick(i), 0.06, "sfx");
+        play(s.start + s.countAt + x * COUNT_LEN, `tick${i}`, () => tick(i), 0.035, "sfx");
       }
     }
     if (s.key === "stars")
       [0, 3, 7, 10, 12, 15].forEach((semi, i) =>
-        play(s.start + beat * (2 + i * 0.5), `bell${ARP + 12 + semi}:1.2`, () => bell(ARP + 12 + semi, 1.2), 0.07, "music", 0.6, 0.3),
+        play(s.start + beat * (2 + i * 0.5), `bell${ARP + semi}:1.2`, () => bell(ARP + semi, 1.2), 0.07, "music", 0.6, 0.3),
       );
   }
 
@@ -506,7 +504,7 @@ async function master(plan: Plan, s: Record<"drums" | "music" | "sfx" | "rev" | 
     L[j] *= pre;
     R[j] *= pre;
   }
-  stage(-14, 3.5, 0.006, 0.2, 2.8);
+  stage(-16, 2, 0.01, 0.25, 1.7);
   await breathe();
   stage(-1.5, 30, 0.0005, 0.06, 1);
 
@@ -518,7 +516,7 @@ async function master(plan: Plan, s: Record<"drums" | "music" | "sfx" | "rev" | 
       if (m > 0.8) d[j] = Math.sign(x) * (0.8 + 0.2 * Math.tanh((m - 0.8) / 0.2));
     }
 
-  // Fade the last half second, then set the peak just under full scale.
+  // Fade the last half second, then leave headroom: pleasant, not loud.
   const f0 = Math.round(Math.max(0, plan.duration - 0.6) * SR);
   const f1 = Math.round(plan.duration * SR);
   for (let j = f0; j < len; j++) {
@@ -528,7 +526,7 @@ async function master(plan: Plan, s: Record<"drums" | "music" | "sfx" | "rev" | 
   }
   peak = 0;
   for (let j = 0; j < len; j++) peak = Math.max(peak, Math.abs(L[j]), Math.abs(R[j]));
-  const g = peak > 0 ? 0.89 / peak : 1;
+  const g = peak > 0 ? 0.75 / peak : 1;
   const buf = new AudioBuffer({ length: len, numberOfChannels: 2, sampleRate: SR });
   const bl = buf.getChannelData(0);
   const br = buf.getChannelData(1);
