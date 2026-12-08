@@ -72,7 +72,7 @@ repositories and everything else.
   full sync runs or right after one, and a failed check waits for its next place.
 
 Settings → Data syncs shows both cycles (how often, the set times in the person's
-own zone, and the next run) and how many "Sync now" are left today.
+own zone, and the next run) and how many "Sync now" are left (this week on Free, today on Pro).
 
 Details: [Sync engine](../architecture/system-design/sync-engine.md#each-accounts-set-time).
 

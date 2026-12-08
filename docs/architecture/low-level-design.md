@@ -101,7 +101,7 @@ frontend switches on `code` and shows `message`.
 | POST | `/api/github/preview` | user | Body `{access_token}`: who the token belongs to, before linking |
 | POST | `/api/github/connect` | user | Body `{access_token, confirmed}`: verified with GitHub, encrypted, stored; first sync started |
 | GET | `/api/github/sync` | user | Background sync progress `{status, step, steps[], detail, error, error_code, result}` |
-| POST | `/api/github/sync` | user | Start a background sync. `409 sync_running`; `429 sync_not_in_plan` (Free) or `429 sync_limit` (Pro, after 3 a day) |
+| POST | `/api/github/sync` | user | Start a background sync. `409 sync_running`; `429 sync_limit` once the plan's allowance is used (Free: 5 a week; Pro: 3 a day); `429 sync_not_in_plan` if a plan has none |
 | POST | `/api/github/disconnect` | user | Remove the stored token; history is kept |
 
 ### Access and admin

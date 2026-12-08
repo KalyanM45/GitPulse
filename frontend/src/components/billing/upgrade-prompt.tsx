@@ -113,7 +113,9 @@ function ComingSoon({ user, billing, close }: { user: AppUser; billing: Billing;
         <div className="text-[12px] font-medium tracking-wide text-ink-3 uppercase">Your plan</div>
         <p className="mt-1 text-[13px] text-ink-2">
           {`${PLAN_NAMES[billing.plan]}: followers & following are checked every ${audienceHours(billing)} hours, and repositories sync every ${billing.plans[billing.plan].sync_every_hours} hours.`}
-          {billing.plan === "free" && " “Sync now” isn't included."}
+          {billing.plan === "free" &&
+            billing.plans.free.manual_syncs != null &&
+            ` “Sync now” up to ${billing.plans.free.manual_syncs} times a week.`}
         </p>
       </div>
 

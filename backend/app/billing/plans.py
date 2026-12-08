@@ -1,7 +1,7 @@
 """Free, Pro and Pro Max.
 
               followers & following   repositories (full)   "Sync now"   AI repo analysis
-    Free      every 24 hours          every 48 hours        no           no
+    Free      every 24 hours          every 48 hours        5 a week     no
     Pro       every 12 hours          every 24 hours        3 a day      up to 5 repositories
     Pro Max   every 3 hours           every 24 hours        unlimited    every repository
 
@@ -11,7 +11,8 @@ following are always checked together, so the two lists never disagree.
 
 Each GitHub account has its own fixed times in its plan's cycles (schedule.py), as
 often as the best plan among the people using it allows. "A day" for the
-Sync-now cap is the day in IST (India Standard Time), midnight to midnight.
+Sync-now cap is the day in IST (India Standard Time), midnight to midnight; "a
+week" runs from Monday 00:00 IST.
 
 Admins are always Pro Max. Everyone else starts on Free. An admin can give
 someone Pro or Pro Max without paying (pro_granted, with the tier in
@@ -40,11 +41,16 @@ _RANK = {FREE: 0, PRO: 1, PRO_MAX: 2}
 # past_due keeps it while the gateway retries a failed renewal.
 PRO_STATUSES = {"active", "past_due"}
 
-# What each plan gets. None = no limit.
+# What each plan gets. None = no limit. "Sync now" presses are counted per
+# manual_window: "day" (from midnight IST) or "week" (from Monday 00:00 IST).
+DAY, WEEK = "day", "week"
 LIMITS = {
-    FREE:    {"sync_every_hours": 48, "audience_every_hours": 24, "manual_syncs_per_day": 0,    "analysis_repos": 0},
-    PRO:     {"sync_every_hours": 24, "audience_every_hours": 12, "manual_syncs_per_day": 3,    "analysis_repos": 5},
-    PRO_MAX: {"sync_every_hours": 24, "audience_every_hours": 3,  "manual_syncs_per_day": None, "analysis_repos": None},
+    FREE:    {"sync_every_hours": 48, "audience_every_hours": 24, "manual_syncs": 5,    "manual_window": WEEK,
+              "analysis_repos": 0},
+    PRO:     {"sync_every_hours": 24, "audience_every_hours": 12, "manual_syncs": 3,    "manual_window": DAY,
+              "analysis_repos": 5},
+    PRO_MAX: {"sync_every_hours": 24, "audience_every_hours": 3,  "manual_syncs": None, "manual_window": DAY,
+              "analysis_repos": None},
 }
 
 # A sync this recent counts as fresh (see is_due).
@@ -189,61 +195,84 @@ def next_scheduled_at(user: dict, now: datetime | None = None) -> datetime:
 _IST = timezone(timedelta(hours=5, minutes=30))  # no daylight saving
 
 
-def _today(now: datetime | None) -> str:
-    return _now(now).astimezone(_IST).strftime("%Y-%m-%d")
+def _window(user: dict) -> str:
+    return limits(plan_of(user))["manual_window"]
+
+
+def _window_start(window: str, now: datetime | None) -> datetime:
+    """When the current day or week began, in IST."""
+    t = _now(now).astimezone(_IST).replace(hour=0, minute=0, second=0, microsecond=0)
+    return t - timedelta(days=t.weekday()) if window == WEEK else t
+
+
+def manual_resets_at(user: dict, now: datetime | None = None) -> datetime:
+    """When this user's Sync-now count starts again: next midnight IST, or next
+    Monday 00:00 IST on a weekly allowance."""
+    window = _window(user)
+    return _window_start(window, now) + timedelta(days=7 if window == WEEK else 1)
+
+
+def _period(window: str, now: datetime | None) -> str:
+    """The key of the current counting period: "2026-12-08" for a day,
+    "week:2026-12-07" (its Monday) for a week. A plan change moves to a different
+    key, so the count starts again rather than carrying over."""
+    start = _window_start(window, now).strftime("%Y-%m-%d")
+    return f"week:{start}" if window == WEEK else start
 
 
 def manual_syncs_used(user: dict, now: datetime | None = None) -> int:
     m = user.get("manual_syncs") or {}
-    return int(m.get("count", 0)) if m.get("day") == _today(now) else 0
+    return int(m.get("count", 0)) if m.get("period") == _period(_window(user), now) else 0
 
 
 def manual_syncs_left(user: dict, now: datetime | None = None) -> int | None:
-    """Sync-now presses left today; None = no limit."""
-    cap = limits(plan_of(user))["manual_syncs_per_day"]
+    """Sync-now presses left in this day or week; None = no limit."""
+    cap = limits(plan_of(user))["manual_syncs"]
     return None if cap is None else max(0, cap - manual_syncs_used(user, now))
 
 
 def count_manual_sync(user: dict, now: datetime | None = None) -> bool:
-    """Use one of today's Sync-now presses. False if none are left (another
-    request may have used the last one since `user` was read)."""
-    cap = limits(plan_of(user))["manual_syncs_per_day"]
+    """Use one of this period's Sync-now presses. False if none are left
+    (another request may have used the last one since `user` was read)."""
+    cap = limits(plan_of(user))["manual_syncs"]
     if cap is None:
         return True
+    if cap < 1:
+        return False
     users = database.get_db()["users"]
-    today = _today(now)
-    # A new day starts the count again; otherwise add one while under the cap.
-    fresh = users.update_one({"_id": user["_id"], "manual_syncs.day": {"$ne": today}},
-                             {"$set": {"manual_syncs": {"day": today, "count": 1}}})
+    period = _period(_window(user), now)
+    # A new period starts the count again; otherwise add one while under the cap.
+    # Both are conditional updates, so two presses at once can't pass the cap.
+    fresh = users.update_one({"_id": user["_id"], "manual_syncs.period": {"$ne": period}},
+                             {"$set": {"manual_syncs": {"period": period, "count": 1}}})
     if fresh.modified_count:
-        return cap >= 1
-    more = users.update_one({"_id": user["_id"], "manual_syncs.day": today, "manual_syncs.count": {"$lt": cap}},
+        return True
+    more = users.update_one({"_id": user["_id"], "manual_syncs.period": period, "manual_syncs.count": {"$lt": cap}},
                             {"$inc": {"manual_syncs.count": 1}})
     return bool(more.modified_count)
 
 
 def refund_manual_sync(user: dict, now: datetime | None = None) -> None:
     """Give back a press whose sync didn't start (one was already running)."""
-    if limits(plan_of(user))["manual_syncs_per_day"] is None:
+    if limits(plan_of(user))["manual_syncs"] is None:
         return
     database.get_db()["users"].update_one(
-        {"_id": user["_id"], "manual_syncs.day": _today(now), "manual_syncs.count": {"$gt": 0}},
+        {"_id": user["_id"], "manual_syncs.period": _period(_window(user), now), "manual_syncs.count": {"$gt": 0}},
         {"$inc": {"manual_syncs.count": -1}})
 
 
 def sync_now_blocked(user: dict, now: datetime | None = None) -> dict | None:
     """Why "Sync now" can't run for this user ({code, message}); None = it can."""
     plan = plan_of(user)
-    if plan == FREE:
-        when = f"; your next sync is {local_time(user, next_scheduled_at(user, now))}" if user.get("_id") else ""
-        return {"code": "sync_not_in_plan",
-                "message": f"Free accounts sync automatically every 48 hours{when}. "
-                           "Upgrade to Pro to sync on demand."}
+    lim = limits(plan)
+    if lim["manual_syncs"] == 0:
+        return {"code": "sync_not_in_plan", "message": "Your plan doesn't include on-demand syncs."}
     if manual_syncs_left(user, now) == 0:
-        cap = limits(plan)["manual_syncs_per_day"]
-        midnight = (_now(now).astimezone(_IST) + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        cap, weekly = lim["manual_syncs"], lim["manual_window"] == WEEK
+        reset = local_time(user, manual_resets_at(user, now), with_day=weekly)
+        upsell = {FREE: " Pro gets 3 a day.", PRO: " Pro Max has no limit."}.get(plan, "")
         return {"code": "sync_limit",
-                "message": f"You've used today's {cap} on-demand syncs. They reset at "
-                           f"{local_time(user, midnight, with_day=False)}, and scheduled syncs keep running. "
-                           "Pro Max has no limit."}
+                "message": f"You've used {'this week' if weekly else 'today'}'s {cap} on-demand syncs. "
+                           f"They reset {'on ' if weekly else 'at '}{reset}, and scheduled syncs keep running."
+                           + upsell}
     return None

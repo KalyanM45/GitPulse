@@ -171,7 +171,7 @@ def start_sync(user: dict = Depends(require_user)):
     # Counted before starting, so two quick presses can't both use the last one.
     if not plans.count_manual_sync(user):
         raise HTTPException(429, plans.sync_now_blocked(database.get_db()["users"].find_one({"_id": user["_id"]})
-                                                        or user) or {"code": "sync_limit", "message": "No syncs left today."})
+                                                        or user) or {"code": "sync_limit", "message": "No on-demand syncs left."})
     if not sync_runner.start_job(tenant, trigger="manual", started_by=user["_id"]):
         plans.refund_manual_sync(user)
         raise HTTPException(409, {"code": "sync_running", "message": "A sync is already running."})

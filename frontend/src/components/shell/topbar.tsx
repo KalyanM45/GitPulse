@@ -12,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api";
-import { comma, formatDateTime, nextSyncReset, relativeTime, sizedAvatar } from "@/lib/format";
+import { comma, formatDateTime, relativeTime, sizedAvatar } from "@/lib/format";
+import { manualSyncsLabel } from "@/lib/plans";
 import { useProfile, useSync, useSyncWatcher } from "@/lib/hooks";
 import { SyncLine, SyncStatusText } from "./sync-progress";
 import { cn } from "@/lib/utils";
@@ -54,12 +55,12 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const { data: profile, isLoading } = useProfile();
   const sync = useSync();
   const { user, appUser, signOut, reloadAppUser } = useAuth();
-  // "Sync now" isn't in Free and is capped on Pro: say so on the button instead
+  // "Sync now" is capped on Free (a week) and Pro (a day): say so on the button instead
   // of letting them press it and be refused. (Plans apply with billing off too.)
   const syncInfo = appUser?.billing?.sync ?? null;
   const upgrade = useUpgrade();
   const blocked = syncInfo?.manual_blocked ?? null;
-  const left = syncInfo?.manual_left_today;
+  const left = syncInfo?.manual_left;
   // The demo is read-only: no Sync button there.
   const isDemo = useBasePath() === "/demo";
   // Mounted here because the Topbar is on every page of the app, so the watcher
@@ -166,7 +167,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                       ? `${blocked.message} Next automatic sync: ${formatDateTime(syncInfo!.next_scheduled_at)}.`
                       : blocked.message
                     : typeof left === "number"
-                      ? `Pull the latest data from GitHub. ${left} of ${syncInfo!.manual_per_day} left today (resets ${formatDateTime(nextSyncReset())}).`
+                      ? `Pull the latest data from GitHub. ${manualSyncsLabel(syncInfo)} (resets ${formatDateTime(syncInfo!.manual_resets_at)}).`
                       : "Pull the latest data from GitHub"
               }
             >

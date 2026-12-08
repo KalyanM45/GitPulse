@@ -362,7 +362,10 @@ def test_the_check_covers_followers_and_following_together(monkeypatch):
 @pytest.mark.parametrize("zone,abbr", [("America/New_York", "EST"), ("Asia/Kolkata", "IST"), ("Europe/London", "GMT")])
 def test_sync_now_message_uses_their_time_zone(client, zone, abbr):
     uid = make_connected_user("u1", "a@x.com", 1, "alice")
-    database.get_db()["users"].update_one({"_id": uid}, {"$set": {"timezone": zone}})
+    from app.billing import plans
+    # A Free account that has used this week's on-demand syncs: the reset time is in their zone.
+    database.get_db()["users"].update_one({"_id": uid}, {"$set": {
+        "timezone": zone, "manual_syncs": {"period": plans._period("week", None), "count": 5}}})
     r = client.post("/api/github/sync", headers=h("u1", "a@x.com"))
     assert r.status_code == 429 and abbr in r.json()["detail"]["message"]
 
