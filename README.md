@@ -1,33 +1,42 @@
-<div align="center">
+<p align="center">
+  <img src="docs/assets/header.svg" width="100%" alt="GitPulse: GitHub forgets. GitPulse doesn't. Traffic history, followers, star history, profile views and contributions on one dashboard.">
+</p>
 
-# GitPulse
+<p align="center">
+  Long-term traffic history, follower tracking and repository insights for your GitHub account, on one dashboard.<br>
+  GitHub keeps traffic for 14 days. GitPulse keeps it for good.
+</p>
 
-### GitHub forgets. GitPulse doesn't.
+<p align="center">
+  <a href="https://app.hemakalyan.dev/gitpulse/demo/dashboard"><img src="docs/assets/badges/live-demo.svg" alt="Live demo"></a>
+  <a href="https://app.hemakalyan.dev/gitpulse"><img src="docs/assets/badges/get-started-free.svg" alt="Get started, free"></a>
+</p>
 
-Long-term traffic history, follower tracking and repository insights for your GitHub account, on one dashboard.
+<p align="center">
+  <a href="https://github.com/KalyanM45/GitPulse/stargazers"><img src="https://img.shields.io/github/stars/KalyanM45/GitPulse?style=flat&logo=github&label=Stars&color=EAB308" alt="Stars"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/KalyanM45/GitPulse?style=flat&label=License&color=16A34A" alt="License: MIT"></a>
+  <a href="CONTRIBUTING.md"><img src="docs/assets/badges/prs-welcome.svg" alt="PRs welcome"></a>
+  <a href="https://github.com/sponsors/KalyanM45"><img src="docs/assets/badges/sponsor.svg" alt="Sponsor"></a>
+</p>
 
-[![Live demo](https://img.shields.io/badge/Live_demo-app.hemakalyan.dev-4f8ef7?style=for-the-badge&logo=vercel&logoColor=white)](https://app.hemakalyan.dev/gitpulse/demo/dashboard)
-[![Get started](https://img.shields.io/badge/Get_started-free-22c55e?style=for-the-badge&logo=github&logoColor=white)](https://app.hemakalyan.dev/gitpulse)
+<p align="center">
+  <img src="docs/assets/badges/next-js-15.svg" alt="Next.js 15">
+  <img src="docs/assets/badges/react-19.svg" alt="React 19">
+  <img src="docs/assets/badges/typescript.svg" alt="TypeScript">
+  <img src="docs/assets/badges/python-3-13.svg" alt="Python 3.13">
+  <img src="docs/assets/badges/fastapi.svg" alt="FastAPI">
+  <img src="docs/assets/badges/mongodb.svg" alt="MongoDB">
+  <img src="docs/assets/badges/aws-lambda.svg" alt="AWS Lambda">
+  <img src="docs/assets/badges/firebase-auth.svg" alt="Firebase Auth">
+</p>
 
-[![License: MIT](https://img.shields.io/github/license/KalyanM45/GitPulse?style=flat-square&color=green)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/KalyanM45/GitPulse?style=flat-square&logo=github&color=yellow)](https://github.com/KalyanM45/GitPulse/stargazers)
-[![Open issues](https://img.shields.io/github/issues/KalyanM45/GitPulse?style=flat-square&logo=github)](https://github.com/KalyanM45/GitPulse/issues)
-[![Last commit](https://img.shields.io/github/last-commit/KalyanM45/GitPulse/main?style=flat-square&logo=git&logoColor=white)](https://github.com/KalyanM45/GitPulse/commits/main)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](CONTRIBUTING.md)
-[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-db61a2?style=flat-square&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/KalyanM45)
-
-![Next.js](https://img.shields.io/badge/Next.js_15-000000?style=flat-square&logo=nextdotjs&logoColor=white)
-![React](https://img.shields.io/badge/React_19-20232a?style=flat-square&logo=react&logoColor=61dafb)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?style=flat-square&logo=typescript&logoColor=white)
-![Python](https://img.shields.io/badge/Python_3.13-3776ab?style=flat-square&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
-![MongoDB](https://img.shields.io/badge/MongoDB-47a248?style=flat-square&logo=mongodb&logoColor=white)
-![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-ff9900?style=flat-square&logo=awslambda&logoColor=white)
-![Firebase](https://img.shields.io/badge/Firebase_Auth-dd2c00?style=flat-square&logo=firebase&logoColor=white)
-
-[Live demo](https://app.hemakalyan.dev/gitpulse/demo/dashboard) · [Documentation](docs/README.md) · [Roadmap](docs/product/future-scope.md) · [Report a bug](https://github.com/KalyanM45/GitPulse/issues/new) · [Suggest an idea](https://github.com/KalyanM45/GitPulse/discussions/new?category=ideas)
-
-</div>
+<p align="center">
+  <a href="https://app.hemakalyan.dev/gitpulse/demo/dashboard"><b>Live demo</b></a> ·
+  <a href="docs/README.md"><b>Documentation</b></a> ·
+  <a href="docs/product/future-scope.md"><b>Roadmap</b></a> ·
+  <a href="https://github.com/KalyanM45/GitPulse/issues/new"><b>Report a bug</b></a> ·
+  <a href="https://github.com/KalyanM45/GitPulse/discussions/new?category=ideas"><b>Suggest an idea</b></a>
+</p>
 
 ---
 
