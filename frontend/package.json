@@ -23,6 +23,7 @@
     "firebase": "^13.2.0",
     "framer-motion": "^12.4.0",
     "lucide-react": "^0.475.0",
+    "mediabunny": "^1.66.5",
     "next": "^15.1.7",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

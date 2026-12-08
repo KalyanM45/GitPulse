@@ -411,9 +411,3 @@ html[data-motion="off"] .landing-cell,
 html[data-motion="off"] .landing-pulse {
   display: none;
 }
-
-/* Year in Pulse: the story's progress bar doubles as its timer. */
-@keyframes pulse-progress {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}

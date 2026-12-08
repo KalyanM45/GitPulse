@@ -1,13 +1,12 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Clock, Eye, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
+import { Clock, Eye, ShieldCheck, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { avatarDataUrl, cardPng, shareCardSvg } from "@/components/pulse/share-card";
 import { ShareActions, ShareCardPreview } from "@/components/pulse/share";
-import { PulseStory } from "@/components/pulse/story";
-import { Button } from "@/components/ui/button";
+import { PulseVideo } from "@/components/pulse/video/player";
 import { Panel } from "@/components/ui/card";
 import { QueryGate } from "@/components/ui/error-state";
 import { EmptyState, PageHeading, Skeleton } from "@/components/ui/primitives";
@@ -18,12 +17,11 @@ import { cn } from "@/lib/utils";
 const WHY = [
   { icon: Eye, title: "Traffic GitHub throws away", body: "Views and clones GitHub keeps for only 14 days, added up across the whole year." },
   { icon: Clock, title: "Followers over time", body: "Who arrived and who left, from the history GitPulse records on every sync." },
-  { icon: ShieldCheck, title: "Private by default", body: "Your recap and its image are made from your own data, on this page. Nothing is posted until you share it." },
+  { icon: ShieldCheck, title: "Private by default", body: "Your video and card are made from your own data, on your device. Nothing is uploaded or posted until you share it." },
 ];
 
 export default function PulsePage() {
   const [year, setYear] = useState<number | undefined>();
-  const [run, setRun] = useState(0);
   const pulse = usePulse(year);
   const profile = useProfile();
   const r = pulse.data;
@@ -52,7 +50,7 @@ export default function PulsePage() {
     <div className="space-y-8">
       <PageHeading
         title="Year in Pulse"
-        description="Your year on GitHub as a story: contributions, and the traffic, stars and followers only GitPulse keeps."
+        description="Your year on GitHub as a short film with its own soundtrack: contributions, and the traffic, stars and followers only GitPulse keeps."
         action={
           r && (
             <div className="flex items-center gap-2">
@@ -77,9 +75,6 @@ export default function PulsePage() {
                   ))}
                 </div>
               )}
-              <Button size="sm" onClick={() => setRun((n) => n + 1)}>
-                <RotateCcw className="size-3.5" /> Replay
-              </Button>
             </div>
           )
         }
@@ -101,7 +96,9 @@ export default function PulsePage() {
           </Panel>
         ) : (
           <div className="grid items-start gap-8 lg:grid-cols-[auto_minmax(0,1fr)]">
-            <PulseStory key={`${r.year}-${run}`} recap={r} profile={p} cardSvg={svg} png={png} />
+            <div className="w-full lg:w-[380px]">
+              <PulseVideo key={r.year} recap={r} profile={p} />
+            </div>
 
             <div className="space-y-6">
               <Panel className="p-6">
@@ -134,7 +131,8 @@ export default function PulsePage() {
               </div>
 
               <p className="text-[12.5px] text-ink-3">
-                Tap the right of the story to skip, the left to go back, and hold to pause. Arrow keys work too.
+                The video is 9:16 with its own soundtrack, composed from your year: the tempo follows how often you were active
+                and the key follows your personality. It&apos;s made on your device and nothing is uploaded.
               </p>
             </div>
           </div>

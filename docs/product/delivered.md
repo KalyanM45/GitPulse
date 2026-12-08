@@ -113,15 +113,24 @@ Both are public, so the dialog reminds people not to include private details.
 
 ## Year in Pulse
 
-A yearly recap played as a story, with a share card at the end. Pick any year
-with data; the current year shows the year so far.
+A yearly recap as a one-minute vertical video with its own soundtrack, and a
+share card. Pick any year with data; the current year shows the year so far.
 
-**Slides**, each shown only when there is data for it: contributions by month,
+**Scenes**, each shown only when there is data for it: contributions by month,
 the year's calendar and longest streak, the busiest weekday, repository views and
 clones, stars gained, followers gained and lost, top languages, and a GitHub
 personality (for example The Marathoner, The Star Magnet or The Weekend Builder)
-with the reason it was chosen. Tap or use the arrow keys to move, hold or press
-Space to pause. Motion is reduced when the system asks for it.
+with the reason it was chosen. It plays in the page with a seek bar and mute.
+
+**Soundtrack:** composed from the year itself. The tempo follows how often you
+were active, the key follows the personality, a weekend-heavy year gets a
+half-time groove, and the arpeggio's energy follows the monthly contributions.
+Cuts, count-ups and the personality reveal land on the beat.
+
+**Download and share:** a 1080 × 1920 MP4 (H.264 and AAC where the browser
+supports them) for Reels, Shorts, TikTok, Stories and LinkedIn. It is made on the
+device, so nothing is uploaded; Share video uses the device's share sheet where
+available, otherwise it downloads.
 
 **What GitHub doesn't keep:** GitHub shows traffic for the last 14 days only.
 The recap adds up every day GitPulse recorded, and says from which day figures
