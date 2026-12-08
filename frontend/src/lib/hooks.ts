@@ -39,6 +39,7 @@ export const keys = {
   reposOverview: ["repos-overview"] as const,
   contributions: ["contributions"] as const,
   insights: (days: InsightRange) => ["insights", days] as const,
+  pulse: (year: number | undefined) => ["pulse", year ?? "latest"] as const,
   contributionYear: (y: number) => ["contributions", y] as const,
   audience: (view: AudienceView, args: ListArgs) => ["audience", view, args] as const,
   repos: (args: RepoListArgs) => ["repos", args] as const,
@@ -86,6 +87,15 @@ export const useInsights = (days: InsightRange) =>
     queryKey: keys.insights(days),
     queryFn: ({ signal }) => api.insights(days, signal),
     placeholderData: keepPreviousData,
+  });
+
+/** Year in Pulse for `year` (undefined = the latest year). */
+export const usePulse = (year: number | undefined) =>
+  useQuery({
+    queryKey: keys.pulse(year),
+    queryFn: ({ signal }) => api.pulse(year, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
   });
 
 export const useContributions = () => {

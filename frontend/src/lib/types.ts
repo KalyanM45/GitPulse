@@ -468,3 +468,71 @@ export interface Insights {
   };
   last_sync: string | null;
 }
+
+/* ── Year in Pulse ─────────────────────────────────────────────────────────── */
+
+export type PulseArchetype =
+  | "marathoner"
+  | "metronome"
+  | "weekend_builder"
+  | "collaborator"
+  | "star_magnet"
+  | "crowd_puller"
+  | "connector"
+  | "builder"
+  | "spark";
+
+export interface PulseRecap {
+  year: number;
+  years: number[];
+  /** Last day counted: Dec 31, or today for the current year. */
+  through: string;
+  complete: boolean;
+  login: string;
+  contributions: {
+    total: number;
+    commits: number;
+    prs: number;
+    issues: number;
+    reviews: number;
+    private: number;
+    active_days: number;
+    days: number;
+    longest_streak: number;
+    longest_start: string | null;
+    longest_end: string | null;
+    monthly: number[];
+    best_month: number | null;
+    weekday_avg: number[];
+    busiest_weekday: number | null;
+    best_day: { date: string; count: number } | null;
+    calendar: { offset: number; levels: number[] };
+  } | null;
+  reach: {
+    views: number;
+    visitors: number;
+    clones: number;
+    tracking_since: string;
+    recorded_days: number;
+    monthly: (number | null)[];
+    peak_day: { date: string; views: number };
+    top_repos: { name: string; views: number; clones: number; language: string | null }[];
+  } | null;
+  stars: {
+    gained: number;
+    total: number;
+    top_repos: { name: string; gained: number; stars: number }[];
+    by_month: (number | null)[];
+  } | null;
+  audience: {
+    followers: number;
+    gained: number;
+    lost: number;
+    net: number;
+    tracking_since: string;
+    profile_views: number | null;
+    profile_views_since: string | null;
+  } | null;
+  repositories: { created: number; languages: { name: string; share: number }[] };
+  archetype: { key: PulseArchetype; reason: string };
+}

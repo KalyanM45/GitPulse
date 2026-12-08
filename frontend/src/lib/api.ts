@@ -1,4 +1,5 @@
 import type {
+  PulseRecap,
   Attention,
   ContributionsByRepo,
   ContributionsSummary,
@@ -181,6 +182,9 @@ export const api = {
 
   insights: (days: InsightRange, signal?: AbortSignal) =>
     get<Insights>(`/insights?days=${days}`, signal),
+
+  pulse: (year: number | undefined, signal?: AbortSignal) =>
+    get<PulseRecap>(`/pulse${query({ year })}`, signal),
 
   syncStatus: (signal?: AbortSignal) => get<SyncStatus>("/sync-status", signal),
 

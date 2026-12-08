@@ -12,6 +12,7 @@ for anything large, so the approach can be agreed. Finished items move to
 | [Platform and infrastructure](#platform-and-infrastructure) | Terraform, per-environment OAuth apps, deploy checks, CI updates |
 | [Security](#security) | Content-Security-Policy, origin-verified API, read-only GitHub App, key rotation, account deletion |
 | [Performance and scale](#performance-and-scale) | Demo caching, lighter syncs, smaller bundles |
+| [Developer growth](#developer-growth) | README stat badges, public profiles, comparing your repositories, weekly digest, milestone alerts, friend comparison and leaderboards, an AI growth coach |
 | [Experience and polish](#experience-and-polish) | Payments UX, page titles and link previews, accessibility, visual smoothness |
 
 ---
@@ -207,6 +208,54 @@ answers most requests, and rate-limit it per IP.
 Count active time from the presence check-in and user-initiated requests only (not
 background polling), and record each 2-minute block once per session even when
 several requests arrive together.
+
+---
+
+## Developer growth
+
+GitPulse keeps history GitHub throws away. These items turn that history into
+reasons to come back and something worth sharing, starting with
+[Year in Pulse](delivered.md#year-in-pulse). The rule for all of them: nothing
+about an account is public unless its owner switches it on.
+
+### 20. README stat badges
+Live badges for a profile or repository README: stars gained this month,
+followers, repository views, longest streak. Served as cached SVGs from stored
+figures, so a busy README costs no GitHub calls. Each badge links back to
+GitPulse.
+
+### 21. Public profiles (opt-in)
+A shareable page per account, off by default, showing only the sections its owner
+picks (for example the archetype, streak and star growth, never private
+repositories). Gives Year in Pulse and badges somewhere to link to.
+
+### 22. Compare your own repositories
+Two or three of your repositories side by side: views, clones, stars and
+contributors over the same period, to see what actually draws people in.
+
+### 23. Weekly digest
+A short email each week: new stars and followers, traffic peaks, the repository
+that grew most. Needs an email provider and an unsubscribe link on every message;
+sent only to accounts that opt in.
+
+### 24. Milestone alerts
+A note when a repository passes a star milestone (100, 500, 1,000), a traffic
+spike starts, or a streak is about to end. In-app first, then by email with the
+digest.
+
+### 25. Friend comparison and leaderboards (opt-in)
+Compare growth with friends who also opted in, and optional leaderboards (by
+language or country) built only from public profiles. Ranked on growth, not raw
+totals, so newer developers can place.
+
+### 26. An AI growth coach
+Plain-language suggestions from your own history: which repositories are gaining
+attention, when your audience is most active, what changed before a spike. Builds
+on the [AI repository reports](#5-ai-repository-reports).
+
+**Storage:** daily figures for many accounts add up. Badges and leaderboards read
+from summaries kept per account, not from raw daily rows, so storage grows with
+accounts rather than with days.
 
 ---
 

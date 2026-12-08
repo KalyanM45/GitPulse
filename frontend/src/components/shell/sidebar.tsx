@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, BookMarked, CreditCard, LayoutDashboard, Settings, ShieldCheck, Users, X } from "lucide-react";
+import { Activity, BookMarked, CreditCard, LayoutDashboard, Settings, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
@@ -16,6 +16,7 @@ const NAV = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/audience", label: "Audience", icon: Users },
   { href: "/repositories", label: "Repositories", icon: BookMarked },
+  { href: "/pulse", label: "Year in Pulse", icon: Sparkles, fresh: true },
 ];
 
 const BILLING_NAV = { href: "/billing", label: "Billing", icon: CreditCard };
@@ -35,14 +36,14 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
         ...(appUser ? [appUser.billing?.enabled ? BILLING_NAV : PLANS_SOON_NAV, SETTINGS_NAV] : []),
         ...(appUser?.is_admin ? [ADMIN_NAV] : []),
       ];
-  const items = [...NAV, ...extra].map((item: { href: string; label: string; icon: typeof Users; soon?: boolean }) => ({
+  const items = [...NAV, ...extra].map((item: { href: string; label: string; icon: typeof Users; soon?: boolean; fresh?: boolean }) => ({
     ...item,
     href: `${base}${item.href}`,
   }));
 
   return (
     <nav className="flex flex-col gap-0.5 px-3" aria-label="Primary">
-      {items.map(({ href, label, icon: Icon, soon }) => {
+      {items.map(({ href, label, icon: Icon, soon, fresh }) => {
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
           <Link
@@ -72,6 +73,11 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
               )}
             />
             {label}
+            {fresh && (
+              <span className="ml-auto rounded-full bg-[linear-gradient(90deg,#818cf8,#c084fc)] px-1.5 py-px text-[10.5px] font-semibold text-white">
+                New
+              </span>
+            )}
             {soon && (
               <span className="ml-auto rounded-full border border-hairline px-1.5 py-px text-[10.5px] font-medium text-ink-3">
                 Soon

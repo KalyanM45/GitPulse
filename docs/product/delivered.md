@@ -9,6 +9,7 @@ is in [Future Scope](future-scope.md).
 | [Each account's own sync time](#each-accounts-own-sync-time) | Settings → Data syncs |
 | [Sync history](#sync-history) | Settings → Data syncs |
 | [Bug reports and ideas](#bug-reports-and-ideas) | Sidebar → Report an issue |
+| [Year in Pulse](#year-in-pulse) | Sidebar → Year in Pulse |
 
 ---
 
@@ -107,3 +108,31 @@ GitHub in a new tab:
   ideas can be discussed and voted on.
 
 Both are public, so the dialog reminds people not to include private details.
+
+---
+
+## Year in Pulse
+
+A yearly recap played as a story, with a share card at the end. Pick any year
+with data; the current year shows the year so far.
+
+**Slides**, each shown only when there is data for it: contributions by month,
+the year's calendar and longest streak, the busiest weekday, repository views and
+clones, stars gained, followers gained and lost, top languages, and a GitHub
+personality (for example The Marathoner, The Star Magnet or The Weekend Builder)
+with the reason it was chosen. Tap or use the arrow keys to move, hold or press
+Space to pause. Motion is reduced when the system asks for it.
+
+**What GitHub doesn't keep:** GitHub shows traffic for the last 14 days only.
+The recap adds up every day GitPulse recorded, and says from which day figures
+were tracked when that is after January 1.
+
+**Share card:** a 1080 × 1350 image (LinkedIn, X, Instagram) with the
+personality, up to six figures and the year's calendar. It is drawn in the
+browser from the recap, so nothing is uploaded; Share uses the device's share
+sheet where available, otherwise Download, Copy text, X and LinkedIn.
+
+**How it works:** `GET /api/pulse?year=` builds the recap from stored data, with
+the same calculations as the dashboard, and makes no GitHub calls. Responses are
+cached privately for five minutes. The demo shows the demo account's recap, with
+private repositories left out.
