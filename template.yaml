@@ -135,6 +135,22 @@ Parameters:
     Description: >
       false keeps the scheduled syncs off (dev), so a dev copy never spends the
       GitHub API quota it shares with prod. Syncs started from the app still run.
+  SyncMaxRunning:
+    Type: Number
+    Default: 40
+    MinValue: 1
+    MaxValue: 100
+    Description: >
+      Full syncs allowed to run at once; more wait in line. Each holds up to 5
+      database connections, so keep it well under the cluster's connection limit.
+  WorkerMaxConcurrency:
+    Type: Number
+    Default: 50
+    MinValue: 5
+    Description: >
+      Reserved concurrency of the sync worker: a hard ceiling above
+      SyncMaxRunning (room for the scheduled runs) so it can't take the account's
+      whole Lambda concurrency.
 
   # ── CloudWatch ──
   LogRetentionDays:
@@ -193,6 +209,7 @@ Globals:
         # Fixed name (not !Ref WorkerFunction) so the worker can name itself
         # without a circular reference.
         SYNC_WORKER_FUNCTION: !Sub ${AWS::StackName}-worker
+        SYNC_MAX_RUNNING: !Ref SyncMaxRunning
 
 Resources:
   # ── API ─────────────────────────────────────────────────────────────────────
@@ -237,6 +254,7 @@ Resources:
       Handler: app.lambda_handler.worker
       MemorySize: 512
       Timeout: 900
+      ReservedConcurrentExecutions: !Ref WorkerMaxConcurrency
       LoggingConfig:
         LogGroup: !Ref WorkerLogGroup
       EventInvokeConfig:

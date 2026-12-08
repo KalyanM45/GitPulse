@@ -96,7 +96,7 @@ cycles.
 The dispatcher, every 5 minutes:
 - reads only the accounts due now (`next_at` is indexed);
 - starts them Pro Max first, then Pro, then Free, with at most `SYNC_MAX_RUNNING`
-  (default 10) running at once; the rest wait for the next run;
+  (default 40) running at once; the rest wait for the next run;
 - claims each one with a conditional update on `next_at`, so two runs can't start
   the same account;
 - sets the next time to the next place after now, so a late start never shifts the

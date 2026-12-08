@@ -71,7 +71,7 @@ FIELDS = {FULL: ("offset", "next_at"), AUDIENCE: ("a_offset", "a_next_at")}
 _RANK = {plans.PRO_MAX: 0, plans.PRO: 1, plans.FREE: 2}
 
 # Syncs allowed to run at once (scheduled and on-demand together).
-MAX_RUNNING = int(os.getenv("SYNC_MAX_RUNNING", "10"))
+MAX_RUNNING = int(os.getenv("SYNC_MAX_RUNNING", "40"))
 RETRY_AFTER = timedelta(minutes=30)
 # A sync that finished this shortly before its place counts for it (someone
 # pressed Sync now at 11:50; the 12:00 sync needn't repeat it).

@@ -58,7 +58,7 @@ repositories and everything else.
   to the new plan's cycle.
 - **Dispatcher:** runs every 5 minutes and starts only the accounts that are due,
   Pro Max first, then Pro, then Free, with at most `SYNC_MAX_RUNNING` (default
-  10) running at once. The rest start on the next run.
+  40) running at once. The rest start on the next run.
 - **A place sets when a sync starts, not how long it may take.** A large account
   can run well past 5 minutes.
 - **Safety:** each due account is claimed with a conditional update before it
