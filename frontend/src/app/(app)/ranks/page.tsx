@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
 import { axisProps, gridProps, TipBox } from "@/components/dashboard/charts";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/data-table";
 import { QueryGate } from "@/components/ui/error-state";
 import { Tabs, TabsList, TabsTrigger, Tooltip } from "@/components/ui/overlays";
 import { EmptyState, PageHeading, Skeleton } from "@/components/ui/primitives";
@@ -137,7 +138,7 @@ function Content({ r }: { r: Ranks }) {
           country and city.
         </p>
       )}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Leaderboard r={r} />
         <Insights r={r} />
       </div>
@@ -185,32 +186,59 @@ function Tiles({ tiles }: { tiles: Tile[] }) {
 /** Days of world ranks before the rank-over-time chart shows. */
 const CHART_DAYS = 7;
 
+const BOARD_PAGE = 10;
+
 /**
- * Leaderboards by followers, one tab a place: your own row pinned on top, then
- * the top ten and the accounts just above and below you.
+ * The top 100 by followers, one tab a place, ten a page. Your own place sits on
+ * top: where you are in the list, or how far it is to get in.
  */
 function Leaderboard({ r }: { r: Ranks }) {
   const f = r.followers;
-  const tabs = [
-    { key: "world", label: "World", board: r.boards?.world },
-    { key: "country", label: f?.country?.name, board: r.boards?.country },
-    { key: "region", label: f?.region?.name, board: r.boards?.region },
-  ].filter((t): t is { key: string; label: string; board: RankBoard } => !!t.label && !!t.board?.near.length);
+  const tabs = useMemo(
+    () =>
+      [
+        { key: "world", label: "World", rank: f?.world, board: r.boards?.world },
+        { key: "country", label: f?.country?.name, rank: f?.country?.rank, board: r.boards?.country },
+        { key: "region", label: f?.region?.name, rank: f?.region?.rank, board: r.boards?.region },
+      ].filter(
+        (t): t is { key: string; label: string; rank: number; board: RankBoard } =>
+          !!t.label && t.rank != null && !!t.board?.top?.length,
+      ),
+    [r.boards, f],
+  );
   const [tab, setTab] = useState("world");
+  const [page, setPage] = useState(1);
   const current = tabs.find((t) => t.key === tab) ?? tabs[0];
-  const me = current?.board.near.find((u) => u.you);
-  // Places between the last of the top ten and the first account near you.
-  const lastTop = current?.board.top.at(-1);
-  const gap = lastTop && current ? current.board.near[0].rank - lastTop.rank - 1 : 0;
+
+  if (!current || !f)
+    return (
+      <Panel>
+        <PanelHeader title="Top 100 by followers" />
+        <p className="mx-6 mb-6 rounded-[8px] border border-dashed border-hairline-strong px-6 py-16 text-center text-[13px] text-ink-3">
+          The leaderboard fills in at the next sync.
+        </p>
+      </Panel>
+    );
+
+  const rows = current.board.top;
+  const mine = rows.findIndex((u) => u.you);
+  const last = rows.at(-1)!;
+  const shown = rows.slice((page - 1) * BOARD_PAGE, page * BOARD_PAGE);
 
   return (
-    <Panel>
+    <Panel className="overflow-hidden">
       <PanelHeader
-        title="Leaderboard by followers"
-        description="The top accounts and the ones right around you"
+        title="Top 100 by followers"
+        description={current.key === "world" ? "Every GitHub account" : `Accounts in ${current.label}`}
         action={
           tabs.length > 1 && (
-            <Tabs value={current.key} onValueChange={setTab}>
+            <Tabs
+              value={current.key}
+              onValueChange={(v) => {
+                setTab(v);
+                setPage(1);
+              }}
+            >
               <TabsList>
                 {tabs.map((t) => (
                   <TabsTrigger key={t.key} value={t.key}>
@@ -222,63 +250,71 @@ function Leaderboard({ r }: { r: Ranks }) {
           )
         }
       />
-      {!current ? (
-        <div className="mx-6 mb-6 flex h-56 items-center justify-center rounded-[8px] border border-dashed border-hairline-strong px-6">
-          <p className="max-w-sm text-center text-[13px] leading-relaxed text-ink-3">
-            The leaderboard fills in at the next sync: the top accounts by followers and the ones right around you.
-          </p>
+
+      {/* Your place, always on top */}
+      <div className="mx-6 mb-4 flex items-center gap-4 rounded-[10px] border border-indigo-lift/25 bg-indigo-lift/[0.06] px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] text-ink-3">Your place</p>
+          <p className="figure mt-0.5 text-[22px] leading-none font-medium text-ink">#{comma(current.rank)}</p>
         </div>
-      ) : (
-        <div className="px-3 pb-4">
-          {/* With the top ten first, your own row is pinned above them to be seen first. */}
-          {me && current.board.top.length > 0 && (
-            <div className="mb-2">
-              <BoardRow u={me} pinned />
-            </div>
+        <p className="min-w-0 flex-[2] text-right text-[12.5px] leading-snug text-ink-2">
+          {mine >= 0 ? (
+            <>
+              In the top 100 with {comma(f.count)} followers.{" "}
+              <button
+                type="button"
+                onClick={() => setPage(Math.floor(mine / BOARD_PAGE) + 1)}
+                className="font-medium text-indigo-lift hover:underline"
+              >
+                Show me
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="figure font-medium text-ink">{comma(Math.max(1, last.followers - f.count + 1))}</span>{" "}
+              more followers to enter the top 100
+            </>
           )}
-          <ol>
-            {current.board.top.map((u) => (
-              <BoardRow key={u.login} u={u} />
-            ))}
-            {gap > 0 && (
-              <li aria-hidden className="flex items-center gap-3 px-3 py-1.5 text-ink-3">
-                <span className="h-px flex-1 bg-hairline" />
-                <span className="text-[11.5px]">{comma(gap)} more</span>
-                <span className="h-px flex-1 bg-hairline" />
-              </li>
-            )}
-            {current.board.near.map((u) => (
-              <BoardRow key={u.login} u={u} />
-            ))}
-          </ol>
-        </div>
-      )}
+        </p>
+      </div>
+
+      <ol className="border-t border-hairline">
+        {shown.map((u) => (
+          <BoardRow key={u.login} u={u} lead={rows[0].followers} />
+        ))}
+      </ol>
+      <Pagination page={page} perPage={BOARD_PAGE} total={rows.length} onPage={setPage} />
     </Panel>
   );
 }
 
-function BoardRow({ u, pinned }: { u: RankBoardRow; pinned?: boolean }) {
-  const Row = pinned ? "div" : "li";
+function BoardRow({ u, lead }: { u: RankBoardRow; lead: number }) {
   return (
-    <Row
+    <li
       className={cn(
-        "flex items-center gap-3 rounded-[8px] px-3 py-1.5",
-        u.you && "bg-indigo-lift/10",
-        pinned && "border border-indigo-lift/30 py-2.5",
+        "flex items-center gap-3 border-b border-hairline px-6 py-2 last:border-b-0",
+        u.you && "bg-indigo-lift/[0.07]",
       )}
     >
       <span
         className={cn(
-          "figure w-14 shrink-0 text-right text-[12.5px] tabular-nums",
-          u.rank <= 3 && !u.you ? "font-medium text-ink" : "text-ink-3",
-          u.you && "font-medium text-indigo-lift",
+          "figure w-9 shrink-0 text-[13px] tabular-nums",
+          u.you ? "font-medium text-indigo-lift" : u.rank <= 3 ? "font-medium text-ink" : "text-ink-3",
         )}
       >
-        {u.rank === 1 && !u.you ? <Crown className="ml-auto size-3.5 text-amber-500" aria-label="#1" /> : `#${comma(u.rank)}`}
+        {u.rank}
       </span>
       {u.avatar_url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={sizedAvatar(u.avatar_url, 24)} alt="" className="size-6 shrink-0 rounded-full bg-hairline" loading="lazy" />
+        <img
+          src={sizedAvatar(u.avatar_url, 24)}
+          alt=""
+          width={24}
+          height={24}
+          loading="lazy"
+          decoding="async"
+          className="size-6 shrink-0 rounded-full bg-hairline"
+        />
       ) : (
         <span className="size-6 shrink-0 rounded-full bg-hairline" />
       )}
@@ -286,14 +322,25 @@ function BoardRow({ u, pinned }: { u: RankBoardRow; pinned?: boolean }) {
         href={`https://github.com/${u.login}`}
         target="_blank"
         rel="noreferrer"
-        className="min-w-0 flex-1 truncate text-[13px] text-ink hover:underline"
+        className="group min-w-0 flex-1 truncate text-[13px]"
       >
-        {u.name || u.login}
+        <span className="text-ink group-hover:underline">{u.name || u.login}</span>
         {u.name && u.name !== u.login && <span className="ml-1.5 text-ink-3">@{u.login}</span>}
-        {u.you && <span className="ml-1.5 text-[11.5px] font-medium text-indigo-lift">You</span>}
+        {u.you && (
+          <span className="ml-2 rounded-full bg-indigo-lift/15 px-1.5 py-px text-[11px] font-medium text-indigo-lift">
+            You
+          </span>
+        )}
       </a>
-      <span className="figure shrink-0 text-[12.5px] text-ink-2 tabular-nums">{comma(u.followers)}</span>
-    </Row>
+      {/* Followers against the #1 account: how steep the table is at a glance */}
+      <span className="hidden h-1 w-24 shrink-0 overflow-hidden rounded-full bg-hairline sm:block">
+        <span
+          className={cn("block h-full rounded-full", u.you ? "bg-indigo-lift" : "bg-ink-3/50")}
+          style={{ width: `${Math.max(2, (u.followers / lead) * 100)}%` }}
+        />
+      </span>
+      <span className="figure w-20 shrink-0 text-right text-[13px] text-ink-2 tabular-nums">{comma(u.followers)}</span>
+    </li>
   );
 }
 

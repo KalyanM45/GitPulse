@@ -648,7 +648,7 @@ export interface Ranks {
     repos: Record<string, number>;
   }[];
   min_repo_stars: number;
-  /** Accounts by followers around you and at the top, per place; null before the first time */
+  /** The top 100 by followers, per place; null before the first time */
   boards: {
     world: RankBoard | null;
     country?: RankBoard | null;
@@ -666,8 +666,9 @@ export interface RankBoardRow {
   you?: boolean;
 }
 
-/** The top ten (empty when you're near the top) and the accounts just above and below you, you included */
+/** The top 100 by followers in one place, you among them when there */
 export interface RankBoard {
   top: RankBoardRow[];
-  near: RankBoardRow[];
+  /** False when many accounts share the last follower count and some were left out */
+  complete: boolean;
 }
