@@ -14,6 +14,11 @@ export interface Column<T> {
   width?: number;
   minWidth?: number;
   align?: "left" | "right";
+  /** false: left out on phones (under 640px), where the table fits the screen
+   *  instead of scrolling sideways. */
+  mobile?: boolean;
+  /** Width on phones, when narrower than `width`. */
+  mobileWidth?: number;
   cell: (row: T, index: number) => ReactNode;
 }
 
@@ -25,7 +30,7 @@ export interface Column<T> {
  * announced correctly to screen readers.
  */
 export function DataTable<T>({
-  columns,
+  columns: allColumns,
   rows,
   loading,
   skeletonRows = 8,
@@ -41,6 +46,9 @@ export function DataTable<T>({
   onRowClick?: (row: T) => void;
   rowKey: (row: T, index: number) => string;
 }) {
+  // Phones get only the columns that fit, so nothing is cut off at the edge.
+  const narrow = useNarrow();
+  const columns = narrow ? allColumns.filter((c) => c.mobile !== false) : allColumns;
   const [widths, setWidths] = useState<Record<string, number>>(() =>
     Object.fromEntries(columns.filter((c) => c.width).map((c) => [c.id, c.width!])),
   );
@@ -83,8 +91,8 @@ export function DataTable<T>({
   const flexMin = (c: Column<T>) => c.minWidth ?? 200;
   const template = columns
     .map((c) => {
-      const w = widths[c.id] ?? c.width;
-      return w ? `${w}px` : `minmax(${flexMin(c)}px,1fr)`;
+      const w = narrow ? (c.mobileWidth ?? c.width) : (widths[c.id] ?? c.width);
+      return w ? `${w}px` : narrow ? "minmax(0,1fr)" : `minmax(${flexMin(c)}px,1fr)`;
     })
     .join(" ");
   // Wide enough for every column, the gaps (gap-4) and the row padding; narrower
@@ -94,7 +102,7 @@ export function DataTable<T>({
 
   return (
     <div className="overflow-x-auto">
-      <div role="table" style={{ minWidth: minTableWidth }}>
+      <div role="table" style={{ minWidth: narrow ? undefined : minTableWidth }}>
         {/* Header */}
         <div
           role="row"
@@ -115,7 +123,7 @@ export function DataTable<T>({
               )}
             >
               <span className="truncate">{col.header}</span>
-              {i < columns.length - 1 && (
+              {i < columns.length - 1 && !narrow && (
                 <span
                   onPointerDown={(e) => onPointerDown(e, col)}
                   role="separator"
@@ -197,6 +205,19 @@ export function DataTable<T>({
       </div>
     </div>
   );
+}
+
+/** Under 640px wide: phones. */
+function useNarrow() {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia("(max-width: 639px)");
+    const on = () => setNarrow(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return narrow;
 }
 
 /* ── Sortable header ───────────────────────────────────────────────────────── */

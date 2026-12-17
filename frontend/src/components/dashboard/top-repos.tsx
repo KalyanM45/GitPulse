@@ -13,15 +13,16 @@ import { cn } from "@/lib/utils";
  * Headed table on one grid template shared by the header and every row, so the
  * columns stay aligned. Only "Private" is flagged: public is the normal case.
  */
-const GRID = "grid grid-cols-[minmax(0,1fr)_72px_72px_72px] items-center gap-4";
+const GRID = "grid grid-cols-[minmax(0,1fr)_64px] items-center gap-4 sm:grid-cols-[minmax(0,1fr)_72px_72px_72px]";
 
-function Head({ children, right }: { children: React.ReactNode; right?: boolean }) {
+function Head({ children, right, className }: { children: React.ReactNode; right?: boolean; className?: string }) {
   return (
     <div
       role="columnheader"
       className={cn(
         "text-[10px] font-medium tracking-wider text-ink-3 uppercase",
         right && "text-right",
+        className,
       )}
     >
       {children}
@@ -55,12 +56,12 @@ export function TopRepos({
 
   return (
     <div className="overflow-x-auto px-4 pb-4">
-      <div role="table" className="min-w-[460px]">
+      <div role="table" className="sm:min-w-[460px]">
         <div role="row" className={cn(GRID, "border-b border-hairline px-3 pb-2.5")}>
           <Head>Repository</Head>
           <Head right>Stars</Head>
-          <Head right>Watchers</Head>
-          <Head right>Commits</Head>
+          <Head right className="hidden sm:block">Watchers</Head>
+          <Head right className="hidden sm:block">Commits</Head>
         </div>
 
         <div role="rowgroup">
@@ -90,11 +91,11 @@ export function TopRepos({
               </div>
 
               <span className="tnum text-right text-[12.5px] text-ink-2">{comma(r.stars)}</span>
-              <span className="tnum text-right text-[12.5px] text-ink-3">{comma(r.watchers)}</span>
+              <span className="tnum hidden text-right text-[12.5px] text-ink-3 sm:block">{comma(r.watchers)}</span>
               {/* All-time commits. commits_last_year is only the last 52 weeks —
                   showing it here made a 52-commit repo read as "9". */}
               <Tooltip content={`${comma(r.commits_last_year)} in the last year`}>
-                <span className="tnum cursor-default text-right text-[12.5px] text-ink-3">{comma(r.commits_total)}</span>
+                <span className="tnum hidden cursor-default text-right text-[12.5px] text-ink-3 sm:block">{comma(r.commits_total)}</span>
               </Tooltip>
             </Link>
           ))}
