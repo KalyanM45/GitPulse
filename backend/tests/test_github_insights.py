@@ -68,7 +68,11 @@ def test_waiting_items_and_figures():
             {"createdAt": "2026-11-01T00:00:00Z", "closedAt": "2026-11-01T00:01:00Z", "author": user("alice")},
         ]},
         "mergedPrs": {"nodes": [
-            {"createdAt": "2026-11-01T00:00:00Z", "mergedAt": "2026-11-01T02:00:00Z", "author": user("erin")},
+            {"createdAt": "2026-11-01T00:00:00Z", "mergedAt": "2026-11-01T02:00:00Z", "author": user("erin"),
+             "mergedBy": {"login": "alice"}},
+            # a collaborator merging their own pull request a minute later isn't a wait
+            {"createdAt": "2026-11-01T00:00:00Z", "mergedAt": "2026-11-01T00:01:00Z", "author": user("frank"),
+             "mergedBy": {"login": "Frank"}},
             {"createdAt": "2026-11-01T00:00:00Z", "mergedAt": "2026-11-01T00:00:10Z", "author": user("alice")},
             {"createdAt": "2026-11-01T00:00:00Z", "mergedAt": "2026-11-01T00:00:20Z",
              "author": user("dependabot", bot=True)},
@@ -88,6 +92,8 @@ def test_waiting_items_and_figures():
     assert figures["bot_prs_open"] == 1
     assert figures["median_issue_close_hours"] == 24.0
     assert figures["median_pr_merge_hours"] == 2.0
+    assert figures["pr_merge_spans"] == [2.0]
+    assert len(figures["issue_close_spans"]) == 3
     assert figures["release_downloads"] == 47
     assert figures["latest_release"]["tag"] == "v1"  # the pre-release isn't "latest"
     assert figures["license"] == "MIT"
@@ -192,7 +198,94 @@ def test_follow_back_and_back_and_forth(account):
     assert [r["login"] for r in follower_service.get_relationship("fans")["data"]] == ["fan"]
     assert [r["login"] for r in follower_service.get_relationship("mutual")["data"]] == ["mutual"]
 
+    # Each list row says whether the follow goes both ways ("Follows you" / "You follow").
+    marks = {r["login"]: r["you_follow"] for r in follower_service.get_current_followers()["data"]}
+    assert marks == {"mutual": True, "fan": False}
+    from app.services import following_service
+    marks = {r["login"]: r["follows_you"] for r in following_service.get_following()["data"]}
+    assert marks == {"mutual": True, "idol": False}
+
     rows = follower_service.get_repeat()["data"]
     assert [(r["login"], r["changes"], r["following_now"]) for r in rows] == [
         ("fan", 4, True), ("new-name", 2, True)]
     assert follower_service.get_repeat(search="NEW")["total"] == 1
+
+
+def test_attention_pools_spans_across_repositories(account):
+    db = tenant.tenant_db()
+    # A one-pull-request repository must not weigh as much as a busy one.
+    db["repo_snapshots"].insert_one({"name": "a", "health_synced_at": NOW, "is_fork": False,
+                                     "median_pr_merge_hours": 0.0, "pr_merge_spans": [0.0]})
+    db["repo_snapshots"].insert_one({"name": "b", "health_synced_at": NOW, "is_fork": False,
+                                     "median_pr_merge_hours": 10.0, "pr_merge_spans": [8.0, 10.0, 12.0]})
+    # Synced before spans were kept: only its median, used when nothing else has spans.
+    db["repo_snapshots"].insert_one({"name": "c", "health_synced_at": NOW, "is_fork": False,
+                                     "median_issue_close_hours": 5.0})
+    totals = repo_health_service.get_attention()["totals"]
+    assert totals["median_pr_merge_hours"] == 9.0 and totals["pr_merge_count"] == 4
+    assert totals["median_issue_close_hours"] == 5.0 and totals["issue_close_count"] is None
+
+
+def test_notable_followers_refresh_in_batches_and_rank_by_reach(monkeypatch, account):
+    db = tenant.tenant_db()
+    for gid, login in [(1, "Big"), (2, "small"), (3, "gone"), (4, "fresh"), (5, "busy")]:
+        db["follower_snapshots"].insert_one({"github_id": gid, "login": login, "captured_at": NOW})
+    # Read 3 days ago: not due again for a month.
+    db["follower_snapshots"].update_one({"login": "fresh"}, {"$set": {"followers_count": 9, "card_at": NOW - timedelta(days=3)}})
+    asked = []
+
+    def fake(logins):
+        asked.extend(logins)
+        # "busy" got no answer this time (GitHub's resource limit): asked again later.
+        return {"big": {"followers_count": 5000, "commits_year": 40, "company": "@acme", "location": "Pune"},
+                "small": {"followers_count": 3, "commits_year": 900, "company": "", "location": ""},
+                "gone": None}
+
+    monkeypatch.setattr(follower_service, "fetch_user_cards", fake)
+    assert follower_service.refresh_follower_cards(NOW) == {"follower_cards": 3}
+    assert sorted(asked) == ["Big", "busy", "gone", "small"]
+    assert "card_at" not in db["follower_snapshots"].find_one({"login": "busy"})
+    # A deleted account is dated too, so it isn't asked about on every sync.
+    assert db["follower_snapshots"].find_one({"login": "gone"})["card_at"] is not None
+
+    asked.clear()
+    follower_service.refresh_follower_cards(NOW + timedelta(days=1))
+    assert asked == ["busy"]
+
+    notable = follower_service.get_notable(2)
+    assert [(r["login"], r["followers_count"]) for r in notable["data"]] == [("Big", 5000), ("fresh", 9)]
+    assert notable["data"][0]["company"] == "@acme"
+    assert notable["checked"] == 4 and notable["total"] == 5
+    by_commits = follower_service.get_notable(8, "commits")["data"]
+    assert [(r["login"], r["commits_year"]) for r in by_commits] == [("small", 900), ("Big", 40)]
+    # One account's figures never show under another's.
+    with tenant.use(Tenant(user_id=ObjectId(), github_id=2, github_login="bob", github_token="t")):
+        assert follower_service.get_notable()["data"] == []
+
+
+def test_user_cards_split_a_batch_github_times_out_on(monkeypatch, account):
+    from app.services import github_service as gs
+    import requests as rq
+
+    calls = []
+
+    def fake(chunk, token):
+        calls.append(len(chunk))
+        if len(chunk) > 10 or "slow" in chunk:
+            resp = rq.Response(); resp.status_code = 504
+            raise rq.HTTPError(response=resp)
+        return {l.lower(): {"followers_count": 1, "commits_year": 2, "company": "", "location": ""} for l in chunk}
+
+    monkeypatch.setattr(gs, "_user_cards_batch", fake)
+    logins = [f"u{i}" for i in range(24)] + ["slow"]
+    cards = gs.fetch_user_cards(logins)
+    # Everyone but the user GitHub keeps timing out on is answered.
+    assert len(cards) == 24 and "slow" not in cards
+
+    def refused(chunk, token):
+        resp = rq.Response(); resp.status_code = 401
+        raise rq.HTTPError(response=resp)
+
+    monkeypatch.setattr(gs, "_user_cards_batch", refused)
+    with pytest.raises(rq.HTTPError):
+        gs.fetch_user_cards(["a"])

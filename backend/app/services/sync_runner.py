@@ -133,7 +133,9 @@ def _run_full_sync(progress: Callable[..., None]) -> dict:
         on_repo=lambda done, total, name: progress("repos", {"done": done, "total": total, "item": name}))
     progress("health")
     extras = _optional(repo_health_service.sync_health) | _optional(star_service.backfill_star_history)
-    extras |= _optional(profile_views_service.sync_profile_views)
+    if not current().public_only:  # owner-only: not for a tracked profile
+        extras |= _optional(profile_views_service.sync_profile_views)
+    extras |= _optional(follower_service.refresh_follower_cards)
     progress("contributions")
     contrib = contributions_service.sync_contributions()
 

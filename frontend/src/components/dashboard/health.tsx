@@ -6,8 +6,6 @@
  */
 
 import {
-  AlertCircle,
-  Check,
   ChevronDown,
   CircleDot,
   ExternalLink,
@@ -19,8 +17,7 @@ import { Panel, PanelHeader } from "@/components/ui/card";
 import { usePaged } from "@/components/ui/data-table";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { Tooltip } from "@/components/ui/overlays";
-import { ACCENT } from "@/lib/chart-palette";
-import { comma, compact, daysSince, durationLabel, formatDate, parseApiDate, relativeTime } from "@/lib/format";
+import { comma, compact, daysSince, durationLabel, formatDate, relativeTime } from "@/lib/format";
 import type { Attention, AttentionItem, RepoHygiene, RepoLink } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -90,8 +87,6 @@ export function AttentionPanel({ data, loading }: { data: Attention | undefined;
 
 export function AttentionRow({ item }: { item: AttentionItem }) {
   const Icon = item.kind === "pr" ? GitPullRequest : CircleDot;
-  const since = parseApiDate(item.waiting_since);
-  const days = since ? Math.floor((Date.now() - since.getTime()) / 86_400_000) : 0;
   return (
     <li>
       <a
@@ -109,12 +104,9 @@ export function AttentionRow({ item }: { item: AttentionItem }) {
           </p>
         </div>
         <Tooltip content={`Waiting since ${formatDate(item.waiting_since)}`}>
-          <span
-            className={cn(
-              "tnum shrink-0 rounded-md px-2 py-1 text-[11.5px] font-medium",
-              days >= 14 ? "bg-warning/12 text-warning" : "bg-white/[0.04] text-ink-2",
-            )}
-          >
+          {/* Plain figure: the panel's "N waiting" badge carries the warning and
+              the list is already longest-first, so the rows stay neutral. */}
+          <span className="figure shrink-0 cursor-default text-right text-[12.5px] text-ink-2">
             {daysSince(item.waiting_since)}
           </span>
         </Tooltip>
@@ -125,6 +117,35 @@ export function AttentionRow({ item }: { item: AttentionItem }) {
 }
 
 /* ── Open work: small figures in one strip ────────────────────────────────── */
+
+/** Below this many items a median says more about one person than about you. */
+const MIN_FOR_TYPICAL = 3;
+
+/** A "typical time" cell: the median, how many items it rests on, and no figure
+ * at all when there are too few to call anything typical. */
+function typical(
+  label: string,
+  hours: number | null | undefined,
+  count: number | null | undefined,
+  [one, many]: [string, string],
+  hint: string,
+  ready: boolean,
+) {
+  if (!ready) return { label, value: undefined, hint };
+  if (count != null && count < MIN_FOR_TYPICAL)
+    return {
+      label,
+      value: "Too few",
+      sub: count === 0 ? `none yet` : `only ${count} ${count === 1 ? one : many}`,
+      hint,
+    };
+  return {
+    label,
+    value: durationLabel(hours ?? null),
+    sub: count ? `from ${comma(count)} ${count === 1 ? one : many}` : undefined,
+    hint,
+  };
+}
 
 export function OpenWorkStrip({ data, loading }: { data: Attention | undefined; loading?: boolean }) {
   const t = data?.totals;
@@ -140,38 +161,41 @@ export function OpenWorkStrip({ data, loading }: { data: Attention | undefined; 
       sub: t && t.bot_prs_open ? `${comma(t.bot_prs_open)} from bots` : undefined,
       hint: "Bots: Dependabot, Renovate and similar.",
     },
-    {
-      label: "Typical time to close an issue",
-      value: t ? durationLabel(t.median_issue_close_hours) : undefined,
-      hint: "Median over issues others opened: the 30 most recently closed in each repository.",
-    },
-    {
-      label: "Typical time to merge a PR",
-      value: t ? durationLabel(t.median_pr_merge_hours) : undefined,
-      hint: "Median over pull requests others opened: the 30 most recently merged in each repository.",
-    },
+    typical(
+      "Typical time to close an issue",
+      t?.median_issue_close_hours,
+      t?.issue_close_count,
+      ["issue", "issues"],
+      "Median over issues others opened: the 30 most recently closed in each repository.",
+      !!t,
+    ),
+    typical(
+      "Typical time to merge a PR",
+      t?.median_pr_merge_hours,
+      t?.pr_merge_count,
+      ["PR", "PRs"],
+      "Median over pull requests others opened and someone else merged (not their own author): the 30 most recently merged in each repository.",
+      !!t,
+    ),
   ];
   return (
-    <Panel className="grid grid-cols-2 divide-hairline lg:grid-cols-4 lg:divide-x">
-      {cells.map((c, i) => (
-        <div
-          key={c.label}
-          className={cn("px-6 py-5", i < 2 && "border-b border-hairline lg:border-b-0", i % 2 === 0 && "border-r border-hairline lg:border-r-0")}
-        >
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-hairline bg-hairline lg:grid-cols-4">
+      {cells.map((c) => (
+        <div key={c.label} className="min-w-0 bg-surface px-5 py-4">
           <Tooltip content={c.hint}>
-            <p className="w-fit cursor-default text-[12px] text-ink-3">{c.label}</p>
+            <p className="w-fit cursor-default text-[12.5px] text-ink-3">{c.label}</p>
           </Tooltip>
           {loading || c.value === undefined ? (
             <Skeleton className="mt-2 h-7 w-20" />
           ) : (
-            <p className="tnum mt-1.5 text-[22px] leading-tight font-semibold text-ink">
+            <p className="figure mt-2 text-[22px] leading-none font-medium text-ink">
               {c.value}
-              {c.sub && <span className="ml-2 text-[12px] font-normal text-ink-3">{c.sub}</span>}
+              {c.sub && <span className="ml-2 text-[12px] font-normal tracking-normal text-ink-3">{c.sub}</span>}
             </p>
           )}
         </div>
       ))}
-    </Panel>
+    </div>
   );
 }
 
@@ -261,13 +285,10 @@ function HygieneRow({ label, detail, repos }: { label: string; detail: string; r
         className="flex w-full items-center gap-3.5 px-6 py-3.5 text-left transition-colors enabled:hover:bg-white/[0.025]"
       >
         <span
-          className={cn(
-            "flex size-6 shrink-0 items-center justify-center rounded-full",
-            ok ? "bg-positive/12 text-positive" : "bg-warning/12 text-warning",
-          )}
-        >
-          {ok ? <Check className="size-3.5" aria-label="Passing" /> : <AlertCircle className="size-3.5" aria-label="Needs a look" />}
-        </span>
+          role="img"
+          aria-label={ok ? "Passing" : "Needs a look"}
+          className={cn("size-1.5 shrink-0 rounded-full", ok ? "bg-positive" : "bg-warning")}
+        />
         <span className="min-w-0 flex-1">
           <span className="block text-[13.5px] font-medium text-ink">{label}</span>
           <span className="block truncate text-[12px] text-ink-3">{detail}</span>

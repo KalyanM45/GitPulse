@@ -41,6 +41,35 @@ export interface GitHubUser {
   since_at?: string | null;
   is_initial?: boolean;
   previous_logins?: string[];
+  /** On followers rows: you follow them too. */
+  you_follow?: boolean;
+  /** On following rows: they follow you back. */
+  follows_you?: boolean;
+}
+
+/** A follower with the most followers of their own. */
+export interface NotableFollower {
+  github_id: number | null;
+  login: string;
+  name?: string;
+  avatar_url: string;
+  html_url: string;
+  followers_count: number;
+  /** Public commits in the last 12 months. */
+  commits_year?: number | null;
+  company?: string;
+  location?: string;
+  captured_at?: string | null;
+}
+
+export type NotableBy = "followers" | "commits";
+
+export interface NotableFollowers {
+  data: NotableFollower[];
+  by?: NotableBy;
+  /** Followers whose profile has been read so far, of total. */
+  checked: number;
+  total: number;
 }
 
 export type FollowerEventType = "followed" | "unfollowed";
@@ -56,6 +85,8 @@ export interface FollowerEvent {
   event_at: string;
   /** The check before: the change happened after this. Null for older records. */
   since_at?: string | null;
+  /** On lost-follower rows: you still follow them. */
+  you_follow?: boolean;
 }
 
 export interface FollowerStats {
@@ -271,6 +302,9 @@ export interface Attention {
     releases: number;
     median_issue_close_hours: number | null;
     median_pr_merge_hours: number | null;
+    /** How many items each median rests on; null when only older per-repository medians exist. */
+    issue_close_count?: number | null;
+    pr_merge_count?: number | null;
     repos_checked: number;
   };
 }
@@ -449,6 +483,8 @@ export interface Insights {
     weekday_avg: number[];
     busiest_weekday: number | null;
     best_day: { date: string; count: number } | null;
+    /** Contributions per day, week or month across the range (by its length), oldest first. */
+    trend?: number[];
   };
   sources: {
     referrers: { referrer: string; count: number; uniques: number; repos: number }[];

@@ -10,6 +10,7 @@ from .auth.deps import require_tenant
 from .config import ACCESS_MODE, ADMIN_EMAILS, CORS_ORIGINS, ENABLE_SCHEDULER, FIREBASE_PROJECT_ID, IS_LAMBDA
 from .database import close_db, connect
 from .demo import demo_info, require_demo_tenant
+from .tracked import require_share_tenant
 from .indexes import ensure_indexes
 from .routes.access import router as access_router
 from .routes.admin import router as admin_router
@@ -21,6 +22,7 @@ from .routes.insights import router as insights_router
 from .routes.pulse import router as pulse_router
 from .routes.followers import router as followers_router
 from .routes.repos import router as repos_router
+from .routes.tracked import router as tracked_router
 from .scheduler import start_scheduler, stop_scheduler
 
 log = logging.getLogger(__name__)
@@ -103,6 +105,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(access_router)
 app.include_router(admin_router)
+app.include_router(tracked_router)
 app.include_router(billing_router)
 app.include_router(settings_router)
 _protected = [Depends(require_tenant)]
@@ -117,6 +120,13 @@ app.include_router(pulse_router, dependencies=_protected)
 _demo = [Depends(require_demo_tenant)]
 for _router in (followers_router, repos_router, contributions_router, insights_router, pulse_router):
     app.include_router(_router, prefix="/demo", dependencies=_demo)
+
+
+# Shared pages of tracked profiles: the same read endpoints under /shared/api/*,
+# scoped by the link's token and access code (see tracked.py).
+_shared = [Depends(require_share_tenant)]
+for _router in (followers_router, repos_router, contributions_router, insights_router, pulse_router):
+    app.include_router(_router, prefix="/shared", dependencies=_shared)
 
 
 @app.get("/api/demo")

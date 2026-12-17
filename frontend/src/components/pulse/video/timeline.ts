@@ -15,8 +15,8 @@ export const H = 1920;
 export const FPS = 30;
 
 export type SceneKey =
-  | "open" | "intro" | "contributions" | "calendar" | "rhythm" | "reach"
-  | "stars" | "audience" | "languages" | "build" | "archetype" | "outro";
+  | "open" | "intro" | "contributions" | "calendar" | "reach"
+  | "stars" | "languages" | "build" | "archetype" | "outro";
 
 /** How the music behaves under a scene. */
 export type Section = "open" | "groove" | "build" | "drop" | "outro";
@@ -61,20 +61,19 @@ export function buildPlan(r: PulseRecap): Plan {
   const bar = beat * 4;
   const arch = ARCHETYPES[r.archetype.key];
 
+  // One idea per scene, two bars each: about 35 seconds in all.
   const list: [SceneKey, number, Section, [string, string], number?][] = [];
-  list.push(["open", 2, "open", ["#1e1b4b", "#0f172a"]]);
-  list.push(["intro", 2, "groove", ["#6366f1", "#8b5cf6"]]);
-  if (c && c.total > 0) list.push(["contributions", 3, "groove", ["#4f46e5", "#0891b2"], beat * 1.5]);
-  if (c && c.active_days > 0) list.push(["calendar", 3, "groove", ["#4338ca", "#16a34a"], beat * 1.5]);
-  if (c && c.total > 0 && c.busiest_weekday !== null) list.push(["rhythm", 2, "groove", ["#7c3aed", "#db2777"]]);
-  if (r.reach) list.push(["reach", 4, "groove", ["#0284c7", "#4f46e5"], beat * 2]);
-  if (r.stars && r.stars.gained > 0) list.push(["stars", 3, "groove", ["#d97706", "#9a3412"], beat * 1.5]);
-  if (r.audience && (r.audience.gained > 0 || r.audience.followers > 0))
-    list.push(["audience", 3, "groove", ["#db2777", "#6d28d9"], beat * 1.5]);
-  if (r.repositories.languages.length) list.push(["languages", 2, "groove", ["#0d9488", "#4f46e5"]]);
-  list.push(["build", 1, "build", ["#111827", "#1f2937"]]);
-  list.push(["archetype", 3, "drop", [arch.from, arch.to]]);
-  list.push(["outro", 3, "outro", ["#4f46e5", arch.to]]);
+  list.push(["open", 1, "open", ["#6366f1", "#a855f7"]]);
+  list.push(["intro", 2, "groove", ["#6366f1", "#a855f7"]]);
+  if (c && c.total > 0) list.push(["contributions", 2, "groove", ["#34d399", "#22d3ee"], beat]);
+  if (c && c.active_days > 0) list.push(["calendar", 2, "groove", ["#4ade80", "#a3e635"], beat]);
+  if (r.reach && r.reach.views > 0) list.push(["reach", 2, "groove", ["#38bdf8", "#818cf8"], beat]);
+  if ((r.stars && r.stars.gained > 0) || (r.audience && r.audience.gained > 0))
+    list.push(["stars", 2, "groove", ["#fbbf24", "#fb923c"], beat]);
+  if (r.repositories.languages.length) list.push(["languages", 2, "groove", ["#f472b6", "#a78bfa"]]);
+  list.push(["build", 1, "build", ["#6366f1", "#a855f7"]]);
+  list.push(["archetype", 2, "drop", [arch.from, arch.to]]);
+  list.push(["outro", 2, "outro", ["#818cf8", "#c084fc"]]);
 
   let t = 0;
   const scenes: Scene[] = list.map(([key, bars, section, glow, countAt]) => {

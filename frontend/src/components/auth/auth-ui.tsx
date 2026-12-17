@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Activity, Check, CircleAlert, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Check, CircleAlert, Eye, EyeOff, Github, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -13,10 +13,12 @@ import {
 } from "react";
 import { Panel } from "@/components/ui/card";
 import { Input } from "@/components/ui/primitives";
-import { checkPassword, safeNext, type PasswordRule } from "@/lib/auth";
+import { authApi, authMessage, checkPassword, safeNext, type PasswordRule } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAuth, type AuthStatus } from "./auth-provider";
 import { DevBadge } from "@/components/ui/dev-badge";
+import { LogoMark } from "@/components/ui/logo";
 
 /** Centered card on the app's ambient backdrop, shared by every auth screen. */
 export function AuthShell({
@@ -31,15 +33,7 @@ export function AuthShell({
   footer?: ReactNode;
 }) {
   return (
-    <div className="relative flex min-h-dvh items-center justify-center px-4 py-12">
-      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10">
-        <div className="absolute inset-0 bg-base" />
-        <div
-          className="absolute -top-40 left-1/2 size-[560px] -translate-x-1/2 rounded-full opacity-40 blur-[120px]"
-          style={{ background: "radial-gradient(circle, rgba(79,70,229,0.4), transparent 70%)" }}
-        />
-      </div>
-
+    <div data-app-shell className="relative flex min-h-dvh items-center justify-center bg-base px-4 py-12">
       <motion.main
         id="main"
         initial={{ opacity: 0, y: 12 }}
@@ -48,9 +42,7 @@ export function AuthShell({
         className="w-full max-w-[400px]"
       >
         <Link href="/" className="mb-8 flex items-center justify-center gap-2.5" aria-label="GitPulse home">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-[linear-gradient(135deg,#6366f1,#4f46e5)] shadow-[0_4px_16px_-4px_rgba(79,70,229,0.9)]">
-            <Activity className="size-4.5 text-white" strokeWidth={2.5} />
-          </span>
+          <LogoMark />
           <span className="text-base font-semibold tracking-tight text-ink">GitPulse</span>
           <DevBadge />
         </Link>
@@ -235,10 +227,57 @@ export function TextLink({ href, children }: { href: string; children: ReactNode
   );
 }
 
+/**
+ * "Continue with GitHub": one GitHub window signs in (or creates the account) and
+ * connects GitHub. On success the auth provider picks up the user and the page's
+ * redirect moves on; errors go to `onError`.
+ */
+export function GitHubSignInButton({
+  label = "Continue with GitHub",
+  onError,
+}: {
+  label?: string;
+  onError: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      type="button"
+      variant="primary"
+      className="w-full gap-2"
+      loading={busy}
+      onClick={async () => {
+        onError("");
+        setBusy(true);
+        try {
+          await authApi.signInWithGitHub();
+        } catch (err) {
+          onError(authMessage(err, "Couldn't sign in with GitHub. Please try again."));
+          setBusy(false);
+        }
+      }}
+    >
+      {!busy && <Github className="size-4" />}
+      {busy ? "Waiting for GitHub…" : label}
+    </Button>
+  );
+}
+
+/** A thin rule with a word in the middle ("or"). */
+export function Divider({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 text-[12px] text-ink-3" role="separator">
+      <span className="h-px flex-1 bg-hairline" />
+      {children}
+      <span className="h-px flex-1 bg-hairline" />
+    </div>
+  );
+}
+
 /** Full-screen spinner while the session is being checked. */
 export function AuthLoading() {
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-base" aria-busy="true">
+    <div data-app-shell className="flex min-h-dvh items-center justify-center bg-base" aria-busy="true">
       <Loader2 className="size-6 animate-spin text-ink-3" aria-label="Loading" />
     </div>
   );

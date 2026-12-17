@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, type ListArgs, type RepoListArgs } from "./api";
-import type { FollowerEvent, GitHubUser, InsightRange, Paginated, RepeatFollower } from "./types";
+import type { FollowerEvent, GitHubUser, InsightRange, NotableBy, Paginated, RepeatFollower } from "./types";
 
 /** Followers/following return snapshots; unfollowed returns events; back-and-forth returns tallies. */
 export type AudienceRow = GitHubUser | FollowerEvent | RepeatFollower;
@@ -36,6 +36,7 @@ export const keys = {
   profile: ["profile"] as const,
   syncStatus: ["sync-status"] as const,
   followerStats: ["follower-stats"] as const,
+  notable: (by: NotableBy) => ["notable-followers", by] as const,
   reposOverview: ["repos-overview"] as const,
   contributions: ["contributions"] as const,
   insights: (days: InsightRange) => ["insights", days] as const,
@@ -63,6 +64,13 @@ export const useFollowerStats = () =>
   useQuery({
     queryKey: keys.followerStats,
     queryFn: ({ signal }) => api.followerStats(signal),
+  });
+
+export const useNotableFollowers = (by: NotableBy) =>
+  useQuery({
+    queryKey: keys.notable(by),
+    queryFn: ({ signal }) => api.notableFollowers(by, signal),
+    placeholderData: keepPreviousData,
   });
 
 export const useReposOverview = () =>

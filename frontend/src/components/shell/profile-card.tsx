@@ -51,9 +51,9 @@ function LinkChip({
         rel="noopener noreferrer"
         aria-label={label}
         className={cn(
-          "flex size-8 items-center justify-center rounded-lg border border-hairline bg-white/[0.03]",
-          "text-ink-3 transition-all duration-200",
-          "hover:-translate-y-0.5 hover:border-hairline-strong hover:bg-glass hover:text-ink",
+          "flex size-7 items-center justify-center rounded-[6px] border border-hairline",
+          "text-ink-3 transition-colors duration-150",
+          "hover:border-hairline-strong hover:text-ink",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift",
         )}
       >
@@ -100,14 +100,12 @@ function Milestones({
           >
             <div
               className={cn(
-                "flex flex-1 cursor-default items-center justify-center gap-1 rounded-lg border py-1.5",
-                earned
-                  ? "border-indigo-2/25 bg-indigo-2/10 text-indigo-lift"
-                  : "border-hairline bg-white/[0.02] text-ink-3",
+                "flex flex-1 cursor-default items-center justify-center gap-1 rounded-[5px] border border-hairline py-1",
+                earned ? "text-ink-2" : "text-ink-3",
               )}
             >
               <Icon className="size-3" />
-              <span className="tnum text-[11px] font-medium">
+              <span className="figure text-[11px]">
                 {value === undefined ? "—" : compact(value)}
               </span>
             </div>
@@ -153,7 +151,7 @@ export function SidebarProfile() {
 
   if (isLoading || !p) {
     return (
-      <div className="space-y-3 rounded-2xl border border-hairline bg-glass p-4">
+      <div className="space-y-3 rounded-panel border border-hairline bg-surface p-4">
         <div className="flex items-center gap-3">
           <Skeleton className="size-10 rounded-full" />
           <div className="flex-1 space-y-1.5">
@@ -171,7 +169,7 @@ export function SidebarProfile() {
     : null;
 
   return (
-    <div className="rounded-2xl border border-hairline bg-glass p-4 backdrop-blur-xl">
+    <div className="rounded-panel border border-hairline bg-surface p-4">
       {/* Identity */}
       <a
         href={p.html_url}
@@ -184,7 +182,7 @@ export function SidebarProfile() {
           alt=""
           width={40}
           height={40}
-          className="size-10 shrink-0 rounded-full ring-1 ring-hairline"
+          className="size-9 shrink-0 rounded-full ring-1 ring-hairline"
           unoptimized
         />
         <div className="min-w-0">

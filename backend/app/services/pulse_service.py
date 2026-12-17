@@ -259,7 +259,7 @@ def get_pulse(year: int) -> dict:
     contributions = _contributions(db, year, end)
     reach = _reach(db, span, sync_days, repos)
     stars = _stars(db, span, repos)
-    audience = _audience(db, span, sync_days)
+    audience = _audience(db, span, ins._sync_days(db, public=True))
     repositories = _repositories(db, year)
 
     return {

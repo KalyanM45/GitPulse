@@ -21,7 +21,7 @@ const DEFAULT_STEPS = [
 ];
 
 export default function ConnectPage() {
-  const { status, appUser, reloadAppUser, signOut } = useAuth();
+  const { status, appUser, needsPassword, reloadAppUser, signOut } = useAuth();
   const router = useRouter();
   const [job, setJob] = useState<SyncJob | null>(null);
   const [error, setError] = useState("");
@@ -34,7 +34,8 @@ export default function ConnectPage() {
     if (status === "anonymous") router.replace("/login?next=/connect");
     else if (status === "unverified") router.replace("/verify-email");
     else if (status === "forbidden") router.replace("/dashboard");
-  }, [status, router]);
+    else if (status === "authenticated" && needsPassword) router.replace("/set-password?next=/connect");
+  }, [status, needsPassword, router]);
 
   useEffect(() => {
     if (appUser?.sync) setJob(appUser.sync);
@@ -77,7 +78,7 @@ export default function ConnectPage() {
     return () => clearInterval(t);
   }, [running, poll]);
 
-  if (status !== "authenticated" || !appUser) return <AuthLoading />;
+  if (status !== "authenticated" || !appUser || needsPassword) return <AuthLoading />;
 
   const connect = async () => {
     setError("");

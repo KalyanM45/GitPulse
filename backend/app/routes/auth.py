@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import access, database
-from ..auth import sessions, users
+from ..auth import firebase_admin, sessions, users
 from ..auth.crypto import EncryptionUnavailable
 from ..auth.deps import require_session, require_user
 from ..billing import plans
@@ -26,7 +26,7 @@ from ..github_account import (
     tenant_for,
 )
 from ..services import sync_runner
-from ..services.github_service import fetch_viewer
+from ..services.github_service import fetch_verified_emails, fetch_viewer
 
 router = APIRouter(tags=["auth"])
 
@@ -130,8 +130,60 @@ def connect_github(body: ConnectBody, user: dict = Depends(require_user)):
             "code": "confirmation_required",
             "message": f"Confirm linking GitHub @{viewer['login']} to {user.get('email', '')} first.",
         })
+    return _connect_and_sync(user, viewer, scopes, body.access_token)
+
+
+class GitHubSignInBody(BaseModel):
+    access_token: str = Field(min_length=10, max_length=500)
+
+
+@router.post("/api/auth/github")
+def github_sign_in(body: GitHubSignInBody, claims: dict = Depends(require_session)):
+    """Finish a "Continue with GitHub" sign-in: one GitHub window both signs in
+    and connects the account.
+
+    The token must belong to the GitHub account this Firebase user signed in
+    with. Firebase doesn't treat GitHub emails as verified, so the email is
+    checked against the addresses GitHub has verified, and then marked verified
+    in Firebase (no verification email needed). Signing in with the GitHub
+    account itself is the confirmation for linking it.
+    """
+    viewer, scopes = _verified_viewer(body.access_token)
+    identities = (claims.get("firebase") or {}).get("identities") or {}
+    if str(viewer["id"]) not in {str(x) for x in identities.get("github.com") or []}:
+        raise HTTPException(403, {"code": "github_identity_mismatch",
+                                  "message": "That GitHub sign-in doesn't belong to this account. Please try again."})
+
+    email = (claims.get("email") or "").strip().lower()
+    if not claims.get("email_verified"):
+        try:
+            verified = fetch_verified_emails(body.access_token)
+        except requests.RequestException:
+            raise HTTPException(503, {"code": "github_unreachable", "message": "Couldn't reach GitHub. Please try again."})
+        chosen = email if email in verified else ("" if email else (verified[0] if verified else ""))
+        if not chosen:
+            raise HTTPException(403, {
+                "code": "github_email_unverified",
+                "message": "Your GitHub account needs a verified email address. Verify one on GitHub "
+                           "(Settings → Emails), then try again.",
+            })
+        try:
+            firebase_admin.mark_email_verified(claims["sub"], chosen, set_email=not email)
+        except firebase_admin.AdminError as e:
+            raise HTTPException(e.status, {"code": e.code, "message": e.message})
+        claims = {**claims, "email": chosen, "email_verified": True}
+        email = chosen
+
+    if not access.has_access(email):
+        raise HTTPException(403, {"code": "admins_only", "message": access.ADMINS_ONLY_MESSAGE})
+    user = users.get_or_create(claims)
+    return _connect_and_sync(user, viewer, scopes, body.access_token)
+
+
+def _connect_and_sync(user: dict, viewer: dict, scopes: set[str], token: str) -> dict:
+    """Store a verified GitHub token for this user and start the first sync if due."""
     try:
-        user = connect(user, viewer, scopes, body.access_token)
+        user = connect(user, viewer, scopes, token)
     except ConnectError as e:
         raise HTTPException(e.status, {"code": e.code, "message": e.message})
     except EncryptionUnavailable:

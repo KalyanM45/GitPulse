@@ -36,6 +36,10 @@ class Tenant:
     public_repos: frozenset[str] | None = None
     # The user whose GitHub token this is (flagged if GitHub rejects it).
     token_owner: ObjectId | None = None
+    # A tracked profile (someone who hasn't connected yet): the token is an
+    # admin's, so only public data is read, by login, and owner-only data
+    # (traffic, profile views) is skipped. See tracked_service.
+    public_only: bool = False
 
 
 # Extra filters applied while `public_repos` is set, per collection.
@@ -151,6 +155,12 @@ class ScopedCollection:
         return self._col.bulk_write(
             [UpdateOne(self._f(f), u, upsert=True) for f, u in pairs], **kwargs
         )
+
+    def bulk_update(self, pairs: list[tuple[dict, dict]], **kwargs):
+        """bulk_write of UpdateOne(filter, update), scoped; never creates a document."""
+        if not pairs:
+            return None
+        return self._col.bulk_write([UpdateOne(self._f(f), u) for f, u in pairs], ordered=False, **kwargs)
 
 
 class ScopedDB:

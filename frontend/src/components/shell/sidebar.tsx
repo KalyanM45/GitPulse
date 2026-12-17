@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, BookMarked, CreditCard, LayoutDashboard, Settings, ShieldCheck, Sparkles, Users, X } from "lucide-react";
+import { BookMarked, CreditCard, LayoutDashboard, Settings, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
@@ -11,6 +11,7 @@ import { ReportIssue } from "@/components/feedback/report-issue";
 import { SidebarProfile } from "./profile-card";
 import { cn } from "@/lib/utils";
 import { DevBadge } from "@/components/ui/dev-badge";
+import { LogoMark } from "@/components/ui/logo";
 
 const NAV = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
@@ -42,7 +43,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   }));
 
   return (
-    <nav className="flex flex-col gap-0.5 px-3" aria-label="Primary">
+    <nav className="flex flex-col gap-px px-3" aria-label="Primary">
       {items.map(({ href, label, icon: Icon, soon, fresh }) => {
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
@@ -52,10 +53,10 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "group relative flex items-center gap-3 rounded-xl px-3 py-2.5",
-              "text-[13.5px] font-medium transition-colors duration-200",
+              "group relative flex items-center gap-2.5 rounded-[6px] px-2.5 py-1.5",
+              "text-[13px] font-medium transition-colors duration-150",
               "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift",
-              active ? "text-ink" : "text-ink-3 hover:text-ink-2",
+              active ? "text-ink" : "text-ink-2 hover:bg-white/[0.04] hover:text-ink",
             )}
           >
             {/* Shared element — the pill slides between items instead of fading. */}
@@ -63,7 +64,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
               <motion.span
                 layoutId="nav-active"
                 transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                className="absolute inset-0 -z-10 rounded-xl border border-hairline bg-glass"
+                className="absolute inset-0 -z-10 rounded-[6px] bg-white/[0.07]"
               />
             )}
             <Icon
@@ -74,12 +75,12 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
             />
             {label}
             {fresh && (
-              <span className="ml-auto rounded-full bg-[linear-gradient(90deg,#818cf8,#c084fc)] px-1.5 py-px text-[10.5px] font-semibold text-white">
+              <span className="ml-auto rounded-[4px] border border-indigo-2/40 px-1 py-px font-mono text-[10px] font-medium text-indigo-lift">
                 New
               </span>
             )}
             {soon && (
-              <span className="ml-auto rounded-full border border-hairline px-1.5 py-px text-[10.5px] font-medium text-ink-3">
+              <span className="ml-auto rounded-[4px] border border-hairline-strong px-1 py-px font-mono text-[10px] font-medium text-ink-3">
                 Soon
               </span>
             )}
@@ -105,13 +106,11 @@ function Brand() {
   return (
     <Link
       href="/"
-      className="flex items-center gap-2.5 px-6 py-6"
+      className="flex h-14 items-center gap-2.5 px-5"
       aria-label="GitPulse home"
     >
-      <span className="flex size-8 items-center justify-center rounded-lg bg-[linear-gradient(135deg,#6366f1,#4f46e5)] shadow-[0_4px_16px_-4px_rgba(79,70,229,0.9)]">
-        <Activity className="size-4 text-white" strokeWidth={2.5} />
-      </span>
-      <span className="text-[15px] font-semibold tracking-tight text-ink">GitPulse</span>
+      <LogoMark />
+      <span className="text-[14px] font-semibold text-ink">GitPulse</span>
       <DevBadge />
     </Link>
   );
@@ -119,9 +118,11 @@ function Brand() {
 
 export function Sidebar() {
   return (
-    <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-hairline bg-surface/50 backdrop-blur-2xl lg:flex">
+    <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-hairline bg-base lg:flex">
       <Brand />
-      <NavList />
+      <div className="pt-2">
+        <NavList />
+      </div>
       {/* mt-auto pins this to the bottom, so the dead space between the nav and
           the fold is filled by something real rather than left blank. */}
       <div className="mt-auto">
@@ -171,7 +172,7 @@ export function MobileSidebar({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="fixed inset-0 z-40 bg-base/75 backdrop-blur-sm lg:hidden"
+            className="fixed inset-0 z-40 bg-black/60 lg:hidden"
           />
           <motion.aside
             initial={{ x: "-100%" }}

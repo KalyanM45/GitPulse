@@ -39,6 +39,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/api/:path*", destination: `${apiOrigin}/api/:path*` },
       { source: "/demo/api/:path*", destination: `${apiOrigin}/demo/api/:path*` },
+      { source: "/shared/api/:path*", destination: `${apiOrigin}/shared/api/:path*` },
     ];
   },
   async redirects() {

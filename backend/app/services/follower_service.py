@@ -1,11 +1,11 @@
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pymongo.collection import Collection
 from ..tenant import tenant_db as get_db
 from ..models.follower import make_follower_snapshot, make_follower_event
 from . import sync_state
-from .github_service import fetch_all_followers, fetch_user_by_login, fetch_user_profiles
+from .github_service import fetch_all_followers, fetch_user_by_login, fetch_user_cards, fetch_user_profiles
 
 log = logging.getLogger(__name__)
 
@@ -258,6 +258,24 @@ def _search_filter(search: str) -> dict:
     return {"login": {"$regex": re.escape(search.strip()), "$options": "i"}}
 
 
+def mark_relation(docs: list[dict], col: str, key: str) -> None:
+    """Set `key` on each row: whether that person is also in `col` (followers or
+    following), by id first and login as fallback. Only this page's people are
+    looked up."""
+    ids = [d["github_id"] for d in docs if d.get("github_id")]
+    logins = [d["login"] for d in docs if d.get("login")]
+    if not docs:
+        return
+    found = list(get_db()[col].find(
+        {"$or": [{"github_id": {"$in": ids}}, {"login": {"$in": logins}}]},
+        {"_id": 0, "github_id": 1, "login": 1},
+    ))
+    found_ids = {f.get("github_id") for f in found if f.get("github_id")}
+    found_logins = {(f.get("login") or "").lower() for f in found}
+    for d in docs:
+        d[key] = d.get("github_id") in found_ids or (d.get("login") or "").lower() in found_logins
+
+
 def get_current_followers(page: int = 1, per_page: int = 30, search: str = "") -> dict:
     col = _snapshots_col()
     query = _search_filter(search)
@@ -269,6 +287,7 @@ def get_current_followers(page: int = 1, per_page: int = 30, search: str = "") -
         for key in ("captured_at", "since_at"):
             if isinstance(d.get(key), datetime):
                 d[key] = d[key].isoformat()
+    mark_relation(docs, "following_snapshots", "you_follow")
     return {"total": total, "page": page, "per_page": per_page, "data": docs}
 
 
@@ -368,6 +387,7 @@ def get_current_unfollowed(page: int = 1, per_page: int = 30, search: str = "") 
         for key in ("event_at", "since_at"):
             if isinstance(d.get(key), datetime):
                 d[key] = d[key].isoformat()
+    mark_relation(docs, "following_snapshots", "you_follow")
 
     return {"total": len(rows), "page": page, "per_page": per_page, "data": docs}
 
@@ -502,3 +522,62 @@ def get_stats() -> dict:
         "repeat": len(repeat),
         "repeat_following_now": sum(1 for r in repeat if r["following_now"]),
     }
+
+
+# ── Notable followers ──────────────────────────────────────────────────────
+# The follower list carries only logins, so a follower's own reach (followers,
+# company, location) is read separately and kept on their follower record. It
+# changes slowly: each record is refreshed at most once every _CARD_MAX_AGE, and a
+# sync refreshes at most _CARD_BATCH of them (10 GitHub requests, about 40 s),
+# oldest first, so a large audience is covered over a few syncs.
+
+_CARD_MAX_AGE = timedelta(days=30)
+_CARD_BATCH = 250
+
+
+def refresh_follower_cards(now: datetime | None = None, limit: int = _CARD_BATCH) -> dict:
+    now = now or datetime.now(timezone.utc)
+    col = _snapshots_col()
+    stale = list(col.find(
+        {"$or": [{"card_at": {"$exists": False}}, {"card_at": {"$lt": now - _CARD_MAX_AGE}}]},
+        {"_id": 0, "login": 1},
+    ).sort("card_at", 1).limit(limit))
+    logins = [d["login"] for d in stale if d.get("login")]
+    if not logins:
+        return {"follower_cards": 0}
+    cards = fetch_user_cards(logins)
+    updates = []
+    for login in logins:
+        if login.lower() not in cards:
+            continue  # GitHub didn't answer for them this time: asked again next sync.
+        card = cards[login.lower()]
+        # A missing account still gets a date, so it isn't asked about every sync.
+        updates.append(({"login": login}, {"$set": {**(card or {"followers_count": None, "commits_year": None}), "card_at": now}}))
+    col.bulk_update(updates)
+    return {"follower_cards": len(updates)}
+
+
+NOTABLE_BY = {"followers": "followers_count", "commits": "commits_year"}
+
+
+def rank_notable(docs: list[dict], limit: int, by: str = "followers") -> list[dict]:
+    """The followers with the most followers of their own (or the most public
+    commits in the last year), most first."""
+    key = NOTABLE_BY[by]
+    known = [d for d in docs if isinstance(d.get(key), int) and d[key] > 0]
+    known.sort(key=lambda d: (-d[key], (d.get("login") or "").lower()))
+    out = []
+    for d in known[:limit]:
+        row = {k: d.get(k) for k in ("github_id", "login", "name", "avatar_url", "html_url",
+                                     "followers_count", "commits_year", "company", "location")}
+        row["captured_at"] = d["captured_at"].isoformat() if isinstance(d.get("captured_at"), datetime) else d.get("captured_at")
+        out.append(row)
+    return out
+
+
+def get_notable(limit: int = 8, by: str = "followers") -> dict:
+    col = _snapshots_col()
+    key = NOTABLE_BY[by]
+    docs = list(col.find({key: {"$gt": 0}}, {"_id": 0, "owner_id": 0}).sort(key, -1).limit(limit))
+    checked = col.count_documents({key: {"$exists": True}})
+    return {"data": rank_notable(docs, limit, by), "by": by, "checked": checked, "total": col.count_documents({})}

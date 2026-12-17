@@ -1,3 +1,4 @@
+import json
 import re
 import time
 from contextvars import ContextVar
@@ -84,6 +85,18 @@ def fetch_viewer(token: str) -> tuple[dict, set[str]]:
     return resp.json(), scopes
 
 
+def fetch_verified_emails(token: str) -> list[str]:
+    """The email addresses GitHub has verified for a token's account, lowercased,
+    primary first. Needs the `user:email` scope; without it, an empty list."""
+    resp = _get("https://api.github.com/user/emails", headers=_headers(token), timeout=15)
+    if resp.status_code in (403, 404):
+        return []
+    resp.raise_for_status()
+    rows = [r for r in resp.json() if isinstance(r, dict) and r.get("verified") and r.get("email")]
+    rows.sort(key=lambda r: not r.get("primary"))
+    return [str(r["email"]).strip().lower() for r in rows]
+
+
 def token_rejected(token: str) -> bool | None:
     """Ask GitHub directly whether a token still works, after some request got a 401.
 
@@ -120,6 +133,8 @@ def fetch_all_followers() -> list[dict]:
 
 
 def fetch_all_following() -> list[dict]:
+    if current().public_only:
+        return _paginate(f"https://api.github.com/users/{current().github_login}/following")
     return _paginate("https://api.github.com/user/following")
 
 
@@ -142,7 +157,10 @@ def fetch_user_by_id(user_id: int) -> dict | None:
 
 
 def fetch_my_profile() -> dict:
-    resp = _get("https://api.github.com/user", headers=_headers(), timeout=15)
+    # A tracked profile is read by login: /user would be the token owner's own.
+    url = (f"https://api.github.com/users/{current().github_login}" if current().public_only
+           else "https://api.github.com/user")
+    resp = _get(url, headers=_headers(), timeout=15)
     resp.raise_for_status()
     p = resp.json()
 
@@ -172,6 +190,11 @@ def fetch_my_profile() -> dict:
 
 
 def fetch_all_repos() -> list[dict]:
+    if current().public_only:  # public repositories only, by login
+        return _paginate(
+            f"https://api.github.com/users/{current().github_login}/repos",
+            {"type": "owner", "sort": "updated", "direction": "desc"},
+        )
     return _paginate(
         "https://api.github.com/user/repos",
         {"type": "owner", "sort": "updated", "direction": "desc"},
@@ -228,11 +251,14 @@ def fetch_user_created_year() -> int:
     resp = _post(
         "https://api.github.com/graphql",
         headers={**_headers(), "Accept": "application/json"},
-        json={"query": "{ viewer { createdAt } }"},
+        json={"query": "query ($login: String!) { user(login: $login) { createdAt } }",
+              "variables": {"login": current().github_login}}
+        if current().public_only else {"query": "{ viewer { createdAt } }"},
         timeout=15,
     )
     resp.raise_for_status()
-    created = resp.json()["data"]["viewer"]["createdAt"]  # e.g. "2019-03-15T10:30:00Z"
+    data = resp.json()["data"]
+    created = (data["user"] if current().public_only else data["viewer"])["createdAt"]  # "2019-03-15T10:30:00Z"
     return int(created[:4])
 
 
@@ -353,6 +379,71 @@ def fetch_user_profiles(logins: list[str]) -> dict[str, str]:
     return names
 
 
+def _user_cards_batch(chunk: list[str], token: str | None) -> dict[str, dict | None]:
+    fields = " ".join(
+        f"u{n}: user(login: {json.dumps(login)}) {{ login company location followers {{ totalCount }}"
+        f" contributionsCollection {{ totalCommitContributions }} }}"
+        for n, login in enumerate(chunk)
+    )
+    resp = _post(
+        "https://api.github.com/graphql",
+        headers={**_headers(token), "Accept": "application/json"},
+        json={"query": f"{{ {fields} }}"},
+        timeout=60,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    data = payload.get("data") or {}
+    missing = {
+        e["path"][0] for e in payload.get("errors") or []
+        if e.get("type") == "NOT_FOUND" and e.get("path")
+    }
+    cards: dict[str, dict | None] = {}
+    for n, login in enumerate(chunk):
+        v = data.get(f"u{n}")
+        if v:
+            cards[login.lower()] = {
+                "followers_count": ((v.get("followers") or {}).get("totalCount")) or 0,
+                "commits_year": ((v.get("contributionsCollection") or {}).get("totalCommitContributions")) or 0,
+                "company": (v.get("company") or "").strip(),
+                "location": (v.get("location") or "").strip(),
+            }
+        elif f"u{n}" in missing:
+            cards[login.lower()] = None
+    return cards
+
+
+def fetch_user_cards(logins: list[str], token: str | None = None) -> dict[str, dict | None]:
+    """Public profile figures for many users at once (GraphQL aliases): follower
+    count, company, location and public commits in the last 12 months. Keyed by
+    the login asked for, lower-cased; None for an account that no longer exists.
+    A user GitHub couldn't answer for this time is left out, to be asked again.
+
+    25 a request: the commit count is costly for GitHub to work out. At 50 it
+    refuses part of the query ("Resource limits for this query exceeded"), and
+    even 25 now and then times out (502/504): such a batch is split in half and
+    asked again, and what still fails waits for the next sync."""
+    cards: dict[str, dict | None] = {}
+
+    def ask(chunk: list[str]) -> None:
+        try:
+            cards.update(_user_cards_batch(chunk, token))
+        except (requests.HTTPError, requests.Timeout, requests.ConnectionError) as e:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            if status is not None and status < 500:
+                raise  # 401 and the like: the token is the problem, not the load.
+            if len(chunk) > 1:
+                half = len(chunk) // 2
+                ask(chunk[:half])
+                ask(chunk[half:])
+            else:
+                log.warning("GitHub couldn't answer for %d users; asking again next sync.", len(chunk))
+
+    for i in range(0, len(logins), 25):
+        ask(logins[i : i + 25])
+    return cards
+
+
 def fetch_repo_commit_activity(full_name: str, retries: int = 3) -> list | None:
     """
     Weekly commit activity for the last year.
@@ -423,7 +514,7 @@ _HEALTH_FIELDS = """
     nodes { createdAt closedAt author { __typename login } }
   }
   mergedPrs: pullRequests(states: MERGED, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) {
-    nodes { createdAt mergedAt author { __typename login } }
+    nodes { createdAt mergedAt author { __typename login } mergedBy { login } }
   }
   releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) {
     totalCount

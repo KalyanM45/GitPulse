@@ -21,27 +21,27 @@ const button = cva(
       variant: {
         // The one loud element on any given screen.
         primary: [
-          "text-white",
+          "btn-primary text-white",
           "bg-[linear-gradient(180deg,#6366f1,#4f46e5)]",
           "shadow-[0_1px_0_0_rgba(255,255,255,0.16)_inset,0_8px_24px_-8px_rgba(79,70,229,0.7)]",
           "hover:shadow-[0_1px_0_0_rgba(255,255,255,0.22)_inset,0_12px_34px_-8px_rgba(79,70,229,0.9)]",
           "hover:brightness-110",
         ],
         secondary: [
-          "text-ink border border-hairline bg-glass backdrop-blur-xl",
+          "btn-secondary text-ink border border-hairline bg-glass backdrop-blur-xl",
           "hover:border-hairline-strong hover:bg-glass-hover",
         ],
-        ghost: "text-ink-2 hover:bg-glass hover:text-ink",
+        ghost: "btn-ghost text-ink-2 hover:bg-glass hover:text-ink",
         danger: [
           "text-negative border border-negative/25 bg-negative/10",
           "hover:border-negative/40 hover:bg-negative/15",
         ],
       },
       size: {
-        sm: "h-8 px-3 text-[13px]",
-        md: "h-10 px-4 text-sm",
-        lg: "h-12 px-6 text-[15px]",
-        icon: "size-10 p-0",
+        sm: "btn-sm h-8 px-3 text-[13px]",
+        md: "btn-md h-10 px-4 text-sm",
+        lg: "btn-lg h-12 px-6 text-[15px]",
+        icon: "btn-icon size-10 p-0",
       },
     },
     defaultVariants: { variant: "secondary", size: "md" },
@@ -100,7 +100,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         <span
           key={r.id}
           aria-hidden
-          className="pointer-events-none absolute size-0 animate-[ripple_620ms_ease-out] rounded-full bg-white/25 motion-reduce:hidden"
+          className="btn-ripple pointer-events-none absolute size-0 animate-[ripple_620ms_ease-out] rounded-full bg-white/25 motion-reduce:hidden"
           style={{ left: r.x, top: r.y }}
         />
       ))}

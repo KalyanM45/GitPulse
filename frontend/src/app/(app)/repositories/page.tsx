@@ -174,14 +174,20 @@ export default function RepositoriesPage() {
        * history we hold. It is what the repo drawer has always shown, so the table
        * and the drawer disagreed on the same repository.
        */
-      cell: (r) => (
-        <span
-          className="tnum text-[12.5px] text-ink-2"
-          title={`${comma(r.views_all_time)} views over ${r.traffic_days_recorded} recorded days`}
-        >
-          {comma(r.views_all_time)}
-        </span>
-      ),
+      cell: (r) =>
+        base !== "/shared" ? (
+          <span
+            className="tnum text-[12.5px] text-ink-2"
+            title={`${comma(r.views_all_time)} views over ${r.traffic_days_recorded} recorded days`}
+          >
+            {comma(r.views_all_time)}
+          </span>
+        ) : (
+          // A shared profile: traffic is owner-only, so a gap, not 0.
+          <span className="tnum text-[12.5px] text-ink-3" title="No traffic recorded">
+            —
+          </span>
+        ),
     },
     {
       id: "updated",

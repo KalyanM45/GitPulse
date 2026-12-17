@@ -7,10 +7,11 @@ archived, one batched GraphQL request (a few repositories at a time) brings:
     together, so the repository list over-counts issues without this);
   - which open items are waiting for the owner: someone else opened it, it isn't a
     bot, and the owner wasn't the last to comment or review;
-  - median time to close an issue and to merge a pull request opened by someone
-    else, over the 30 most recently updated ones (the owner's own and bots' are
-    left out: they say nothing about how quickly others get an answer; medians,
-    so one ancient issue doesn't swamp the number);
+  - time to close an issue and to merge a pull request opened by someone else,
+    over the 30 most recently updated ones (the owner's own, bots' and pull
+    requests their own author merged are left out: they say nothing about how
+    quickly others get an answer). Each span is kept, so the overall figure is a
+    median over every item rather than a median of per-repository medians;
   - releases and how often their files were downloaded;
   - the license.
 
@@ -43,8 +44,11 @@ def _is_bot(author: dict | None) -> bool:
     return author.get("__typename") == "Bot" or author.get("login", "").endswith("[bot]")
 
 
-def _hours(pairs: list[tuple[datetime | None, datetime | None]]) -> float | None:
-    spans = [(b - a).total_seconds() / 3600 for a, b in pairs if a and b and b >= a]
+def _spans(pairs: list[tuple[datetime | None, datetime | None]]) -> list[float]:
+    return [round((b - a).total_seconds() / 3600, 3) for a, b in pairs if a and b and b >= a]
+
+
+def _hours(spans: list[float]) -> float | None:
     return round(median(spans), 1) if spans else None
 
 
@@ -91,6 +95,14 @@ def _by_others(nodes: list[dict], me: str) -> list[dict]:
             if not _is_bot(n.get("author")) and (n.get("author") or {}).get("login", "").lower() != me]
 
 
+def _reviewed_merges(nodes: list[dict], me: str) -> list[dict]:
+    """Pull requests by others that someone other than their author merged: a
+    collaborator merging their own work in seconds isn't anyone waiting."""
+    return [n for n in _by_others(nodes, me)
+            if ((n.get("mergedBy") or {}).get("login") or "").lower()
+            != ((n.get("author") or {}).get("login") or "").lower()]
+
+
 def summarize(raw: dict, me: str, now: datetime) -> tuple[dict, list[dict]]:
     """One repository's figures, and the items waiting for the owner."""
     issues = (raw.get("issueList") or {}).get("nodes") or []
@@ -105,20 +117,25 @@ def summarize(raw: dict, me: str, now: datetime) -> tuple[dict, list[dict]]:
     )
     latest = next((r for r in releases if not r.get("isPrerelease")), releases[0] if releases else None)
 
+    issue_spans = _spans([
+        (_parse(n.get("createdAt")), _parse(n.get("closedAt")))
+        for n in _by_others((raw.get("closedIssues") or {}).get("nodes") or [], me)
+    ])
+    merge_spans = _spans([
+        (_parse(n.get("createdAt")), _parse(n.get("mergedAt")))
+        for n in _reviewed_merges((raw.get("mergedPrs") or {}).get("nodes") or [], me)
+    ])
+
     license_info = raw.get("licenseInfo") or {}
     figures = {
         "open_issues_only": (raw.get("openIssues") or {}).get("totalCount", 0),
         "open_prs": (raw.get("openPrs") or {}).get("totalCount", 0),
         "bot_prs_open": sum(1 for n in prs if _is_bot(n.get("author"))),
         "waiting_count": len(waiting),
-        "median_issue_close_hours": _hours([
-            (_parse(n.get("createdAt")), _parse(n.get("closedAt")))
-            for n in _by_others((raw.get("closedIssues") or {}).get("nodes") or [], me)
-        ]),
-        "median_pr_merge_hours": _hours([
-            (_parse(n.get("createdAt")), _parse(n.get("mergedAt")))
-            for n in _by_others((raw.get("mergedPrs") or {}).get("nodes") or [], me)
-        ]),
+        "median_issue_close_hours": _hours(issue_spans),
+        "median_pr_merge_hours": _hours(merge_spans),
+        "issue_close_spans": issue_spans,
+        "pr_merge_spans": merge_spans,
         "releases_count": (raw.get("releases") or {}).get("totalCount", 0),
         "release_downloads": downloads,
         "latest_release": {
@@ -198,14 +215,25 @@ def get_attention(limit: int = 50) -> dict:
             "releases": {"$sum": "$releases_count"},
             "issue_close": {"$push": "$median_issue_close_hours"},
             "pr_merge": {"$push": "$median_pr_merge_hours"},
+            "issue_spans": {"$push": "$issue_close_spans"},
+            "merge_spans": {"$push": "$pr_merge_spans"},
             "checked": {"$sum": 1},
         }},
     ]))
     t = totals[0] if totals else {}
 
-    def mid(values):
-        vals = [v for v in values or [] if v is not None]
-        return round(median(vals), 1) if vals else None
+    def pooled(span_lists, medians) -> tuple[float | None, int | None]:
+        """The median over every item, and how many items it rests on. Repositories
+        synced before spans were kept only have their own median: then it's the
+        median of those, with no item count."""
+        spans = [v for lst in span_lists or [] if isinstance(lst, list) for v in lst]
+        if spans:
+            return round(median(spans), 1), len(spans)
+        vals = [v for v in medians or [] if v is not None]
+        return (round(median(vals), 1), None) if vals else (None, None)
+
+    issue_close, issue_n = pooled(t.get("issue_spans"), t.get("issue_close"))
+    pr_merge, pr_n = pooled(t.get("merge_spans"), t.get("pr_merge"))
 
     return {
         "items": items,
@@ -216,9 +244,10 @@ def get_attention(limit: int = 50) -> dict:
             "waiting": t.get("waiting", 0),
             "release_downloads": t.get("release_downloads", 0),
             "releases": t.get("releases", 0),
-            # The median across repositories of each one's median.
-            "median_issue_close_hours": mid(t.get("issue_close")),
-            "median_pr_merge_hours": mid(t.get("pr_merge")),
+            "median_issue_close_hours": issue_close,
+            "median_pr_merge_hours": pr_merge,
+            "issue_close_count": issue_n,
+            "pr_merge_count": pr_n,
             "repos_checked": t.get("checked", 0),
         },
     }

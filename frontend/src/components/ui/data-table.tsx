@@ -172,9 +172,9 @@ export function DataTable<T>({
                       : undefined
                   }
                   className={cn(
-                    "grid items-center gap-4 rounded-xl px-3 py-2.5",
+                    "grid items-center gap-4 border-b border-hairline px-3 py-2.5 last:border-b-0",
                     "transition-colors duration-200",
-                    "hover:bg-white/[0.035]",
+                    "hover:bg-white/[0.025]",
                     onRowClick &&
                       "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-indigo-lift",
                   )}
@@ -333,7 +333,7 @@ export function Pagination({
                   "tnum size-9 rounded-lg text-[13px] font-medium transition-all duration-200",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift",
                   p === page
-                    ? "border border-indigo-2/40 bg-indigo-2/15 text-ink shadow-[0_0_20px_-6px_rgba(99,102,241,0.8)]"
+                    ? "border border-hairline-strong bg-elevated text-ink"
                     : "text-ink-3 hover:bg-glass hover:text-ink",
                 )}
               >

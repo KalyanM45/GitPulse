@@ -13,7 +13,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AuthApiError, authApi, onAccessChanged, onSessionExpired, type AppUser, type User } from "@/lib/auth";
+import {
+  AuthApiError,
+  authApi,
+  hasPassword,
+  onAccessChanged,
+  onSessionExpired,
+  waitForGitHubSignIn,
+  type AppUser,
+  type User,
+} from "@/lib/auth";
 import { firebaseAuth } from "@/lib/firebase";
 import { clearPersistedCache } from "@/lib/persist";
 import { Presence } from "./presence";
@@ -32,6 +41,8 @@ interface AuthContextValue {
   user: User | null;
   /** The API's view of the user: GitHub connection and sync state. */
   appUser: AppUser | null;
+  /** Signed in with GitHub and hasn't set a password yet: the app asks for one first. */
+  needsPassword: boolean;
   /** Re-read appUser from the API (after connecting GitHub, or a sync finishing). */
   reloadAppUser: () => Promise<AppUser | null>;
   /** Re-read the user from Firebase, e.g. after they clicked the verification link. */
@@ -45,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<User | null>(null);
   const [appUser, setAppUser] = useState<AppUser | null>(null);
+  const [needsPassword, setNeedsPassword] = useState(false);
   const qc = useQueryClient();
   const router = useRouter();
   const lastUid = useRef<string | null>(null);
@@ -56,7 +68,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   /** Decide the status for a Firebase user, asking the API whether they have access. */
-  const evaluate = useCallback(async (u: User | null) => {
+  const evaluate = useCallback(async (signedIn: User | null) => {
+    // A GitHub sign-in finishing on the server: decide once it's done (the email
+    // is verified by then, or the sign-in was undone).
+    await waitForGitHubSignIn();
+    const u = signedIn ? firebaseAuth().currentUser : null;
     if (!u) {
       setUser(null);
       setAppUser(null);
@@ -64,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     setUser(u);
+    setNeedsPassword(!hasPassword(u));
     if (!u.emailVerified) {
       setStatus("unverified");
       return;
@@ -149,8 +166,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ status, user, appUser, reloadAppUser, refresh, signOut }),
-    [status, user, appUser, reloadAppUser, refresh, signOut],
+    () => ({ status, user, appUser, needsPassword, reloadAppUser, refresh, signOut }),
+    [status, user, appUser, needsPassword, reloadAppUser, refresh, signOut],
   );
   return (
     <AuthContext.Provider value={value}>

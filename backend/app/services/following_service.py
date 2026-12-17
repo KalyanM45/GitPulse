@@ -84,4 +84,6 @@ def get_following(page: int = 1, per_page: int = 30, search: str = "") -> dict:
     for d in docs:
         if isinstance(d.get("captured_at"), datetime):
             d["captured_at"] = d["captured_at"].isoformat()
+    from .follower_service import mark_relation  # follower_service is the bigger module
+    mark_relation(docs, "follower_snapshots", "follows_you")
     return {"total": total, "page": page, "per_page": per_page, "data": docs}

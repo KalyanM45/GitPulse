@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { IBM_Plex_Mono, IBM_Plex_Sans, Inter } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { Providers } from "@/components/providers";
 import { IS_DEV } from "@/lib/app-env";
@@ -11,6 +11,20 @@ const inter = Inter({
   display: "swap",
   // Variable axis — one file, every weight, no FOUT between 400 and 600.
   axes: ["opsz"],
+});
+
+// The app's type (dashboard, demo, sign-in). The landing page keeps Inter.
+const plex = IBM_Plex_Sans({
+  subsets: ["latin"],
+  variable: "--font-plex",
+  display: "swap",
+  weight: ["400", "500", "600"],
+});
+const plexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  variable: "--font-plex-mono",
+  display: "swap",
+  weight: ["400", "500"],
 });
 
 export const metadata: Metadata = {
@@ -40,7 +54,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${plex.variable} ${plexMono.variable}`} suppressHydrationWarning>
       {/* suppressHydrationWarning: extensions like Grammarly add attributes to <body>
           before React loads. This silences only this element's own attributes. */}
       <body className="min-h-dvh bg-base antialiased" suppressHydrationWarning>
