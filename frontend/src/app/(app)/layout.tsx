@@ -16,13 +16,15 @@ import { setDisplayTimeZone } from "@/lib/format";
  *   not signed in            → /login, then back here
  *   email not verified       → /verify-email
  *   dev copy, not an admin   → "admins only" screen
+ *   signed up with GitHub,
+ *   no password yet          → /set-password, then back here
  *   no GitHub data yet       → /connect (connect GitHub, first sync)
  *   has data                 → their dashboard
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { status, appUser } = useAuth();
+  const { status, appUser, needsPassword } = useAuth();
 
   // appUser is null only if the API was unreachable; let the pages show that.
   const needsOnboarding =
@@ -31,8 +33,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (status === "anonymous") router.replace(`/login?next=${encodeURIComponent(pathname)}`);
     else if (status === "unverified") router.replace("/verify-email");
+    else if (status === "authenticated" && needsPassword)
+      router.replace(`/set-password?next=${encodeURIComponent(pathname)}`);
     else if (status === "authenticated" && needsOnboarding) router.replace("/connect");
-  }, [status, needsOnboarding, pathname, router]);
+  }, [status, needsOnboarding, needsPassword, pathname, router]);
 
   // Dates everywhere follow the zone chosen in Settings (the browser's own if
   // none). Set before the pages render; the key redraws them when it changes.
@@ -40,7 +44,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   setDisplayTimeZone(zone);
 
   if (status === "forbidden") return <NoAccess />;
-  if (status !== "authenticated" || needsOnboarding) return <AuthLoading />;
+  if (status !== "authenticated" || needsOnboarding || needsPassword) return <AuthLoading />;
 
   return (
     <UpgradeProvider>

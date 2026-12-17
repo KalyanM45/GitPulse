@@ -7,6 +7,7 @@ from typing import Callable, Iterator
 
 import requests
 
+from ..tenant import current
 from ..tenant import tenant_db as get_db
 from .github_service import (
     fetch_all_repos,
@@ -67,14 +68,17 @@ def _store_daily_traffic(repo: str, views_days: list, clones_days: list) -> None
         )
 
 
-def record_sync_day(at: datetime) -> None:
+def record_sync_day(at: datetime, public_only: bool = False) -> None:
     """Note that repository data was synced on this (UTC) day. Insights use these
-    days to tell a day with no traffic from a day nobody looked."""
-    get_db()["sync_days"].update_one({"day": at.date().isoformat()}, {"$set": {"day": at.date().isoformat()}},
-                                     upsert=True)
+    days to tell a day with no traffic from a day nobody looked. A public-only
+    sync (a tracked profile) read no traffic: its day is marked so, and doesn't
+    count as a day traffic was recorded (a full sync the same day clears it)."""
+    day = at.date().isoformat()
+    update = {"$setOnInsert": {"public_only": True}} if public_only else {"$unset": {"public_only": ""}}
+    get_db()["sync_days"].update_one({"day": day}, update, upsert=True)
 
 
-def record_stars(repo: str, stars: int, at: datetime) -> None:
+def record_stars(repo: str, stars: int, at: datetime, public_only: bool = False) -> None:
     """Star history, one document per stretch of an unchanged count: `captured_at`
     is when the count was first seen, `seen_until` the last sync that still saw it.
     A sync that finds the same count moves `seen_until` instead of adding a row, so
@@ -85,7 +89,9 @@ def record_stars(repo: str, stars: int, at: datetime) -> None:
     if last and last.get("stars") == stars:
         snaps.update_one({"_id": last["_id"]}, {"$set": {"seen_until": at}})
     else:
-        snaps.insert_one({"repo": repo, "stars": stars, "captured_at": at})
+        # public_only: from a tracked profile's sync, which isn't a traffic day.
+        snaps.insert_one({"repo": repo, "stars": stars, "captured_at": at,
+                          **({"public_only": True} if public_only else {})})
 
 
 def _lifetime_traffic(repo: str) -> dict:
@@ -159,6 +165,18 @@ def _fetch_repo(full_name: str) -> dict:
         except Exception as e:
             return e if keep_error else _FAILED
 
+    if current().public_only:
+        # Traffic is only shared with people who can push: not asked for at all.
+        skipped = {"views": None, "clones": None, "referrers": None, "paths": None}
+        return {
+            "languages": call(fetch_repo_languages),
+            "activity": call(fetch_repo_commit_activity),
+            "commits": call(fetch_repo_commit_count),
+            "branches": call(fetch_repo_branch_count),
+            "watchers": call(fetch_repo_subscribers),
+            **skipped,
+        }
+
     return {
         "languages": call(fetch_repo_languages),
         "views": call(fetch_repo_traffic_views, keep_error=True),
@@ -198,6 +216,7 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
     traffic_ok = 0
     commits_pending = 0
 
+    public_only = current().public_only
     repos = fetch_all_repos()
     total = len(repos)
     if on_repo:
@@ -256,8 +275,8 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
         commits_total = f["commits"] if f["commits"] is not _FAILED else prev.get("commits_total", 0)
         branches = f["branches"] if f["branches"] is not _FAILED else prev.get("branches", 0)
         watchers = f["watchers"] if f["watchers"] is not _FAILED else prev.get("watchers", 0)
-        referrers = f["referrers"] if f["referrers"] is not _FAILED else []
-        popular_paths = f["paths"] if f["paths"] is not _FAILED else []
+        referrers = f["referrers"] if f["referrers"] not in (_FAILED, None) else []
+        popular_paths = f["paths"] if f["paths"] not in (_FAILED, None) else []
 
         if on_repo:
             # Finished `done` of `total`; name one that is still being fetched.
@@ -319,8 +338,8 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
         col.replace_one({"name": r["name"]}, doc, upsert=True)
 
         if done == 1:
-            record_sync_day(synced_at)
-        record_stars(r["name"], current_stars, synced_at)
+            record_sync_day(synced_at, public_only)
+        record_stars(r["name"], current_stars, synced_at, public_only)
 
     # Remove repos no longer owned
     current_names = [r["name"] for r in repos]

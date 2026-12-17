@@ -110,6 +110,30 @@ def set_password(firebase_uid: str, password: str) -> None:
     raise AdminError(502, "firebase_admin_failed", "Firebase didn't accept the change. Try again.")
 
 
+def mark_email_verified(firebase_uid: str, email: str, set_email: bool = False) -> None:
+    """Mark an account's email as verified, after GitHub vouched for it (a GitHub
+    sign-in: GitHub has verified the address, Firebase doesn't take its word).
+    `set_email`: the account has no email yet (private on GitHub), so store it."""
+    key = _load_key()
+    if key is None:
+        raise AdminError(503, "github_signin_unavailable",
+                         "Signing in with GitHub isn't available right now. Please try again later.")
+    project = config.FIREBASE_PROJECT_ID or key.get("project_id")
+    body = {"localId": firebase_uid, "emailVerified": True, **({"email": email} if set_email else {})}
+    r = requests.post(
+        f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:update",
+        json=body, headers={"Authorization": f"Bearer {_access_token(key)}"}, timeout=10)
+    if r.status_code == 200:
+        return
+    reason = ((r.json() if r.headers.get("content-type", "").startswith("application/json") else {})
+              .get("error", {}).get("message", ""))
+    if reason.startswith("EMAIL_EXISTS"):
+        raise AdminError(409, "email_in_use",
+                         f"{email} already has a GitPulse account. Sign in with its password, then connect GitHub.")
+    log.error("Firebase email verification failed: %s %s", r.status_code, reason or r.text[:200])
+    raise AdminError(502, "firebase_admin_failed", "Couldn't finish signing in. Please try again.")
+
+
 def revoke_refresh_tokens(firebase_uid: str) -> bool:
     """Make Firebase refuse to refresh any of this user's existing sign-ins, so
     signed-out devices can't even get a new token. Best effort: without the

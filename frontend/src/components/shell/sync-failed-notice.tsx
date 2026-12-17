@@ -19,7 +19,7 @@ const DISMISS_KEY = "gitpulse:sync-failed-dismissed";
  * until dismissed (per failure: a new failure shows again).
  */
 export function SyncFailedNotice() {
-  const demo = useBasePath() === "/demo";
+  const demo = useBasePath() !== "";  // the demo or a shared page
   // Shares the Topbar's sync-status query (same key); it does the polling.
   const { data } = useQuery({
     queryKey: keys.syncStatus,

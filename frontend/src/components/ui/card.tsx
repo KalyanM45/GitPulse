@@ -1,12 +1,11 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { forwardRef, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * The single surface of the app. Glass fill + hairline + a top-edge sheen —
- * the sheen is doing most of the work; blur alone reads as muddy, not as glass.
+ * The single surface of the app: a flat panel with a 1px line. Depth comes from
+ * the fill being one step lighter than the page, nothing else.
  */
 export const Panel = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   function Panel({ className, children, ...props }, ref) {
@@ -18,10 +17,7 @@ export const Panel = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
           // to min-width:auto — they refuse to shrink below their content's intrinsic
           // width. Recharts' ResponsiveContainer measures wide and feeds that back,
           // which is enough to blow the page out sideways on mobile.
-          "relative isolate min-w-0 rounded-panel border border-hairline bg-glass",
-          "backdrop-blur-2xl backdrop-saturate-150",
-          "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px",
-          "before:bg-gradient-to-r before:from-transparent before:via-white/20 before:to-transparent",
+          "relative isolate min-w-0 rounded-panel border border-hairline bg-surface",
           className,
         )}
         {...props}
@@ -32,7 +28,7 @@ export const Panel = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   },
 );
 
-/** Panel that lifts and glows on hover. Use for anything clickable. */
+/** Panel for anything clickable: the line brightens on hover, nothing moves. */
 export function LiftPanel({
   children,
   className,
@@ -43,32 +39,17 @@ export function LiftPanel({
   onClick?: () => void;
 }) {
   return (
-    <motion.div
+    <div
       onClick={onClick}
-      whileHover={{ y: -3 }}
-      transition={{ type: "spring", stiffness: 400, damping: 30 }}
       className={cn(
-        "group relative isolate min-w-0 rounded-card border border-hairline bg-glass",
-        "backdrop-blur-2xl backdrop-saturate-150",
-        "transition-[border-color,box-shadow] duration-300",
-        "hover:border-hairline-strong hover:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)]",
-        "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px",
-        "before:bg-gradient-to-r before:from-transparent before:via-white/20 before:to-transparent",
-        onClick && "cursor-pointer",
+        "group relative isolate min-w-0 rounded-card border border-hairline bg-surface",
+        "transition-colors duration-150",
+        onClick && "cursor-pointer hover:border-hairline-strong hover:bg-glass-hover",
         className,
       )}
     >
-      {/* Brand glow, revealed on hover only. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -inset-px -z-10 rounded-[inherit] opacity-0 blur-xl transition-opacity duration-500 group-hover:opacity-100"
-        style={{
-          background:
-            "linear-gradient(135deg, rgba(79,70,229,0.28), rgba(139,92,246,0.16), rgba(56,189,248,0.20))",
-        }}
-      />
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -84,11 +65,11 @@ export function PanelHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-6 pt-6 pb-4", className)}>
-      <div className="min-w-0 space-y-1">
-        <h2 className="text-[15px] font-semibold tracking-tight text-ink">{title}</h2>
+    <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-6 pt-5 pb-4", className)}>
+      <div className="min-w-0 space-y-0.5">
+        <h2 className="text-[14px] font-medium text-ink">{title}</h2>
         {description && (
-          <p className="text-[13px] leading-relaxed text-ink-3">{description}</p>
+          <p className="text-[12.5px] leading-relaxed text-ink-3">{description}</p>
         )}
       </div>
       {/* Wraps under the title when there's no room; never wider than the panel. */}

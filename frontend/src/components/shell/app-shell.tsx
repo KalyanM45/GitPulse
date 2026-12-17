@@ -24,21 +24,7 @@ export function AppShell({ children, banner }: { children: ReactNode; banner?: R
   const pathname = usePathname();
 
   return (
-    <div className="relative min-h-dvh">
-      {/* Static backdrop (unlike the animated landing page): the dashboard has to
-          stay legible. */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10">
-        <div className="absolute inset-0 bg-base" />
-        <div
-          className="absolute -top-40 -left-40 size-[520px] rounded-full opacity-40 blur-[120px]"
-          style={{ background: "radial-gradient(circle, rgba(79,70,229,0.35), transparent 70%)" }}
-        />
-        <div
-          className="absolute top-1/3 -right-40 size-[420px] rounded-full opacity-30 blur-[120px]"
-          style={{ background: "radial-gradient(circle, rgba(56,189,248,0.25), transparent 70%)" }}
-        />
-      </div>
-
+    <div data-app-shell className="relative min-h-dvh bg-base">
       <Sidebar />
       <MobileSidebar open={menu} onClose={closeMenu} />
 

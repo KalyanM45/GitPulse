@@ -1,0 +1,68 @@
+"""Tracked profiles: /api/admin/tracked/* for admins, /api/share/open for the
+shared page's code check. See tracked.py."""
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from .. import tracked
+from ..auth.deps import require_admin
+
+router = APIRouter(tags=["tracked"])
+
+
+def _call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except tracked.TrackedError as e:
+        raise HTTPException(e.status, {"code": e.code, "message": e.message})
+
+
+class AddBody(BaseModel):
+    login: str = Field(min_length=1, max_length=40)
+
+
+class RotateBody(BaseModel):
+    link: bool = False
+
+
+class OpenBody(BaseModel):
+    token: str = Field(min_length=1, max_length=64)
+    code: str = Field(min_length=1, max_length=32)
+
+
+@router.get("/api/admin/tracked")
+def list_tracked(admin: dict = Depends(require_admin)):
+    return {"profiles": tracked.list_all()}
+
+
+@router.post("/api/admin/tracked")
+def add_tracked(body: AddBody, admin: dict = Depends(require_admin)):
+    """Start tracking a GitHub user. The access code is in this answer only."""
+    profile, code = _call(tracked.add, body.login, admin)
+    return {"profile": profile, "code": code}
+
+
+@router.post("/api/admin/tracked/{profile_id}/code")
+def rotate_code(profile_id: str, body: RotateBody, admin: dict = Depends(require_admin)):
+    """A new access code; with link, a new link too (the old ones stop working)."""
+    profile, code = _call(tracked.rotate, profile_id, link=body.link)
+    return {"profile": profile, "code": code}
+
+
+@router.post("/api/admin/tracked/{profile_id}/sync")
+def sync_tracked(profile_id: str, admin: dict = Depends(require_admin)):
+    return {"profile": _call(tracked.sync_now, profile_id, admin)}
+
+
+@router.delete("/api/admin/tracked/{profile_id}")
+def remove_tracked(profile_id: str, admin: dict = Depends(require_admin)):
+    """Stop tracking and delete the collected data (kept if they've connected)."""
+    _call(tracked.remove, profile_id)
+    return {"ok": True}
+
+
+@router.post("/api/share/open")
+def open_share(body: OpenBody):
+    """The shared page's code check: whose dashboard it is, or why not."""
+    doc = _call(tracked.open_share, body.token, body.code, count_view=True)
+    return tracked.share_info(doc)

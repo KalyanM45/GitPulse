@@ -177,7 +177,7 @@ export const LANGUAGE_COLORS: Record<string, string> = {
   Haskell: "#5e5086",
 };
 
-const FALLBACK_HUES = ["#818cf8", "#a78bfa", "#38bdf8", "#34d399", "#fbbf24", "#fb7185"];
+const FALLBACK_HUES = ["#ff8b3e", "#5b8def", "#0e9f8e", "#4cc38a", "#e2b33c", "#d65f9c"];
 
 export function languageColor(name: string): string {
   if (LANGUAGE_COLORS[name]) return LANGUAGE_COLORS[name];

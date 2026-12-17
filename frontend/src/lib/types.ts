@@ -41,6 +41,45 @@ export interface GitHubUser {
   since_at?: string | null;
   is_initial?: boolean;
   previous_logins?: string[];
+  /** On followers rows: you follow them too. */
+  you_follow?: boolean;
+  /** On following rows: they follow you back. */
+  follows_you?: boolean;
+  /** On followers rows, read from their public profile during syncs (may be missing). */
+  followers_count?: number | null;
+  /** Public commits in the last 12 months. */
+  commits_year?: number | null;
+  company?: string | null;
+  location?: string | null;
+  /** Only when they made it public on their GitHub profile. */
+  email?: string | null;
+  following_count?: number | null;
+  public_repos?: number | null;
+}
+
+/** A follower with the most followers of their own. */
+export interface NotableFollower {
+  github_id: number | null;
+  login: string;
+  name?: string;
+  avatar_url: string;
+  html_url: string;
+  followers_count: number;
+  /** Public commits in the last 12 months. */
+  commits_year?: number | null;
+  company?: string;
+  location?: string;
+  captured_at?: string | null;
+}
+
+export type NotableBy = "followers" | "commits";
+
+export interface NotableFollowers {
+  data: NotableFollower[];
+  by?: NotableBy;
+  /** Followers whose profile has been read so far, of total. */
+  checked: number;
+  total: number;
 }
 
 export type FollowerEventType = "followed" | "unfollowed";
@@ -56,6 +95,8 @@ export interface FollowerEvent {
   event_at: string;
   /** The check before: the change happened after this. Null for older records. */
   since_at?: string | null;
+  /** On lost-follower rows: you still follow them. */
+  you_follow?: boolean;
 }
 
 export interface FollowerStats {
@@ -271,6 +312,9 @@ export interface Attention {
     releases: number;
     median_issue_close_hours: number | null;
     median_pr_merge_hours: number | null;
+    /** How many items each median rests on; null when only older per-repository medians exist. */
+    issue_close_count?: number | null;
+    pr_merge_count?: number | null;
     repos_checked: number;
   };
 }
@@ -449,6 +493,8 @@ export interface Insights {
     weekday_avg: number[];
     busiest_weekday: number | null;
     best_day: { date: string; count: number } | null;
+    /** Contributions per day, week or month across the range (by its length), oldest first. */
+    trend?: number[];
   };
   sources: {
     referrers: { referrer: string; count: number; uniques: number; repos: number }[];
@@ -467,4 +513,94 @@ export interface Insights {
     tracking_since: string | null;
   };
   last_sync: string | null;
+}
+
+/* ── Year in Pulse ─────────────────────────────────────────────────────────── */
+
+export type PulseArchetype =
+  | "marathoner"
+  | "metronome"
+  | "weekend_builder"
+  | "collaborator"
+  | "star_magnet"
+  | "crowd_puller"
+  | "connector"
+  | "builder"
+  | "spark";
+
+export interface PulseRecap {
+  year: number;
+  years: number[];
+  /** Last day counted: Dec 31, or today for the current year. */
+  through: string;
+  complete: boolean;
+  login: string;
+  contributions: {
+    total: number;
+    commits: number;
+    prs: number;
+    issues: number;
+    reviews: number;
+    private: number;
+    active_days: number;
+    days: number;
+    longest_streak: number;
+    longest_start: string | null;
+    longest_end: string | null;
+    monthly: number[];
+    best_month: number | null;
+    weekday_avg: number[];
+    busiest_weekday: number | null;
+    best_day: { date: string; count: number } | null;
+    calendar: { offset: number; levels: number[] };
+    /** Commits by hour of the day, 0–23, in the author's own time zone. */
+    hours?: number[] | null;
+  } | null;
+  /** The GitHub account: its number is its place in line, `newest_id` the latest account today. */
+  account?: { id: number; created_at: string; newest_id: number } | null;
+  /** Places on GitHub, 1 = first, counted with GitHub search (so approximate). */
+  ranks?: {
+    followers: {
+      count: number;
+      world: number;
+      users: number;
+      country?: { name: string; rank: number } | null;
+      region?: { name: string; rank: number } | null;
+    } | null;
+    repo: { name: string; world: number; language?: { name: string; rank: number } | null } | null;
+  } | null;
+  /** What the year's commits say about how the user works. */
+  habits?: {
+    /** Percent of the year's contributions made on Saturdays and Sundays. */
+    weekend_share: number;
+    longest_break?: { days: number; from: string; to: string } | null;
+    busiest_repo?: { name: string; commits: number } | null;
+  } | null;
+  reach: {
+    views: number;
+    visitors: number;
+    clones: number;
+    tracking_since: string;
+    recorded_days: number;
+    monthly: (number | null)[];
+    peak_day: { date: string; views: number };
+    top_repos: { name: string; views: number; clones: number; language: string | null }[];
+  } | null;
+  stars: {
+    gained: number;
+    total: number;
+    top_repos: { name: string; gained: number; stars: number }[];
+    by_month: (number | null)[];
+  } | null;
+  audience: {
+    followers: number;
+    gained: number;
+    lost: number;
+    net: number;
+    tracking_since: string;
+    profile_views: number | null;
+    profile_views_since: string | null;
+  } | null;
+  repositories: { created: number; languages: { name: string; share: number }[] };
+  archetype: { key: PulseArchetype; reason: string };
 }

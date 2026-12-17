@@ -1,7 +1,7 @@
 """Dashboard trends (/api/insights): worked out from stored data, honest about days
 nothing was recorded, and never counting the first sync's followers as new."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import mongomock
 import pytest
@@ -137,12 +137,14 @@ def test_streaks_and_rhythm(db):
     assert r["contributions"] == 11 and r["active_days"] == 5
     assert r["best_day"] == {"date": "2026-12-02", "count": 4}
     assert r["weekday_avg"][3] == 4.0  # Wednesday (0 = Sunday): only Dec 2
+    assert r["trend"] == [3, 1, 2, 0, 1, 4, 0]  # short ranges: one point a day
 
     # The 7-day range (Nov 27 - Dec 3) counts only its own days.
     r = ins.get_insights(7)["rhythm"]
     assert r["current_streak"] == 2
     assert r["longest_streak"] == 2 and r["longest_start"] == "2026-12-01"
     assert r["contributions"] == 5 and r["active_days"] == 2
+    assert r["trend"] == [1, 4, 0]
     assert r["best_day"] == {"date": "2026-12-02", "count": 4}
 
 
@@ -174,6 +176,12 @@ def test_follower_buckets_with_no_check_are_not_recorded(db):
     assert by["2026-11-26"] == 1
     assert by["2026-12-03"] == 0
 
+    # The follower line has no count on days nobody checked, rather than a flat
+    # line carrying Nov 10's count across a stretch where it was changing.
+    line = {p["date"]: p["followers"] for p in ins.get_insights(30)["audience"]["series"]}
+    assert line["2026-11-10"] == 1 and line["2026-11-15"] is None
+    assert line["2026-11-24"] == 1 and line["2026-11-26"] == 2 and line["2026-12-03"] == 2
+
 
 def test_long_ranges_are_grouped_back_from_today():
     from datetime import date, timedelta
@@ -193,3 +201,13 @@ def test_weekly_traffic_sums_recorded_days_only():
     assert (first["views"], first["recorded_days"], first["days"]) == (8, 4, 7)
     assert second["views"] == 14 and second["end"] == "2026-11-14"
     assert s._traffic_buckets(series[:3], 7)[0]["views"] is None
+
+
+def test_contribution_trend_groups_long_ranges_back_from_today(db):
+    d, _ = db
+    start = date(2026, 1, 1)
+    days = [(start + timedelta(days=i)) for i in range((TODAY - start).days + 1)]
+    d["contributions"].insert_one({"year": 2026, "weeks": [{"contributionDays": [
+        {"date": x.isoformat(), "contributionCount": 1} for x in days]}]})
+    trend = ins.get_insights(0)["rhythm"]["trend"]
+    assert sum(trend) == len(days) and trend[-1] == 7  # weekly, the newest week whole

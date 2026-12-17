@@ -5,7 +5,7 @@
  * them dynamically so the numbers above render first.
  *
  * Colours: total/unique traffic and gained/lost followers use adjacent pairs of the
- * validated SERIES order (indigo/teal, indigo/amber), both checked for colour-vision
+ * SERIES order (orange/teal, orange/blue), both checked for colour-vision
  * deficiency on the #0B0F14 chart surface. Single-series charts use ACCENT. One
  * y-axis per chart, always.
  */
@@ -13,7 +13,6 @@
 import { useId, useMemo } from "react";
 import {
   Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -31,10 +30,10 @@ import type { Insights, TrafficBucket } from "@/lib/types";
 import { Legend, SURFACE, TipBox, axisProps } from "./charts";
 import { comma, compact, dayLabel, monthLabel } from "@/lib/format";
 
-const TOTAL = SERIES.commits; // indigo
+const TOTAL = SERIES.commits; // orange (accent)
 const UNIQUE = SERIES.reviews; // teal
-const GAINED = SERIES.commits; // indigo
-const LOST = SERIES.issues; // amber
+const GAINED = SERIES.commits; // orange (accent)
+const LOST = SERIES.issues; // blue
 
 const MARGIN = { top: 12, right: 16, left: 4, bottom: 0 };
 
@@ -158,7 +157,7 @@ export function TrafficChart({
           <ComposedChart data={data} margin={MARGIN}>
             <defs>
               <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={TOTAL} stopOpacity={0.3} />
+                <stop offset="0%" stopColor={TOTAL} stopOpacity={0.14} />
                 <stop offset="100%" stopColor={TOTAL} stopOpacity={0} />
               </linearGradient>
             </defs>
@@ -249,21 +248,27 @@ export function TotalArea({
   label: string;
 }) {
   const id = useId().replace(/:/g, "");
-  const rows = useMemo(() => fromFirstRecorded(data, (r) => r[field] !== null), [data, field]);
+  const trimmed = useMemo(() => fromFirstRecorded(data, (r) => r[field] !== null), [data, field]);
+  // Days no check ran stay empty: shaded, with a dashed line joining the counts
+  // on either side (the change happened somewhere in between).
+  const gaps = useMemo(() => findGaps(trimmed, (r) => r[field] !== null, (r) => r.date), [trimmed, field]);
+  const rows = useMemo(() => withBridges(trimmed, gaps, field, (r) => r.date), [trimmed, gaps, field]);
   const long = spanDays(rows[0]?.date, rows[rows.length - 1]?.date) > 300;
   return (
+    <>
     <div className="h-72 min-w-0 px-4">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={rows} margin={MARGIN}>
+        <ComposedChart data={rows} margin={MARGIN}>
           <defs>
             <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={ACCENT} stopOpacity={0.28} />
+              <stop offset="0%" stopColor={ACCENT} stopOpacity={0.14} />
               <stop offset="100%" stopColor={ACCENT} stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
           <XAxis {...xAxis("date", long)} />
           <YAxis {...yAxis} domain={["auto", "auto"]} />
+          {gapAreas(gaps)}
           <RTooltip
             cursor={{ stroke: CHART_INK.axis, strokeDasharray: "3 3" }}
             content={({ active, payload }) => {
@@ -272,7 +277,7 @@ export function TotalArea({
               return (
                 <TipBox
                   title={dayLabel(p.date)}
-                  rows={[{ label, value: p[field] === null ? "Not tracked yet" : comma(p[field]) }]}
+                  rows={[{ label, value: p[field] === null ? "Not recorded (no sync ran)" : comma(p[field]) }]}
                 />
               );
             }}
@@ -283,13 +288,35 @@ export function TotalArea({
             stroke={ACCENT}
             strokeWidth={2}
             fill={`url(#${id}-fill)`}
+            connectNulls={false}
             dot={false}
             activeDot={{ r: 4, fill: ACCENT, stroke: SURFACE, strokeWidth: 2 }}
             animationDuration={700}
           />
-        </AreaChart>
+          {gaps.map((g) => (
+            <Line
+              key={g.key}
+              dataKey={g.key}
+              stroke={ACCENT}
+              strokeOpacity={0.55}
+              strokeWidth={1.5}
+              strokeDasharray="4 4"
+              connectNulls
+              dot={false}
+              activeDot={false}
+              isAnimationActive={false}
+              legendType="none"
+            />
+          ))}
+        </ComposedChart>
       </ResponsiveContainer>
     </div>
+    {gaps.length > 0 && (
+      <p className="px-6 pb-4 text-[11.5px] text-ink-3">
+        Shaded stretches weren&apos;t checked: no sync ran then. The dashed line joins the counts on either side.
+      </p>
+    )}
+    </>
   );
 }
 

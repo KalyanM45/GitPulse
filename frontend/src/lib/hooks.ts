@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, type ListArgs, type RepoListArgs } from "./api";
-import type { FollowerEvent, GitHubUser, InsightRange, Paginated, RepeatFollower } from "./types";
+import type { FollowerEvent, GitHubUser, InsightRange, NotableBy, Paginated, RepeatFollower } from "./types";
 
 /** Followers/following return snapshots; unfollowed returns events; back-and-forth returns tallies. */
 export type AudienceRow = GitHubUser | FollowerEvent | RepeatFollower;
@@ -36,9 +36,11 @@ export const keys = {
   profile: ["profile"] as const,
   syncStatus: ["sync-status"] as const,
   followerStats: ["follower-stats"] as const,
+  notable: (by: NotableBy) => ["notable-followers", by] as const,
   reposOverview: ["repos-overview"] as const,
   contributions: ["contributions"] as const,
   insights: (days: InsightRange) => ["insights", days] as const,
+  pulse: (year: number | undefined) => ["pulse", year ?? "latest"] as const,
   contributionYear: (y: number) => ["contributions", y] as const,
   audience: (view: AudienceView, args: ListArgs) => ["audience", view, args] as const,
   repos: (args: RepoListArgs) => ["repos", args] as const,
@@ -64,6 +66,13 @@ export const useFollowerStats = () =>
     queryFn: ({ signal }) => api.followerStats(signal),
   });
 
+export const useNotableFollowers = (by: NotableBy) =>
+  useQuery({
+    queryKey: keys.notable(by),
+    queryFn: ({ signal }) => api.notableFollowers(by, signal),
+    placeholderData: keepPreviousData,
+  });
+
 export const useReposOverview = () =>
   useQuery({
     queryKey: keys.reposOverview,
@@ -86,6 +95,15 @@ export const useInsights = (days: InsightRange) =>
     queryKey: keys.insights(days),
     queryFn: ({ signal }) => api.insights(days, signal),
     placeholderData: keepPreviousData,
+  });
+
+/** Year in Pulse for `year` (undefined = the latest year). */
+export const usePulse = (year: number | undefined) =>
+  useQuery({
+    queryKey: keys.pulse(year),
+    queryFn: ({ signal }) => api.pulse(year, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
   });
 
 export const useContributions = () => {

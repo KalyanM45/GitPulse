@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 DATA_COLLECTIONS = [
     "follower_snapshots", "follower_events", "following_snapshots", "repo_snapshots",
     "star_snapshots", "traffic_daily", "contributions", "contribution_repos", "attention_items",
-    "profile_views", "sync_days",
+    "profile_views", "sync_days", "pulse_extras",
 ]
 
 
@@ -251,7 +251,14 @@ def tenants_for_account(data_id: ObjectId) -> list[Tenant]:
     """A tenant per usable token for one GitHub account's data."""
     query = {**_USABLE, "$or": [{"github.data_id": data_id},
                                 {"_id": data_id, "github.data_id": {"$exists": False}}]}
-    return [t for t in map(tenant_for, _users().find(query)) if t]
+    tenants = [t for t in map(tenant_for, _users().find(query)) if t]
+    if not tenants:
+        # Nobody connected: perhaps a tracked profile, synced with an admin's token.
+        from .tracked import tenant_for_tracked
+
+        tracked = tenant_for_tracked(data_id)
+        return [tracked] if tracked else []
+    return tenants
 
 
 def users_of_account(data_id: ObjectId) -> list[dict]:

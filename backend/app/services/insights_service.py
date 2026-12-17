@@ -80,14 +80,19 @@ def _as_date(v) -> date | None:
     return v
 
 
-def _sync_days(db) -> list[date]:
-    """Days on which a sync stored repository data. Each sync notes its day in
-    sync_days; star history from before that (one row per repository per sync) is
-    read too, so older accounts keep every day they had."""
-    days = {_as_date(r["day"]) for r in db["sync_days"].find({}, {"_id": 0, "day": 1})}
+def _sync_days(db, public: bool = False) -> list[date]:
+    """Days on which a sync stored repository data, traffic included. Each sync
+    notes its day in sync_days; star history from before that (one row per
+    repository per sync) is read too, so older accounts keep every day they had.
+
+    `public`: also days with only a public-only sync (a tracked profile, before
+    its owner connected), which read followers and stars but no traffic. Those
+    count as checks for followers, never as days traffic was recorded."""
+    flt = {} if public else {"public_only": {"$ne": True}}
+    days = {_as_date(r["day"]) for r in db["sync_days"].find(flt, {"_id": 0, "day": 1})}
     for r in db["star_snapshots"].aggregate([
         # Backfilled history (from stargazer dates) isn't a sync.
-        {"$match": {"backfilled": {"$ne": True}}},
+        {"$match": {"backfilled": {"$ne": True}, **flt}},
         {"$group": {"_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$captured_at"}}}},
     ]):
         days.add(_as_date(r["_id"]))
@@ -238,11 +243,6 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
         count_on[d] = total - after
         after += net_by_day.get(d, 0)
 
-    series = [
-        {"date": d.isoformat(), "followers": count_on[d] if baseline and d >= baseline else None}
-        for d in days
-    ]
-
     # Follow/unfollow is noticed by the next check, so a stretch with no check
     # says nothing (its changes land on the next check's day). A day is recorded
     # if a check ran on it or within the following _CHECK_GAP days (Free's
@@ -256,6 +256,13 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
         if d > last_check:
             return (d - last_check).days <= _CHECK_GAP
         return any(d + timedelta(days=k) in checks for k in range(_CHECK_GAP + 1))
+
+    # A day nobody checked has no count: carrying the last one across would draw a
+    # flat line where followers were in fact changing (the chart shows a gap).
+    series = [
+        {"date": d.isoformat(), "followers": count_on[d] if baseline and d >= baseline and recorded(d) else None}
+        for d in days
+    ]
 
     buckets = []
     for chunk in _chunks(days, bucket):
@@ -316,7 +323,7 @@ def _rhythm(db, today: date, start: date | None) -> dict:
                     counts[d] = day.get("contributionCount") or 0
     empty = {"current_streak": 0, "longest_streak": 0, "longest_start": None, "longest_end": None,
              "active_days": 0, "days": 0, "contributions": 0, "weekday_avg": [0] * 7, "best_day": None,
-             "busiest_weekday": None}
+             "busiest_weekday": None, "trend": []}
     if not counts:
         return empty
 
@@ -348,6 +355,12 @@ def _rhythm(db, today: date, start: date | None) -> dict:
         n[wd] += 1
     weekday_avg = [round(s / c, 2) if c else 0 for s, c in zip(sums, n)]
     top = max(window, key=lambda d: counts[d], default=None)
+
+    # Contributions per day, week or month (by the range's length), counted back
+    # from the newest day so the last point is a whole one: the headline's trend.
+    step = 1 if len(window) <= 31 else 7 if len(window) <= 400 else 30
+    trend = [sum(counts[d] for d in window[max(0, i - step):i])
+             for i in range(len(window), 0, -step)][::-1]
     return {
         "current_streak": current,
         "longest_streak": longest,
@@ -359,6 +372,7 @@ def _rhythm(db, today: date, start: date | None) -> dict:
         "weekday_avg": weekday_avg,
         "busiest_weekday": max(range(7), key=lambda i: weekday_avg[i]) if any(weekday_avg) else None,
         "best_day": {"date": top.isoformat(), "count": counts[top]} if top and counts[top] else None,
+        "trend": trend,
     }
 
 
@@ -482,7 +496,7 @@ def get_insights(days: int = 30) -> dict:
             "gained": (stars_now - stars_then) if stars_now is not None and stars_then is not None else 0,
             "total": stars_now,
         },
-        "audience": _audience(db, span, prev, bucket, sync_days),
+        "audience": _audience(db, span, prev, bucket, _sync_days(db, public=True)),
         "trending": trending[:30],
         "rhythm": _rhythm(db, today, start if days else None),
         "profile_views": _profile_views(db, span, prev, bucket),

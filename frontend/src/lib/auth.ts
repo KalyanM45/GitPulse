@@ -12,6 +12,9 @@
 import { FirebaseError } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  linkWithCredential,
+  reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -20,7 +23,7 @@ import {
   validatePassword,
   type User,
 } from "firebase/auth";
-import { firebaseAuth } from "./firebase";
+import { firebaseAuth, githubProvider, signInWithGitHubPopup } from "./firebase";
 
 import { API_BASE } from "./base-path";
 
@@ -72,7 +75,10 @@ const MESSAGES: Record<string, string> = {
   "auth/popup-closed-by-user": "The GitHub window was closed before finishing. Please try again.",
   "auth/cancelled-popup-request": "The GitHub window was closed before finishing. Please try again.",
   "auth/popup-blocked": "Your browser blocked the GitHub window. Allow pop-ups for this site and try again.",
-  "auth/account-exists-with-different-credential": "This GitHub account's email is already used by another sign-in. Contact support.",
+  "auth/account-exists-with-different-credential":
+    "This GitHub account's email already has a GitPulse account. Sign in with your email and password, then connect GitHub.",
+  "auth/provider-already-linked": "This account already has a password.",
+  "auth/credential-already-in-use": "That email is already used by another GitPulse account.",
   "auth/unauthorized-domain": "This website isn't authorised to use sign-in. Add it in Firebase → Authentication → Settings.",
 };
 
@@ -83,6 +89,23 @@ export function authMessage(err: unknown, fallback = "Something went wrong. Plea
 }
 
 // ── Session ────────────────────────────────────────────────────────────────
+
+/**
+ * A "Continue with GitHub" sign-in still finishing on the server (verifying the
+ * email, connecting GitHub). Firebase reports the new user as soon as the popup
+ * closes, before that: the auth provider waits for this, so the person doesn't
+ * flash through "verify your email" on the way in.
+ */
+let githubSignIn: Promise<void> | null = null;
+
+export async function waitForGitHubSignIn(): Promise<void> {
+  await githubSignIn?.catch(() => undefined);
+}
+
+/** Has this account a password, besides GitHub? Accounts made with GitHub set one after. */
+export function hasPassword(user: User): boolean {
+  return user.providerData.some((p) => p.providerId === "password");
+}
 
 const expiredListeners = new Set<() => void>();
 
@@ -520,7 +543,43 @@ export const adminApi = {
       `/api/admin/members/${encodeURIComponent(email)}/sign-out`,
       { method: "POST" },
     ),
+  tracked: () => apiCall<{ profiles: TrackedProfile[] }>("/api/admin/tracked"),
+  /** Start tracking a GitHub user. The access code comes back once, here only. */
+  addTracked: (login: string) =>
+    apiCall<{ profile: TrackedProfile; code: string }>("/api/admin/tracked", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ login }),
+    }),
+  /** A new access code; with `link`, a new link too. The old ones stop working. */
+  rotateTracked: (id: string, link: boolean) =>
+    apiCall<{ profile: TrackedProfile; code: string }>(`/api/admin/tracked/${id}/code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ link }),
+    }),
+  syncTracked: (id: string) => apiCall<{ profile: TrackedProfile }>(`/api/admin/tracked/${id}/sync`, { method: "POST" }),
+  removeTracked: (id: string) => apiCall<{ ok: boolean }>(`/api/admin/tracked/${id}`, { method: "DELETE" }),
 };
+
+/** A GitHub user whose public data an admin tracks and shares (backend/app/tracked.py). */
+export interface TrackedProfile {
+  id: string;
+  login: string;
+  name: string;
+  avatar_url: string;
+  added_at: string | null;
+  share_token: string;
+  /** They connected GitHub themselves: their own syncs take over, the link closes. */
+  claimed: boolean;
+  claimed_at: string | null;
+  last_sync_at: string | null;
+  next_sync_at: string | null;
+  job: SyncJob | null;
+  views: number;
+  last_viewed_at: string | null;
+  locked_until: string | null;
+}
 
 // ── Admin console ───────────────────────────────────────────────────────────
 
@@ -666,6 +725,56 @@ export const authApi = {
     if (name.trim()) await updateProfile(cred.user, { displayName: name.trim() }).catch(() => undefined);
     await sendEmailVerification(cred.user);
     return cred.user;
+  },
+
+  /**
+   * "Continue with GitHub": one GitHub window signs in (creating the account on
+   * first use) and connects GitHub. The server checks the email against the ones
+   * GitHub has verified and starts the first sync. If it refuses, the half-made
+   * sign-in is undone.
+   */
+  signInWithGitHub: async () => {
+    const run = (async () => {
+      const { user, token } = await signInWithGitHubPopup();
+      try {
+        await apiCall<AppUser>("/api/auth/github", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ access_token: token }),
+        });
+        // The server may have just marked the email verified: pick that up.
+        await user.reload();
+        await user.getIdToken(true);
+      } catch (e) {
+        await authApi.signOut();
+        throw e;
+      }
+    })();
+    githubSignIn = run;
+    try {
+      await run;
+    } finally {
+      if (githubSignIn === run) githubSignIn = null;
+    }
+  },
+
+  /** Add an email + password sign-in to an account made with GitHub. */
+  setPassword: async (password: string) => {
+    const user = firebaseAuth().currentUser;
+    if (!user?.email) throw new Error("Sign in first.");
+    const credential = () => EmailAuthProvider.credential(user.email!, password);
+    try {
+      await linkWithCredential(user, credential());
+    } catch (e) {
+      // Signed in a while ago: Firebase wants a fresh sign-in before adding one.
+      if (e instanceof FirebaseError && e.code === "auth/requires-recent-login") {
+        await reauthenticateWithPopup(user, githubProvider());
+        await linkWithCredential(user, credential());
+      } else {
+        throw e;
+      }
+    }
+    await user.reload();
   },
 
   signIn: (email: string, password: string) =>

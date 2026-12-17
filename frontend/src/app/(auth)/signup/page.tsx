@@ -1,121 +1,64 @@
 "use client";
 
+import { Eye, KeyRound, ShieldCheck } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import {
   AuthLoading,
   AuthShell,
-  Field,
   FormAlert,
-  PasswordChecklist,
-  PasswordInput,
+  GitHubSignInButton,
   TextLink,
   useAuthRedirect,
-  usePasswordCheck,
 } from "@/components/auth/auth-ui";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/primitives";
-import { authApi, authMessage } from "@/lib/auth";
 
+/**
+ * New accounts are made with GitHub: one window creates the account (with the
+ * email GitHub has verified) and connects GitHub. A password is set right after,
+ * so they can also sign in with email.
+ */
 export default function SignupPage() {
   const status = useAuthRedirect("anonymous");
   const next = useSearchParams().get("next");
   const nextQs = next ? `?next=${encodeURIComponent(next)}` : "";
-
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const check = usePasswordCheck(password);
 
   if (status !== "anonymous") return <AuthLoading />;
-
-  const mismatch = confirm.length > 0 && confirm !== password;
-  const canSubmit = !!email.trim() && check.valid && confirm === password;
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!canSubmit) return;
-    setError("");
-    setBusy(true);
-    try {
-      // Creates the account, signs in, and sends the verification email. The auth
-      // provider then sees an unverified user and we land on /verify-email.
-      await authApi.signUp(email, password, name);
-    } catch (err) {
-      setError(authMessage(err, "Sign up failed. Please try again."));
-      setBusy(false);
-    }
-  };
 
   return (
     <AuthShell
       title="Create your account"
-      subtitle="Get your own GitHub analytics dashboard. We'll email you a link to confirm your address."
+      subtitle="Sign up with GitHub to get your own analytics dashboard. Your account uses the email GitHub has verified."
       footer={
         <>
           Already have an account? <TextLink href={`/login${nextQs}`}>Sign in</TextLink>
         </>
       }
     >
-      <form onSubmit={submit} className="space-y-4" noValidate>
+      <div className="space-y-5">
+        <ul className="space-y-3 text-[13px] leading-relaxed text-ink-2">
+          <li className="flex gap-3">
+            <Eye className="mt-0.5 size-4 shrink-0 text-indigo-lift" />
+            <span>
+              <b className="font-medium text-ink">Read access</b> to your profile, followers and repositories,
+              including traffic. GitHub only shares traffic with the{" "}
+              <code className="rounded bg-white/5 px-1 font-mono text-[12px]">repo</code> permission, so it will ask
+              for that.
+            </span>
+          </li>
+          <li className="flex gap-3">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-indigo-lift" />
+            <span>GitPulse never changes anything on your GitHub account. Your access token is stored encrypted.</span>
+          </li>
+          <li className="flex gap-3">
+            <KeyRound className="mt-0.5 size-4 shrink-0 text-indigo-lift" />
+            <span>Next, you&apos;ll set a password, so you can also sign in with your email.</span>
+          </li>
+        </ul>
+
         <FormAlert>{error}</FormAlert>
-
-        <Field label="Name (optional)" htmlFor="name">
-          <Input
-            id="name"
-            autoComplete="name"
-            value={name}
-            maxLength={80}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-          />
-        </Field>
-
-        <Field label="Email" htmlFor="email">
-          <Input
-            id="email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-          />
-        </Field>
-
-        <Field label="Password" htmlFor="password">
-          <PasswordInput
-            id="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            aria-describedby="password-rules"
-          />
-          <div id="password-rules">
-            <PasswordChecklist rules={check.rules} />
-          </div>
-        </Field>
-
-        <Field label="Confirm password" htmlFor="confirm">
-          <PasswordInput
-            id="confirm"
-            autoComplete="new-password"
-            required
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            aria-invalid={mismatch || undefined}
-          />
-          {mismatch && <p className="text-[12.5px] text-negative">Passwords don&apos;t match.</p>}
-        </Field>
-
-        <Button type="submit" variant="primary" className="w-full" loading={busy} disabled={!canSubmit}>
-          Create account
-        </Button>
-      </form>
+        <GitHubSignInButton label="Sign up with GitHub" onError={setError} />
+      </div>
     </AuthShell>
   );
 }

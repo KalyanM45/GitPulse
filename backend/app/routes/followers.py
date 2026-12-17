@@ -105,6 +105,11 @@ def repeat(page: int = Query(1, ge=1), per_page: int = Query(30, ge=1, le=100), 
     return follower_service.get_repeat(page=page, per_page=per_page, search=search)
 
 
+@router.get("/followers/notable")
+def notable(limit: int = Query(8, ge=1, le=50), by: str = Query("followers", pattern="^(followers|commits)$")):
+    return follower_service.get_notable(limit, by)
+
+
 @router.get("/followers/{login}/history")
 def follower_history(login: str):
     return follower_service.get_follower_history(login)

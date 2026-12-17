@@ -47,8 +47,8 @@ const CELLS = (() => {
   return cells;
 })();
 
-// Contribution-graph shades, in the brand indigo instead of GitHub green.
-const TONES = ["rgba(99,102,241,0.16)", "rgba(129,140,248,0.22)", "rgba(165,180,252,0.18)"];
+// Contribution-graph shades, in the accent orange instead of GitHub green.
+const TONES = ["rgba(247,107,21,0.10)", "rgba(255,139,62,0.14)", "rgba(255,255,255,0.035)"];
 
 function ContributionCells() {
   return (
@@ -72,7 +72,7 @@ function ContributionCells() {
               width: GRID - 28,
               height: GRID - 28,
               background: TONES[c.tone],
-              boxShadow: "inset 0 0 0 1px rgba(165,180,252,0.10)",
+              boxShadow: "inset 0 0 0 1px rgba(255,139,62,0.08)",
               "--cell-peak": c.peak,
               animationDuration: `${c.dur.toFixed(1)}s`,
               animationDelay: `${c.delay.toFixed(1)}s`,
@@ -106,14 +106,14 @@ function CommitGraph() {
       <svg viewBox="0 0 1600 120" preserveAspectRatio="xMidYMid slice" className="h-full w-full">
         <g fill="none" strokeWidth="1.5" strokeLinecap="round">
           <path d={MAIN} stroke="rgba(255,255,255,0.07)" />
-          <path d={FEATURE} stroke="rgba(129,140,248,0.16)" />
-          <path d={FIX} stroke="rgba(56,189,248,0.13)" />
+          <path d={FEATURE} stroke="rgba(247,107,21,0.16)" />
+          <path d={FIX} stroke="rgba(255,255,255,0.08)" />
           {/* The pulse: one short dash travelling along each line. */}
-          <path d={MAIN} pathLength={1000} stroke="rgba(165,180,252,0.55)" className="landing-pulse" />
+          <path d={MAIN} pathLength={1000} stroke="rgba(255,139,62,0.5)" className="landing-pulse" />
           <path
             d={FEATURE}
             pathLength={1000}
-            stroke="rgba(165,180,252,0.45)"
+            stroke="rgba(255,139,62,0.4)"
             className="landing-pulse"
             style={{ animationDelay: "-4s", animationDuration: "11s" }}
           />
@@ -124,8 +124,8 @@ function CommitGraph() {
             cx={x}
             cy={y}
             r="3.5"
-            fill="#05070a"
-            stroke={y === 78 ? "rgba(255,255,255,0.16)" : y < 78 ? "rgba(129,140,248,0.35)" : "rgba(56,189,248,0.3)"}
+            fill="#0c0c0d"
+            stroke={y === 78 ? "rgba(255,255,255,0.16)" : y < 78 ? "rgba(247,107,21,0.35)" : "rgba(255,255,255,0.14)"}
             strokeWidth="1.5"
           />
         ))}

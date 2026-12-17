@@ -72,6 +72,10 @@ def ensure_indexes() -> None:
     followers.create_index([O, ("github_id", 1)], unique=True, partialFilterExpression=has_gid)
     followers.create_index([O, ("login", 1)])
     followers.create_index([O, ("captured_at", -1), ("login", 1)])
+    # Notable followers (most followers first), and the oldest profile reads first.
+    followers.create_index([O, ("followers_count", -1)], partialFilterExpression={"followers_count": {"$gt": 0}})
+    followers.create_index([O, ("card_at", 1)])
+    followers.create_index([O, ("commits_year", -1)], partialFilterExpression={"commits_year": {"$gt": 0}})
 
     events = db["follower_events"]
     events.create_index([O, ("event_type", 1), ("event_at", -1), ("github_id", 1)])
@@ -92,11 +96,18 @@ def ensure_indexes() -> None:
     db["star_snapshots"].create_index([O, ("repo", 1), ("captured_at", 1)])
     db["sync_days"].create_index([O, ("day", 1)], unique=True)
 
+    tp = db["tracked_profiles"]
+    tp.create_index("github_id", unique=True)
+    tp.create_index("share_token", unique=True)
+    tp.create_index("data_id")
+    tp.create_index("next_sync_at")
+
     db["traffic_daily"].create_index([O, ("repo", 1), ("date", 1)], unique=True)
     db["traffic_daily"].create_index([O, ("date", -1)])
 
     db["contributions"].create_index([O, ("year", 1)], unique=True)
     db["contribution_repos"].create_index([O, ("kind", 1)], unique=True)
+    db["pulse_extras"].create_index([O, ("year", 1)], unique=True)
     db["profile_views"].create_index([O, ("date", 1)], unique=True)
     db["attention_items"].create_index([O, ("waiting_since", 1)])
 

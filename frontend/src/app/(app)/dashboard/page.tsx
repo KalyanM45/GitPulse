@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { AttentionPanel, HygienePanel, OpenWorkStrip } from "@/components/dashboard/health";
+import { StandingStrip } from "@/components/dashboard/standing";
 import { ContributionHeatmap } from "@/components/dashboard/heatmap";
 import {
   HighlightsPanel,
@@ -35,6 +36,7 @@ import { useBasePath } from "@/lib/paths";
 import type { InsightRange } from "@/lib/types";
 import {
   useAttention,
+  usePulse,
   useContributionYear,
   useContributions,
   useInsights,
@@ -58,6 +60,8 @@ export default function DashboardPage() {
   const base = useBasePath();
   const repos = useReposOverview();
   const attention = useAttention();
+  // Ranks and account age, gathered by the sync for Year in Pulse.
+  const pulse = usePulse(undefined);
   const contrib = useContributions();
   // One range for the whole page: every figure and chart that can follow it does.
   // (Referrers and popular pages can't: GitHub keeps only 14 days of them.)
@@ -86,43 +90,63 @@ export default function DashboardPage() {
   // Counter readings with a day's gain behind them; the first read is only a baseline.
   const pvDays = pv?.series.filter((d) => d.views != null).length ?? 0;
   // Only headline reach for the chosen range. Day-to-day checks (replies, open
-  // PRs, upkeep) live in "Needs attention" at the bottom of the page.
+  // PRs, upkeep) live in "Needs attention", at the bottom.
+  // Recorded points only: a gap is not a zero, so it isn't drawn as one.
+  const nums = (xs: (number | null | undefined)[] | undefined) =>
+    (xs ?? []).filter((v): v is number => typeof v === "number");
+  const tracked = !!ins?.audience.tracking_since;
+  // No day with traffic recorded in the range (a shared profile never has any:
+  // traffic is owner-only). A gap, not a zero.
+  const noTraffic = !!ins && ins.traffic.recorded_days === 0;
   const kpis: Kpi[] = [
     {
       label: "Followers",
       value: ins?.audience.total,
       icon: Users,
-      sub: ins
-        ? ins.audience.tracking_since
-          ? `${signed(ins.audience.net)} ${within}`
-          : "Changes tracked from your first sync"
-        : undefined,
+      spark: nums(ins?.audience.series.map((d) => d.followers)),
+      change: ins && tracked ? signed(ins.audience.net) : undefined,
+      sub: ins ? (tracked ? within : "Changes tracked from your first sync") : undefined,
     },
     {
       label: "Stars",
       value: ins?.stars.total ?? repos.data?.total_stars,
       icon: Star,
-      sub: ins ? `+${comma(ins.stars.gained)} ${within}` : undefined,
+      spark: nums(ins?.stars.series.map((d) => d.stars)),
+      change: ins ? signed(ins.stars.gained) : undefined,
+      sub: ins ? within : undefined,
     },
     {
       label: "Repository views",
-      value: ins?.traffic.views,
+      value: noTraffic ? undefined : ins?.traffic.views,
       icon: Eye,
+      spark: nums(ins?.traffic.days.map((d) => d.views)),
+      change:
+        ins?.traffic.views_change != null
+          ? `${ins.traffic.views_change >= 0 ? "+" : "−"}${Math.abs(Math.round(ins.traffic.views_change * 100))}%`
+          : undefined,
       sub: ins
-        ? ins.traffic.views_change != null
-          ? `${ins.traffic.views_change >= 0 ? "+" : "−"}${Math.abs(Math.round(ins.traffic.views_change * 100))}% vs the ${range} days before`
-          : `${comma(ins.traffic.clones)} clones ${within}`
+        ? noTraffic
+          ? base === "/shared"
+            ? "Owner-only: unlocks when they connect"
+            : "Not recorded in this range"
+          : ins.traffic.views_change != null
+            ? `vs the ${range} days before`
+            : `${comma(ins.traffic.clones)} clones ${within}`
         : undefined,
     },
     {
       label: "Profile views",
       value: pv?.total ?? undefined,
       icon: UserRound,
+      spark: nums(pv?.series.map((d) => d.views)),
+      change: pv && pv.total != null && pvDays ? `+${comma(pv.gained)}` : undefined,
       sub: pv
         ? pv.total == null
-          ? "Add a view counter to your README"
+          ? base === "/shared"
+            ? "Owner-only: unlocks when they connect"
+            : "Add a view counter to your README"
           : pvDays
-            ? `+${comma(pv.gained)} ${within}`
+            ? within
             : "All time · daily gains start tomorrow"
         : undefined,
     },
@@ -130,6 +154,7 @@ export default function DashboardPage() {
       label: "Contributions",
       value: ins?.rhythm.contributions,
       icon: GitCommitHorizontal,
+      spark: ins?.rhythm.trend,
       sub: ins ? `on ${comma(ins.rhythm.active_days)} days ${within}` : undefined,
     },
   ];
@@ -137,7 +162,7 @@ export default function DashboardPage() {
   const r = insights.data?.range;
 
   return (
-    <div className="space-y-14">
+    <div className="space-y-10">
       <PageHeading
         title="Overview"
         description={
@@ -150,7 +175,7 @@ export default function DashboardPage() {
         action={<RangeTabs value={range} onChange={setRange} />}
       />
 
-      <div className="space-y-6">
+      <div className="space-y-4">
         <QueryGate queries={[insights]} what="your overview">
           <KpiGrid kpis={kpis} loading={insights.isLoading} />
           <HighlightsPanel data={ins} loading={insights.isLoading} />
@@ -169,7 +194,7 @@ export default function DashboardPage() {
 
       <Section title="Repositories" description="What you own, what people read and how they find it">
         <QueryGate queries={[repos]} what="your repositories">
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <Panel>
             <PanelHeader
               title="Top repositories"
@@ -225,11 +250,17 @@ export default function DashboardPage() {
         </QueryGate>
       </Section>
 
+      <Section title="Standing" description="Where you rank on GitHub. Ranks are counted with GitHub search, so close, not exact">
+        <QueryGate queries={[pulse]} what="your ranks" compact>
+          <StandingStrip recap={pulse.data} loading={pulse.isLoading} />
+        </QueryGate>
+      </Section>
+
       <Section title="Needs attention" description="What is waiting on you, and what could use a tidy-up">
         <QueryGate queries={[attention]} what="what needs your attention">
           <OpenWorkStrip data={attention.data} loading={attention.isLoading} />
         </QueryGate>
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <QueryGate queries={[attention]} what="issues and pull requests waiting on you" compact>
             <AttentionPanel data={attention.data} loading={attention.isLoading} />
           </QueryGate>
@@ -238,6 +269,7 @@ export default function DashboardPage() {
           </QueryGate>
         </div>
       </Section>
+
     </div>
   );
 }
@@ -257,13 +289,13 @@ function Section({
 }) {
   const id = `section-${title.toLowerCase().replace(/\s+/g, "-")}`;
   return (
-    <section aria-labelledby={id} className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-hairline pb-4">
-        <div className="space-y-1">
-          <h2 id={id} className="text-[19px] font-semibold tracking-tight text-ink">
+    <section aria-labelledby={id} className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-b border-hairline pb-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 id={id} className="text-[15px] font-semibold text-ink">
             {title}
           </h2>
-          {description && <p className="text-[13px] text-ink-3">{description}</p>}
+          {description && <p className="text-[12.5px] text-ink-3">{description}</p>}
         </div>
         {action}
       </div>

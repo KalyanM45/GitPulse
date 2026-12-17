@@ -38,13 +38,13 @@ export function ReportIssue() {
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          "group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-medium",
-          "text-ink-3 transition-colors duration-200 hover:text-ink-2",
+          "group flex h-8 items-center gap-2 rounded-[6px] px-2.5 text-[12.5px] font-medium",
+          "text-ink-3 transition-colors duration-150 hover:bg-white/[0.04] hover:text-ink",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift",
         )}
       >
-        <MessageSquareWarning className="size-4 shrink-0 text-ink-3 transition-colors group-hover:text-ink-2" />
-        Report an issue
+        <MessageSquareWarning className="size-3.5 shrink-0 text-ink-3 transition-colors group-hover:text-ink-2" />
+        Feedback
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent

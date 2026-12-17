@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, LogIn, LogOut, Menu, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
+import { Check, LogIn, LogOut, Menu, RefreshCw, TriangleAlert } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -61,8 +61,8 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const upgrade = useUpgrade();
   const blocked = syncInfo?.manual_blocked ?? null;
   const left = syncInfo?.manual_left;
-  // The demo is read-only: no Sync button there.
-  const isDemo = useBasePath() === "/demo";
+  // The demo and shared pages are read-only: no Sync button there.
+  const isDemo = useBasePath() !== "";
   // Mounted here because the Topbar is on every page of the app, so the watcher
   // runs wherever the user happens to be sitting.
   const syncStatus = useSyncWatcher();
@@ -141,8 +141,8 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
   return (
     <>
-      <header className="sticky top-0 z-20 border-b border-hairline bg-base/70 backdrop-blur-2xl">
-        <div className="flex h-16 items-center gap-4 px-5 lg:px-8">
+      <header className="sticky top-0 z-20 border-b border-hairline bg-base">
+        <div className="flex h-14 items-center gap-4 px-5 lg:px-8">
           <button
             onClick={onMenu}
             aria-label="Open navigation"
@@ -190,17 +190,17 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             </Tooltip>
             {upgrade.canUpgrade && (
               <Button variant="primary" size="sm" onClick={upgrade.open} className="gap-1.5">
-                <Sparkles className="size-3.5" />
-                Upgrade
+                                Upgrade
               </Button>
             )}
               </>
             )}
+            {/* On desktop the sidebar shows whose account this is. */}
             <div className="h-6 w-px bg-hairline" aria-hidden />
 
             {isLoading ? (
-              <div className="flex items-center gap-2.5">
-                <Skeleton className="size-8 rounded-full" />
+              <div className="flex items-center gap-2.5 lg:hidden">
+                <Skeleton className="size-7 rounded-full" />
                 <Skeleton className="h-3.5 w-24" />
               </div>
             ) : profile ? (
@@ -208,14 +208,14 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                 href={profile.html_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group flex items-center gap-2.5 rounded-lg py-1 pr-2 pl-1 transition hover:bg-glass"
+                className="group flex items-center gap-2.5 rounded-[6px] py-1 pr-2 pl-1 transition hover:bg-white/[0.05] lg:hidden"
               >
                 <Image
                   src={sizedAvatar(profile.avatar_url, 32)}
                   alt=""
                   width={32}
                   height={32}
-                  className="size-8 rounded-full ring-1 ring-hairline"
+                  className="size-7 rounded-full ring-1 ring-hairline"
                   priority
                   unoptimized
                 />
@@ -232,8 +232,10 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
             {user ? (
               <Tooltip content={`Signed in as ${user.email}. Sign out`}>
-                <Button variant="ghost" size="icon" onClick={() => signOut()} aria-label="Sign out" className="size-9">
-                  <LogOut className="size-4" />
+                <Button variant="ghost" size="sm" onClick={() => signOut()} className="gap-2">
+                  <LogOut className="size-3.5" />
+                  <span className="hidden sm:inline">Sign out</span>
+                  <span className="sr-only sm:hidden">Sign out</span>
                 </Button>
               </Tooltip>
             ) : (

@@ -1,9 +1,12 @@
 import type {
+  PulseRecap,
   Attention,
   ContributionsByRepo,
   ContributionsSummary,
   ContributionYear,
   FollowerEvent,
+  NotableBy,
+  NotableFollowers,
   FollowerStats,
   GitHubUser,
   InsightRange,
@@ -21,7 +24,8 @@ import type {
   TrafficDay,
 } from "./types";
 import { authFetch, githubApi, type SyncJob } from "./auth";
-import { API_BASE, appPathname } from "./base-path";
+import { API_BASE, appPathname, BASE_PATH } from "./base-path";
+import { clearShareSession, SHARE_CLOSED, shareHeaders, shareSession } from "./share";
 
 export const API = `${API_BASE}/api`;
 
@@ -34,7 +38,13 @@ export function isDemo(): boolean {
   return appPathname().startsWith("/demo");
 }
 
+/** A shared tracked profile (/shared/*): /shared/api/*, with the link's token and code. */
+function isShared(): boolean {
+  return appPathname().startsWith("/shared");
+}
+
 function apiRoot(): string {
+  if (isShared()) return `${API_BASE}/shared/api`;
   return isDemo() ? `${API_BASE}/demo/api` : API;
 }
 
@@ -50,6 +60,21 @@ export class ApiError extends Error {
 }
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (isShared()) {
+    const res = await fetch(`${apiRoot()}${path}`, { signal, headers: shareHeaders() });
+    if (!res.ok) {
+      const err = await apiError(res);
+      // The link was changed, the code rotated, or they connected GitHub: back
+      // to the code page, which says which.
+      if (SHARE_CLOSED.has(err.code)) {
+        const token = shareSession()?.token ?? "";
+        clearShareSession();
+        window.location.assign(`${BASE_PATH}/shared#${token}`);
+      }
+      throw err;
+    }
+    return res.json() as Promise<T>;
+  }
   const res = await authFetch(`${apiRoot()}${path}`, { signal });
   if (!res.ok) throw await apiError(res);
   return res.json() as Promise<T>;
@@ -131,6 +156,8 @@ export const api = {
     get<Paginated<RepeatFollower>>(`/followers/repeat${query({ page, per_page, search })}`, signal),
 
   followerStats: (signal?: AbortSignal) => get<FollowerStats>("/followers/stats", signal),
+  notableFollowers: (by: NotableBy, signal?: AbortSignal) =>
+    get<NotableFollowers>(`/followers/notable?limit=8&by=${by}`, signal),
 
   followerHistory: (login: string, signal?: AbortSignal) =>
     get<FollowerEvent[]>(`/followers/${encodeURIComponent(login)}/history`, signal),
@@ -182,6 +209,9 @@ export const api = {
   insights: (days: InsightRange, signal?: AbortSignal) =>
     get<Insights>(`/insights?days=${days}`, signal),
 
+  pulse: (year: number | undefined, signal?: AbortSignal) =>
+    get<PulseRecap>(`/pulse${query({ year })}`, signal),
+
   syncStatus: (signal?: AbortSignal) => get<SyncStatus>("/sync-status", signal),
 
   /**
@@ -190,7 +220,7 @@ export const api = {
    * request; this polls the job until it ends.
    */
   sync: async (): Promise<SyncResult> => {
-    if (isDemo()) throw new ApiError("The demo is read-only.", 403);
+    if (isDemo() || isShared()) throw new ApiError("This page is read-only.", 403);
     let job: SyncJob;
     try {
       job = await githubApi.startSync();

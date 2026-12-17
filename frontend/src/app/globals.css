@@ -411,3 +411,161 @@ html[data-motion="off"] .landing-cell,
 html[data-motion="off"] .landing-pulse {
   display: none;
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   App theme (dashboard, demo, sign-in, connect)
+
+   Turned on by any element with [data-app-shell]. Set on <html> through :has(),
+   so dialogs, menus and tooltips that portal into <body> get it too. The landing
+   page has no marker and keeps the tokens above.
+
+   Rules this theme follows:
+   - Neutral, faintly warm greys. Depth comes from small steps in lightness and
+     1px lines, not from blur, glow or shadow.
+   - One accent (signal orange), used for the primary action, the active place,
+     focus and the main data series. Everything else is grey.
+   - Small radii: 6px controls, 10px panels.
+   - Plex Sans for words, Plex Mono for figures and small labels.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+html:has([data-app-shell]) {
+  /* Surfaces: page → panel → raised (menus, inputs on hover) */
+  --color-base: #0c0c0d;
+  --color-surface: #131315;
+  --color-elevated: #1b1b1e;
+
+  /* "Glass" is now a flat, opaque panel fill. */
+  --color-glass: #131315;
+  --color-glass-hover: #18181b;
+  --color-hairline: #232327;
+  --color-hairline-strong: #313136;
+
+  /* Text, against #0c0c0d: 16.6:1 · 7.6:1 · 4.9:1 */
+  --color-ink: #ececee;
+  --color-ink-2: #a3a3ab;
+  --color-ink-3: #7f7f88;
+
+  /* The accent. The old brand names now point at it, so every existing
+     indigo-* class follows without a rename. */
+  --color-indigo: #e5601a;
+  --color-indigo-2: #f76b15;
+  --color-indigo-lift: #ff8b3e; /* 7.4:1, safe as text */
+  --color-violet: #f76b15;
+  --color-sky: #ff8b3e;
+
+  --color-positive: #4cc38a;
+  --color-negative: #ef5f5f;
+  --color-warning: #e2b33c;
+
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-panel: 10px;
+
+  --font-sans: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", monospace;
+
+  color-scheme: dark;
+}
+
+html:has([data-app-shell]) body {
+  background: var(--color-base);
+  font-feature-settings: normal;
+  letter-spacing: -0.003em;
+}
+
+/* No frosted glass anywhere in the app: flat fills only. */
+[data-app-shell] .glass,
+[data-app-shell] [class*="backdrop-blur"],
+html:has([data-app-shell]) [role="dialog"],
+html:has([data-app-shell]) [role="menu"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Large rounded classes from before the theme: bring them in line. */
+[data-app-shell] .rounded-2xl,
+[data-app-shell] .rounded-3xl {
+  border-radius: var(--radius-panel);
+}
+[data-app-shell] .rounded-xl {
+  border-radius: 8px;
+}
+
+html:has([data-app-shell]) ::selection {
+  background: rgb(247 107 21 / 0.3);
+}
+
+html:has([data-app-shell]) :focus-visible {
+  outline-color: var(--color-indigo-lift);
+}
+
+/* Small uppercase labels (table heads, stat labels): mono, not tracked-out sans. */
+[data-app-shell] .uppercase {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  font-weight: 500;
+}
+
+/* The sync line: one solid accent, no rainbow sweep. */
+html:has([data-app-shell]) .sync-line {
+  background: rgb(247 107 21 / 0.18);
+}
+html:has([data-app-shell]) .sync-line-fill {
+  background: var(--color-indigo-2);
+  box-shadow: none;
+}
+html:has([data-app-shell]) .sync-line::after {
+  background: linear-gradient(90deg, transparent, #ff8b3e 50%, transparent);
+  box-shadow: none;
+}
+
+/* Figures: tabular digits so columns line up and counters don't jitter. */
+.figure {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  letter-spacing: -0.01em;
+}
+
+/* Buttons inside the app (the landing page keeps its own). Unlayered, so these
+   win over the component's utility classes. */
+html:has([data-app-shell]) .btn-primary {
+  background: var(--color-indigo-2);
+  color: #1a0900;
+  font-weight: 600;
+  box-shadow: none;
+  filter: none;
+}
+html:has([data-app-shell]) .btn-primary:hover {
+  background: var(--color-indigo-lift);
+}
+html:has([data-app-shell]) .btn-secondary {
+  background: var(--color-elevated);
+  border-color: var(--color-hairline-strong);
+  backdrop-filter: none;
+}
+html:has([data-app-shell]) .btn-secondary:hover {
+  background: #222226;
+  border-color: #3d3d43;
+}
+html:has([data-app-shell]) .btn-ghost:hover {
+  background: var(--color-elevated);
+}
+html:has([data-app-shell]) .btn-ripple {
+  display: none;
+}
+html:has([data-app-shell]) .btn-primary:active,
+html:has([data-app-shell]) .btn-secondary:active,
+html:has([data-app-shell]) .btn-ghost:active {
+  transform: translateY(1px);
+}
+html:has([data-app-shell]) .btn-sm { height: 1.75rem; padding-inline: 0.625rem; font-size: 12.5px; }
+html:has([data-app-shell]) .btn-md { height: 2rem; padding-inline: 0.875rem; font-size: 13px; }
+html:has([data-app-shell]) .btn-lg { height: 2.5rem; padding-inline: 1.25rem; font-size: 14px; }
+html:has([data-app-shell]) .btn-icon { width: 2rem; height: 2rem; }
+
+/* Inputs show focus with their own border; no second ring around it. */
+html:has([data-app-shell]) input:focus-visible,
+html:has([data-app-shell]) textarea:focus-visible {
+  outline: none;
+}

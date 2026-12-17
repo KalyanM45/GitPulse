@@ -19,19 +19,19 @@ export function DemoBanner() {
   }, []);
 
   return (
-    <div className="mb-8 flex flex-col gap-4 rounded-card border border-indigo-2/25 bg-indigo-2/[0.07] px-5 py-4 backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-8 flex flex-col gap-4 rounded-panel border border-hairline border-l-2 border-l-indigo-2 bg-surface px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-3">
         {info?.avatar_url ? (
           <Image
             src={sizedAvatar(info.avatar_url, 36)}
             alt=""
-            width={36}
-            height={36}
+            width={32}
+            height={32}
             unoptimized
-            className="size-9 rounded-full ring-1 ring-hairline"
+            className="size-8 rounded-full ring-1 ring-hairline"
           />
         ) : (
-          <span className="flex size-9 items-center justify-center rounded-full border border-hairline bg-glass">
+          <span className="flex size-8 items-center justify-center rounded-full border border-hairline">
             <Eye className="size-4 text-indigo-lift" />
           </span>
         )}

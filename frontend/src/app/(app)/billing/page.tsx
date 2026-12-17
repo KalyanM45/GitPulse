@@ -261,7 +261,7 @@ function Plans({
               key={plan}
               className={cn(
                 "relative flex flex-col rounded-2xl border bg-glass p-6 backdrop-blur-xl",
-                current ? "border-indigo-2/50 shadow-[0_0_0_1px_rgba(99,102,241,0.25)]" : "border-hairline",
+                current ? "border-indigo-2/60" : "border-hairline",
               )}
             >
               <div className="flex items-center justify-between gap-2">
@@ -371,7 +371,7 @@ async function openRazorpay(
       name: "GitPulse",
       description: `GitPulse ${planName}`,
       prefill: { email: session.email, name: session.name },
-      theme: { color: "#6366f1" },
+      theme: { color: "#f76b15" },
       handler: (reply: RazorpaySuccess) => {
         void onPaid(reply).finally(resolve);
       },

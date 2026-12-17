@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 
 from typing import Callable
 
-from . import schedule
+from . import schedule, tracked
 from .github_account import iter_tenants
 from .indexes import ensure_indexes
 from .services.sync_runner import is_unauthorized, run_full_sync
@@ -88,4 +88,9 @@ def dispatch(remaining_ms: Callable[[], int] = lambda: 10**9) -> dict:
     if not _indexed:  # once per worker instance, not every 5 minutes
         ensure_indexes()
         _indexed = True
-    return schedule.dispatch(remaining_ms=remaining_ms)
+    result = schedule.dispatch(remaining_ms=remaining_ms)
+    try:
+        result["tracked"] = tracked.dispatch()
+    except Exception:
+        log.exception("Couldn't start the tracked profiles' syncs.")
+    return result

@@ -30,8 +30,8 @@ export function Tooltip({
           side={side}
           sideOffset={8}
           className={cn(
-            "z-50 max-w-xs rounded-lg border border-hairline bg-elevated/95 px-2.5 py-1.5",
-            "text-xs leading-relaxed text-ink-2 shadow-2xl backdrop-blur-xl",
+            "z-50 max-w-xs rounded-[6px] border border-hairline-strong bg-elevated px-2.5 py-1.5",
+            "text-xs leading-relaxed text-ink-2 shadow-[0_8px_24px_rgba(0,0,0,0.5)]",
             "origin-[var(--radix-tooltip-content-transform-origin)]",
             "duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]",
             "data-[state=delayed-open]:scale-100 data-[state=delayed-open]:opacity-100",
@@ -39,7 +39,7 @@ export function Tooltip({
           )}
         >
           {content}
-          <TooltipPrimitive.Arrow className="fill-elevated" />
+          
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>
@@ -56,7 +56,7 @@ function Overlay({ className, ...props }: ComponentPropsWithoutRef<typeof Dialog
   return (
     <DialogPrimitive.Overlay
       className={cn(
-        "fixed inset-0 z-50 bg-base/70 backdrop-blur-md",
+        "fixed inset-0 z-50 bg-black/60",
         "transition-opacity duration-300",
         "data-[state=open]:opacity-100 data-[state=closed]:opacity-0",
         className,
@@ -78,8 +78,7 @@ export const DialogContent = forwardRef<
         ref={ref}
         className={cn(
           "fixed top-1/2 left-1/2 z-50 w-[min(94vw,32rem)] -translate-x-1/2 -translate-y-1/2",
-          "rounded-panel border border-hairline bg-surface/95 shadow-[0_40px_120px_-24px_rgba(0,0,0,0.9)]",
-          "backdrop-blur-2xl",
+          "rounded-panel border border-hairline-strong bg-surface shadow-[0_24px_64px_rgba(0,0,0,0.6)]",
           "duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
           "data-[state=open]:scale-100 data-[state=open]:opacity-100",
           "data-[state=closed]:scale-95 data-[state=closed]:opacity-0",
@@ -124,8 +123,7 @@ export const DrawerContent = forwardRef<
         ref={ref}
         className={cn(
           "fixed inset-y-0 right-0 z-50 flex w-[min(92vw,30rem)] flex-col",
-          "border-l border-hairline bg-surface/95 shadow-[-40px_0_120px_-24px_rgba(0,0,0,0.9)]",
-          "backdrop-blur-2xl",
+          "border-l border-hairline-strong bg-surface",
           "duration-400 ease-[cubic-bezier(0.16,1,0.3,1)]",
           "data-[state=open]:translate-x-0 data-[state=closed]:translate-x-full",
           "motion-reduce:transition-none",
@@ -175,8 +173,8 @@ export function DropdownContent({
         align={align}
         sideOffset={8}
         className={cn(
-          "z-50 min-w-48 overflow-hidden rounded-xl border border-hairline bg-elevated/95 p-1.5",
-          "shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)] backdrop-blur-2xl",
+          "z-50 min-w-48 overflow-hidden rounded-[8px] border border-hairline-strong bg-elevated p-1",
+          "shadow-[0_12px_32px_rgba(0,0,0,0.55)]",
           "origin-[var(--radix-dropdown-menu-content-transform-origin)]",
           "duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]",
           "data-[state=open]:scale-100 data-[state=open]:opacity-100",
@@ -202,10 +200,10 @@ export function DropdownItem({
     <DropdownPrimitive.Item
       onSelect={onSelect}
       className={cn(
-        "flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-2",
+        "flex cursor-pointer items-center justify-between gap-3 rounded-[5px] px-2.5 py-1.5",
         "text-[13px] text-ink-2 outline-none select-none",
         "transition-colors duration-150",
-        "data-[highlighted]:bg-glass data-[highlighted]:text-ink",
+        "data-[highlighted]:bg-white/[0.06] data-[highlighted]:text-ink",
       )}
     >
       {children}
@@ -230,7 +228,7 @@ export function TabsList({ children, className }: { children: ReactNode; classNa
   return (
     <TabsPrimitive.List
       className={cn(
-        "inline-flex items-center gap-1 rounded-xl border border-hairline bg-glass p-1 backdrop-blur-xl",
+        "inline-flex items-center gap-0.5 rounded-[7px] border border-hairline bg-base p-0.5",
         className,
       )}
     >
@@ -252,12 +250,12 @@ export function TabsTrigger({
     <TabsPrimitive.Trigger
       value={value}
       className={cn(
-        "relative flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap",
+        "relative flex shrink-0 items-center gap-2 rounded-[5px] px-2.5 py-1 text-[12.5px] font-medium whitespace-nowrap",
         "text-ink-3 transition-colors duration-200 outline-none",
         "hover:text-ink-2",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift",
-        "data-[state=active]:bg-white/[0.07] data-[state=active]:text-ink",
-        "data-[state=active]:shadow-[0_1px_0_0_rgba(255,255,255,0.08)_inset]",
+        "data-[state=active]:bg-elevated data-[state=active]:text-ink",
+        "data-[state=active]:shadow-[0_0_0_1px_var(--color-hairline-strong)]",
       )}
     >
       {children}
@@ -293,8 +291,7 @@ export function Switch({
         "transition-colors duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift",
         "data-[state=unchecked]:bg-white/[0.06]",
-        "data-[state=checked]:border-indigo-2/50 data-[state=checked]:bg-[linear-gradient(180deg,#6366f1,#4f46e5)]",
-        "data-[state=checked]:shadow-[0_0_20px_-4px_rgba(99,102,241,0.8)]",
+        "data-[state=checked]:border-indigo-2 data-[state=checked]:bg-indigo-2",
       )}
     >
       <SwitchPrimitive.Thumb

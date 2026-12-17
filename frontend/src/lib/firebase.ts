@@ -7,7 +7,9 @@ import {
   GithubAuthProvider,
   linkWithPopup,
   reauthenticateWithPopup,
+  signInWithPopup,
   type Auth,
+  type User,
 } from "firebase/auth";
 
 /**
@@ -36,6 +38,32 @@ export function firebaseAuth(): Auth {
   return auth;
 }
 
+/** GitHub sign-in with the permissions GitPulse needs. */
+export function githubProvider(): GithubAuthProvider {
+  const provider = new GithubAuthProvider();
+  // `repo`: GitHub only shows repository traffic (views/clones) and private repos
+  // to tokens with this scope. `read:user`: profile. `user:email`: the verified
+  // email addresses, so the account's email can be trusted without a link.
+  provider.addScope("repo");
+  provider.addScope("read:user");
+  provider.addScope("user:email");
+  // `select_account`: let the person pick (or add) the GitHub account to use,
+  // instead of silently using whoever is signed in to github.com in this browser.
+  provider.setCustomParameters({ allow_signup: "false", prompt: "select_account" });
+  return provider;
+}
+
+/**
+ * "Continue with GitHub": signs in to Firebase with GitHub (creating the account
+ * on first use) and returns the GitHub access token the same window granted.
+ */
+export async function signInWithGitHubPopup(): Promise<{ user: User; token: string }> {
+  const result = await signInWithPopup(firebaseAuth(), githubProvider());
+  const token = GithubAuthProvider.credentialFromResult(result)?.accessToken;
+  if (!token) throw new Error("GitHub didn't return access. Please try again.");
+  return { user: result.user, token };
+}
+
 /**
  * Opens GitHub's consent popup and returns the GitHub access token it grants.
  *
@@ -47,14 +75,7 @@ export function firebaseAuth(): Auth {
 export async function getGitHubAccessToken(): Promise<string> {
   const user = firebaseAuth().currentUser;
   if (!user) throw new Error("Sign in first.");
-  const provider = new GithubAuthProvider();
-  // `repo`: GitHub only shows repository traffic (views/clones) and private repos
-  // to tokens with this scope. `read:user`: profile.
-  provider.addScope("repo");
-  provider.addScope("read:user");
-  // `select_account`: let the person pick (or add) the GitHub account to use,
-  // instead of silently using whoever is signed in to github.com in this browser.
-  provider.setCustomParameters({ allow_signup: "false", prompt: "select_account" });
+  const provider = githubProvider();
 
   let token: string | undefined;
   try {

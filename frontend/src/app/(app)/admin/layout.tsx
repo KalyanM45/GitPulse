@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BarChart3, MonitorSmartphone, ShieldCheck, UserCheck } from "lucide-react";
+import { Activity, BarChart3, MonitorSmartphone, Share2, ShieldCheck, UserCheck } from "lucide-react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -33,6 +33,13 @@ const SECTIONS = [
     label: "Members",
     icon: UserCheck,
     description: "Everyone with an account: give a plan, reset a password or sign someone out.",
+  },
+  {
+    href: "/admin/tracked",
+    label: "Shared",
+    icon: Share2,
+    description:
+      "Track the public GitHub data of people who haven't joined yet, and share it with them: a link plus an access code.",
   },
 ];
 
