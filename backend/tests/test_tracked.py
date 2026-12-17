@@ -155,6 +155,9 @@ def test_share_link_and_code(client):
     assert client.get("/shared/api/sync-status", headers=hdr).json()["job"] is None
     assert client.get("/shared/api/repos", headers={**hdr, "X-Share-Code": "BAD"}).status_code == 401
     assert client.post("/shared/api/sync", headers=hdr).status_code == 403
+    # Year in Pulse is the owner's own: not served on a shared page.
+    assert client.get("/shared/api/pulse", headers=hdr).status_code == 404
+    assert client.get("/shared/api/pulse/generate", headers=hdr).status_code == 404
 
 
 def test_wrong_codes_lock_the_link(client):

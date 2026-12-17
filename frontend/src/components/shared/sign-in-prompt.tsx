@@ -154,12 +154,26 @@ function SignInBar({ info }: { info: ShareInfo | null }) {
  * An owner-only section: a blurred sample of what's there once signed in, with a
  * lock and the way in. Clicking anywhere opens the pop-up.
  */
-export function LockedSection({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+/** A blurred sample with a lock. Opens the sign-in pop-up on shared pages; `onOpen`
+ *  and `action` replace that (the demo sends visitors to sign in instead). */
+export function LockedSection({
+  title,
+  children,
+  className,
+  onOpen,
+  action = "Sign in with GitHub to unlock",
+}: {
+  title: string;
+  children: ReactNode;
+  className?: string;
+  onOpen?: () => void;
+  action?: string;
+}) {
   const show = useSignInPrompt();
   return (
     <button
       type="button"
-      onClick={show}
+      onClick={onOpen ?? show}
       className={cn(
         "group relative block w-full overflow-hidden rounded-panel border border-hairline bg-surface text-left",
         className,
@@ -174,7 +188,7 @@ export function LockedSection({ title, children, className }: { title: string; c
         <p className="max-w-sm text-[12.5px] text-ink-3">{children}</p>
         <span className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-indigo-2 px-3 py-1.5 text-[12.5px] font-medium text-white transition group-hover:brightness-110">
           <Github className="size-3.5" />
-          Sign in with GitHub to unlock
+          {action}
         </span>
       </div>
     </button>
