@@ -195,8 +195,8 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             )}
               </>
             )}
-            {/* On desktop the sidebar shows whose account this is and holds Sign out. */}
-            <div className={cn("h-6 w-px bg-hairline", user && !isDemo && "lg:hidden")} aria-hidden />
+            {/* On desktop the sidebar shows whose account this is. */}
+            <div className="h-6 w-px bg-hairline" aria-hidden />
 
             {isLoading ? (
               <div className="flex items-center gap-2.5 lg:hidden">
@@ -232,7 +232,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
             {user ? (
               <Tooltip content={`Signed in as ${user.email}. Sign out`}>
-                <Button variant="ghost" size="icon" onClick={() => signOut()} aria-label="Sign out" className={cn(!isDemo && "lg:hidden")}>
+                <Button variant="ghost" size="icon" onClick={() => signOut()} aria-label="Sign out">
                   <LogOut className="size-4" />
                 </Button>
               </Tooltip>

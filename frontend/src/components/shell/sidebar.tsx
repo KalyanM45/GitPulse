@@ -4,11 +4,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowUpRight,
   BookMarked,
-  ChevronsUpDown,
   CreditCard,
   Github,
   LayoutDashboard,
-  LogOut,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -17,13 +15,13 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { ReportIssue } from "@/components/feedback/report-issue";
 import { DevBadge } from "@/components/ui/dev-badge";
 import { LogoMark } from "@/components/ui/logo";
-import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger, Tooltip } from "@/components/ui/overlays";
+import { Tooltip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
 import { comma, compact, sizedAvatar } from "@/lib/format";
 import { useAttention, useFollowerStats, useProfile, useReposOverview } from "@/lib/hooks";
@@ -129,9 +127,7 @@ function Tag({ children }: { children: React.ReactNode }) {
 
 function Account() {
   const { data: p, isLoading } = useProfile();
-  const { signOut } = useAuth();
   const base = useBasePath();
-  const router = useRouter();
 
   if (isLoading || !p) {
     return (
@@ -165,57 +161,18 @@ function Account() {
     </>
   );
 
-  // Demo and shared pages: someone else's account, nothing to manage.
-  if (base) {
-    return (
-      <a
-        href={p.html_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex h-11 items-center gap-2.5 rounded-[6px] px-2.5 transition-colors hover:bg-white/[0.04]"
-      >
-        {body}
-        <ArrowUpRight className="size-3.5 shrink-0 text-ink-3" />
-      </a>
-    );
-  }
-
+  // A link to the GitHub profile; Sign out sits beside Sync in the top bar.
   return (
-    <Dropdown>
-      <DropdownTrigger
-        className={cn(
-          "flex h-11 w-full items-center gap-2.5 rounded-[6px] px-2.5 transition-colors",
-          "hover:bg-white/[0.04] data-[state=open]:bg-white/[0.06]",
-          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift",
-        )}
-        aria-label="Account menu"
-      >
-        {body}
-        <ChevronsUpDown className="size-3.5 shrink-0 text-ink-3" />
-      </DropdownTrigger>
-      <DropdownContent align="start">
-        <DropdownItem onSelect={() => window.open(p.html_url, "_blank", "noopener,noreferrer")}>
-          <span className="flex items-center gap-2.5">
-            <Github className="size-3.5" />
-            GitHub profile
-          </span>
-          <ArrowUpRight className="size-3.5 text-ink-3" />
-        </DropdownItem>
-        <DropdownItem onSelect={() => router.push("/settings")}>
-          <span className="flex items-center gap-2.5">
-            <Settings className="size-3.5" />
-            Settings
-          </span>
-        </DropdownItem>
-        <div className="my-1 h-px bg-hairline" />
-        <DropdownItem onSelect={() => signOut()}>
-          <span className="flex items-center gap-2.5">
-            <LogOut className="size-3.5" />
-            Sign out
-          </span>
-        </DropdownItem>
-      </DropdownContent>
-    </Dropdown>
+    <a
+      href={p.html_url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Open GitHub profile"
+      className="flex h-11 items-center gap-2.5 rounded-[6px] px-2.5 transition-colors hover:bg-white/[0.04]"
+    >
+      {body}
+      <ArrowUpRight className="size-3.5 shrink-0 text-ink-3" />
+    </a>
   );
 }
 
