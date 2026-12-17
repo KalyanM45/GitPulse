@@ -43,6 +43,8 @@ export const metadata: Metadata = {
       "Audience tracking and daily repository traffic recording, with AI repo analysis coming soon. Followers keyed on immutable user ids, so a rename is never counted as a loss.",
     type: "website",
   },
+  // Large picture in X/Twitter link previews (the picture is opengraph-image.tsx).
+  twitter: { card: "summary_large_image" },
   // The dev copy stays out of search results.
   robots: IS_DEV ? { index: false, follow: false } : { index: true, follow: true },
 };
