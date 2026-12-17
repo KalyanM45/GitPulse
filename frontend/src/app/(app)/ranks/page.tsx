@@ -138,10 +138,8 @@ function Content({ r }: { r: Ranks }) {
           country and city.
         </p>
       )}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Leaderboard r={r} />
-        <Insights r={r} />
-      </div>
+      <Leaderboard r={r} />
+      <Insights r={r} />
       {/* A line needs some days to say anything: until then the board does the talking. */}
       {r.history.filter((h) => h.world != null).length >= CHART_DAYS && <RankChart history={r.history} />}
       <RepoRanks r={r} />
@@ -333,7 +331,7 @@ function BoardRow({ u, lead }: { u: RankBoardRow; lead: number }) {
         )}
       </a>
       {/* Followers against the #1 account: how steep the table is at a glance */}
-      <span className="hidden h-1 w-24 shrink-0 overflow-hidden rounded-full bg-hairline sm:block">
+      <span className="hidden h-1 w-24 shrink-0 overflow-hidden rounded-full bg-hairline sm:block lg:w-48">
         <span
           className={cn("block h-full rounded-full", u.you ? "bg-indigo-lift" : "bg-ink-3/50")}
           style={{ width: `${Math.max(2, (u.followers / lead) * 100)}%` }}
@@ -447,7 +445,8 @@ function Insights({ r }: { r: Ranks }) {
     items.push({
       key: "share",
       icon: <Users className="size-3.5 text-indigo-lift" />,
-      text: `More followers than ${share >= 99.9 ? share.toFixed(2) : share.toFixed(1)}% of GitHub accounts.`,
+      // Rounded down: 99.997% must read 99.99%, never 100%.
+      text: `More followers than ${share >= 99.9 ? (Math.floor(share * 100) / 100).toFixed(2) : (Math.floor(share * 10) / 10).toFixed(1)}% of GitHub accounts.`,
     });
   }
   for (const [days, span] of [
@@ -508,32 +507,53 @@ function Insights({ r }: { r: Ranks }) {
     });
   }
 
+  const [page, setPage] = useState(1);
+  const shown = items.slice((page - 1) * INSIGHTS_PAGE, page * INSIGHTS_PAGE);
+  // Up to four in one row; more in rows of three.
+  const cols = items.length <= 4 ? Math.max(items.length, 1) : 3;
+
   return (
-    <Panel>
-      <PanelHeader title="Insights" description="What your ranks say" />
-      <ul className="space-y-3 px-6 pb-6 text-[13px] leading-relaxed text-ink-2">
-        {items.map((i) => (
-          <li key={i.key} className="flex items-start gap-2.5">
+    <Panel className="overflow-hidden">
+      <PanelHeader
+        title="Insights"
+        description={
+          items.length < 3 ? "What your ranks say. More appear as the days of ranks add up." : "What your ranks say"
+        }
+      />
+      <ul
+        className={cn(
+          "grid gap-px border-t border-hairline bg-hairline sm:grid-cols-2",
+          ["lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4"][cols - 1],
+        )}
+      >
+        {shown.map((i) => (
+          <li key={i.key} className="flex items-start gap-2.5 bg-surface px-6 py-4 text-[13px] leading-relaxed text-ink-2">
             {i.icon && <span className="mt-1 shrink-0">{i.icon}</span>}
             <span>{i.text}</span>
           </li>
         ))}
-        {items.length < 3 && (
-          <li className="text-ink-3">More insights appear as the days of ranks add up.</li>
-        )}
+        {/* Fill the last row so the grid has no gaps */}
+        {Array.from({ length: (cols - (shown.length % cols)) % cols }, (_, k) => (
+          <li key={`pad-${k}`} aria-hidden className="hidden bg-surface lg:block" />
+        ))}
       </ul>
+      {items.length > INSIGHTS_PAGE && (
+        <Pagination page={page} perPage={INSIGHTS_PAGE} total={items.length} onPage={setPage} />
+      )}
     </Panel>
   );
 }
 
-const SHOWN_REPOS = 10;
+const INSIGHTS_PAGE = 6;
+
+const REPOS_PAGE = 10;
 
 function RepoRanks({ r }: { r: Ranks }) {
   const first = r.history.find((x) => Object.keys(x.repos ?? {}).length);
-  const [all, setAll] = useState(false);
-  const shown = all ? r.repos : r.repos.slice(0, SHOWN_REPOS);
+  const [page, setPage] = useState(1);
+  const shown = r.repos.slice((page - 1) * REPOS_PAGE, page * REPOS_PAGE);
   return (
-    <Panel>
+    <Panel className="overflow-hidden">
       <PanelHeader
         title="Repositories by stars"
         description={`Every public repository of yours with ${r.min_repo_stars}+ stars, against every public repository on GitHub`}
@@ -579,14 +599,8 @@ function RepoRanks({ r }: { r: Ranks }) {
             );
           })}
         </ul>
-        {r.repos.length > SHOWN_REPOS && (
-          <button
-            type="button"
-            onClick={() => setAll((v) => !v)}
-            className="w-full border-t border-hairline px-6 py-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-white/[0.03] hover:text-ink"
-          >
-            {all ? "Show fewer" : `Show all ${r.repos.length} repositories`}
-          </button>
+        {r.repos.length > REPOS_PAGE && (
+          <Pagination page={page} perPage={REPOS_PAGE} total={r.repos.length} onPage={setPage} />
         )}
         </>
       )}
