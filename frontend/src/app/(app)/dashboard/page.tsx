@@ -33,6 +33,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { PageHeading, Skeleton } from "@/components/ui/primitives";
 import { comma, dayLabel } from "@/lib/format";
 import { useBasePath } from "@/lib/paths";
+import { LockedSection } from "@/components/shared/sign-in-prompt";
 import type { InsightRange } from "@/lib/types";
 import {
   useAttention,
@@ -127,7 +128,7 @@ export default function DashboardPage() {
       sub: ins
         ? noTraffic
           ? base === "/shared"
-            ? "Owner-only: unlocks when they connect"
+            ? "Owner-only: sign in with GitHub to see it"
             : "Not recorded in this range"
           : ins.traffic.views_change != null
             ? `vs the ${range} days before`
@@ -143,7 +144,7 @@ export default function DashboardPage() {
       sub: pv
         ? pv.total == null
           ? base === "/shared"
-            ? "Owner-only: unlocks when they connect"
+            ? "Owner-only: sign in with GitHub to see it"
             : "Add a view counter to your README"
           : pvDays
             ? within
@@ -181,6 +182,13 @@ export default function DashboardPage() {
           <HighlightsPanel data={ins} loading={insights.isLoading} />
         </QueryGate>
       </div>
+
+      {base === "/shared" && (
+        <LockedSection title="Traffic and profile views">
+          Who views and clones each repository, where they come from, and who visits the profile. GitHub shows
+          these only to the account owner.
+        </LockedSection>
+      )}
 
       <Section title="Trends" description={`How things moved ${within}`}>
         <QueryGate queries={[insights]} what="your trends">

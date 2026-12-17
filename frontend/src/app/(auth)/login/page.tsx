@@ -62,20 +62,23 @@ export default function LoginPage() {
         )}
         <FormAlert>{error}</FormAlert>
         <GitHubSignInButton onError={setError} />
-        <Divider>or sign in with email</Divider>
+        <Divider>or sign in with a password</Divider>
       </div>
 
       <form onSubmit={submit} className="mt-4 space-y-4" noValidate>
 
-        <Field label="Email" htmlFor="email">
+        <Field label="Email or GitHub username" htmlFor="email">
           <Input
             id="email"
-            type="email"
-            autoComplete="email"
+            type="text"
+            inputMode="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
+            placeholder="you@example.com or your-github-login"
           />
         </Field>
 
@@ -83,7 +86,9 @@ export default function LoginPage() {
           label="Password"
           htmlFor="password"
           hint={
-            <TextLink href={`/forgot-password${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`}>
+            <TextLink
+              href={`/forgot-password${email.includes("@") ? `?email=${encodeURIComponent(email.trim())}` : ""}`}
+            >
               <span className="text-[12.5px]">Forgot password?</span>
             </TextLink>
           }

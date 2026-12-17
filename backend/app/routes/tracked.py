@@ -1,7 +1,7 @@
 """Tracked profiles: /api/admin/tracked/* for admins, /api/share/open for the
 shared page's code check. See tracked.py."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import tracked
@@ -65,4 +65,13 @@ def remove_tracked(profile_id: str, admin: dict = Depends(require_admin)):
 def open_share(body: OpenBody):
     """The shared page's code check: whose dashboard it is, or why not."""
     doc = _call(tracked.open_share, body.token, body.code, count_view=True)
+    return tracked.share_info(doc)
+
+
+@router.get("/api/share/status")
+def share_status(request: Request):
+    """The same answer, for a page already open: polled while the first sync runs.
+    The link's token and code come in headers, as for /shared/api/*."""
+    doc = _call(tracked.open_share, request.headers.get("x-share-token", ""),
+                request.headers.get("x-share-code", ""))
     return tracked.share_info(doc)

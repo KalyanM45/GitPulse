@@ -56,7 +56,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<User | null>(null);
   const [appUser, setAppUser] = useState<AppUser | null>(null);
-  const [needsPassword, setNeedsPassword] = useState(false);
+  // No password yet; asked for one unless they chose "Later" (appUser.password_skipped).
+  const [noPassword, setNoPassword] = useState(false);
+  const needsPassword = noPassword && !appUser?.password_skipped;
   const qc = useQueryClient();
   const router = useRouter();
   const lastUid = useRef<string | null>(null);
@@ -80,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     setUser(u);
-    setNeedsPassword(!hasPassword(u));
+    setNoPassword(!hasPassword(u));
     if (!u.emailVerified) {
       setStatus("unverified");
       return;

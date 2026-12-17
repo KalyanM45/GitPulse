@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, KeyRound, Link2, RefreshCw, Trash2, UserPlus } from "lucide-react";
+import { Check, Copy, ExternalLink, Link2, RefreshCw, Trash2, UserPlus } from "lucide-react";
 import Image from "next/image";
 import { useState, type FormEvent } from "react";
 import { FormAlert } from "@/components/auth/auth-ui";
@@ -12,21 +12,32 @@ import { Input, Skeleton, StatusPill } from "@/components/ui/primitives";
 import { adminApi, authMessage, type TrackedProfile } from "@/lib/auth";
 import { BASE_PATH } from "@/lib/base-path";
 import { relativeTime, sizedAvatar } from "@/lib/format";
+import { shareLink as linkFor } from "@/lib/share";
 
 const KEY = ["admin", "tracked"] as const;
 
-/** The link to send: the token after the # so it never reaches a server log. */
-function shareLink(p: TrackedProfile): string {
-  return `${window.location.origin}${BASE_PATH}/shared#${p.share_token}`;
+/** The link to send: token and code after the #, so they never reach a server log. */
+function shareLink(p: TrackedProfile, code: string): string {
+  return linkFor(`${window.location.origin}${BASE_PATH}`, p.share_token, code);
 }
+
+const STATUS: Record<TrackedProfile["status"], { label: string; tone: "neutral" | "brand" | "positive" | "negative" | "warning" }> = {
+  claimed: { label: "Joined", tone: "positive" },
+  not_opened: { label: "Not opened", tone: "neutral" },
+  expired: { label: "Link expired", tone: "warning" },
+  active: { label: "Active · daily syncs", tone: "brand" },
+  idle: { label: "Quiet · weekly syncs", tone: "neutral" },
+  paused: { label: "Paused", tone: "neutral" },
+};
 
 /** Shown once after adding or rotating: the code is never shown again. */
 type Reveal = { profile: TrackedProfile; code: string; fresh: "added" | "code" | "link" } | null;
 
 /**
- * Admins track the public GitHub data of people who haven't joined, synced daily
- * with the admin's own GitHub connection, and share it: a link plus an access
- * code sent separately. When the person signs up with GitHub, the history becomes
+ * Admins share the public GitHub data of people who haven't joined: one link that
+ * opens their dashboard. Nothing is synced until the link is opened; then syncs
+ * follow visits (daily, weekly when quiet, paused when unused) with an admin's own
+ * GitHub connection. When the person signs in with GitHub, the history becomes
  * theirs and the link closes.
  */
 export default function TrackedPage() {
@@ -103,8 +114,9 @@ export default function TrackedPage() {
           </Button>
         </form>
         <p className="mt-3 text-[12.5px] leading-relaxed text-ink-3">
-          Public data only: profile, followers, following, public repositories, stars and contributions, synced daily
-          with your GitHub connection. Views, clones and profile views stay gaps until they connect.
+          Public data only: profile, followers, following, public repositories, stars and contributions, with your
+          GitHub connection. Nothing is synced until they open the link; then daily while they visit, weekly after a
+          quiet week, and paused after a month without visits. An unopened link expires after 14 days.
         </p>
         {error && (
           <div className="mt-4">
@@ -145,24 +157,20 @@ export default function TrackedPage() {
               reveal.fresh === "added"
                 ? `Tracking @${reveal.profile.login}`
                 : reveal.fresh === "link"
-                  ? "New link and code"
-                  : "New access code"
+                  ? `New link for @${reveal.profile.login}`
+                  : "New link"
             }
-            description="Send the link and the code separately. The code is shown only now."
+            description="Send this link: it opens their dashboard directly. It carries the access code, so it's shown only now."
           >
             <div className="space-y-4 px-6 py-5">
-              <CopyField label="Link" value={shareLink(reveal.profile)} />
-              <CopyField label="Access code" value={reveal.code} mono />
+              <CopyField label="Link" value={shareLink(reveal.profile, reveal.code)} />
               {reveal.fresh !== "added" && (
-                <p className="text-[12.5px] text-ink-3">
-                  The old {reveal.fresh === "link" ? "link and code no longer work" : "code no longer works"}.
-                </p>
+                <p className="text-[12.5px] text-ink-3">The old link no longer works.</p>
               )}
-              {reveal.fresh === "added" && (
-                <p className="text-[12.5px] text-ink-3">
-                  The first sync is running. The page fills in as it finishes, usually within a few minutes.
-                </p>
-              )}
+              <p className="text-[12.5px] text-ink-3">
+                Nothing is synced until it&apos;s opened: the first visit builds the dashboard in a minute or two.
+                {reveal.profile.status === "not_opened" ? " It has to be opened within 14 days." : ""}
+              </p>
             </div>
           </DialogContent>
         )}
@@ -235,20 +243,26 @@ function Row({
               @{p.login}
               <ExternalLink className="size-3" />
             </a>
-            {p.claimed ? (
-              <StatusPill tone="positive">Joined</StatusPill>
-            ) : running ? (
+            {running && !p.claimed ? (
               <StatusPill tone="brand">Syncing</StatusPill>
-            ) : failed ? (
+            ) : failed && !p.claimed ? (
               <StatusPill tone="negative">Last sync failed</StatusPill>
-            ) : null}
+            ) : (
+              <StatusPill tone={STATUS[p.status]?.tone}>{STATUS[p.status]?.label ?? p.status}</StatusPill>
+            )}
           </p>
           <p className="truncate text-ink-3">
             {p.claimed
               ? `Connected GitHub ${relativeTime(p.claimed_at)}: their own syncs keep it fresh`
               : [
                   p.last_sync_at ? `Synced ${relativeTime(p.last_sync_at)}` : "Not synced yet",
-                  p.views ? `opened ${p.views}× · last ${relativeTime(p.last_viewed_at)}` : "not opened yet",
+                  p.views
+                    ? `opened ${p.views}× · last ${relativeTime(p.last_viewed_at)}`
+                    : p.status === "expired"
+                      ? "never opened · send a new link"
+                      : p.link_expires_at
+                        ? `link expires ${relativeTime(p.link_expires_at)}`
+                        : "not opened yet",
                   p.locked_until && new Date(p.locked_until) > new Date() ? "locked after wrong codes" : "",
                 ]
                   .filter(Boolean)
@@ -260,11 +274,6 @@ function Row({
       <div className="flex flex-wrap gap-2">
         {!p.claimed && (
           <>
-            <CopyButton value={() => shareLink(p)} label="Copy link" />
-            <Button variant="secondary" size="sm" disabled={busy} onClick={() => onRotate(false)}>
-              <KeyRound className="size-3.5" />
-              New code
-            </Button>
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => onRotate(true)}>
               <Link2 className="size-3.5" />
               New link

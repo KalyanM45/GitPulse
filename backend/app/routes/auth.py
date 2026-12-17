@@ -3,6 +3,9 @@
 Sign-up, sign-in, verification and password reset happen in Firebase on the client.
 """
 
+import re
+from datetime import datetime, timezone
+
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -48,6 +51,8 @@ def _me(user: dict) -> dict:
         "billing": public_billing(user),
         # Chosen in Settings (an IANA zone such as "America/New_York"); null = the browser's own.
         "timezone": user.get("timezone"),
+        # Chose "Later" when asked to add a password after a GitHub sign-up.
+        "password_skipped": bool(user.get("password_skipped_at")),
     }
 
 
@@ -56,6 +61,44 @@ def sign_out(request: Request, claims: dict = Depends(require_session)):
     """End this device's session before the browser forgets its tokens, so a
     copy of the token stops working too (not just this browser's)."""
     sessions.end(request.state.session_id, "self")
+    return {"ok": True}
+
+
+class UsernameSignInBody(BaseModel):
+    login: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+
+
+_WRONG = {"code": "wrong_credentials", "message": "That username or password isn't right."}
+
+
+@router.post("/api/auth/username")
+def username_sign_in(body: UsernameSignInBody):
+    """Sign in with a GitHub username instead of an email: finds the account's
+    email and, only if the password is right for it, returns it, so the browser
+    can sign in with email and password. Wrong guesses learn nothing."""
+    login = body.login.strip().lstrip("@")
+    if not access.allow(f"username-signin:{login.lower()}", 10, 15 * 60):
+        raise HTTPException(429, {"code": "too_many_attempts",
+                                  "message": "Too many attempts. Wait a few minutes and try again."})
+    exact = {"$regex": f"^{re.escape(login)}$", "$options": "i"}
+    found = database.get_db()["users"].find(
+        {"$or": [{"github_link.login": exact}, {"github.login": exact}], "email": {"$exists": True}},
+        {"email": 1}).limit(3)
+    for u in found:
+        try:
+            if firebase_admin.check_password(u["email"], body.password):
+                return {"email": u["email"]}
+        except firebase_admin.AdminError as e:
+            raise HTTPException(e.status, {"code": e.code, "message": e.message})
+    raise HTTPException(401, _WRONG)
+
+
+@router.post("/api/auth/password/skip")
+def skip_password(user: dict = Depends(require_user)):
+    """"Later" on the add-a-password step: don't ask again (Settings can add one)."""
+    users_col = database.get_db()["users"]
+    users_col.update_one({"_id": user["_id"]}, {"$set": {"password_skipped_at": datetime.now(timezone.utc)}})
     return {"ok": True}
 
 
