@@ -721,6 +721,7 @@ const NO_PROFILE_VIEWS: Insights["profile_views"] = {
 };
 
 function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; loading: boolean }) {
+  const [view, setView] = useState<"total" | "daily">("total");
   const p = data ? (data.profile_views ?? NO_PROFILE_VIEWS) : undefined;
   const days = data?.range.days ?? 30;
   const tracking = !!p?.tracking_since;
@@ -736,6 +737,16 @@ function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; load
           tracking
             ? `Visits to your GitHub profile page ${rangeName(days)} · read daily from your README's view counter`
             : "Visits to your GitHub profile page"
+        }
+        action={
+          tracking && (
+            <Tabs value={view} onValueChange={(v) => setView(v as "total" | "daily")}>
+              <TabsList>
+                <TabsTrigger value="total">All-time count</TabsTrigger>
+                <TabsTrigger value="daily">Per day</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          )
         }
       />
       {loading || !p ? (
@@ -770,9 +781,22 @@ function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; load
             ]}
           />
           {knownDays ? (
-            <div className="pt-5">
-              <ProfileBars views={p} />
-            </div>
+            <WithSide
+              chart={
+                view === "total" ? (
+                  <div className="pb-5">
+                    <TotalArea
+                      data={p.series.map((d) => ({ date: d.date, count: d.count ?? null }))}
+                      field="count"
+                      label="Profile views (all-time)"
+                    />
+                  </div>
+                ) : (
+                  <ProfileBars views={p} />
+                )
+              }
+              side={<RecentViewDays series={p.series} />}
+            />
           ) : (
             <Empty>
               {tracking
@@ -783,6 +807,30 @@ function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; load
         </>
       )}
     </Panel>
+  );
+}
+
+/** The latest days the counter was read, newest first: what each day's read added. */
+function RecentViewDays({ series }: { series: Insights["profile_views"]["series"] }) {
+  const rows = series.filter((d) => d.views != null).slice(-7).reverse();
+  const most = Math.max(1, ...rows.map((d) => d.views!));
+  return (
+    <>
+      <SideTitle>Recent days</SideTitle>
+      <ul className="space-y-3">
+        {rows.map((d) => (
+          <li key={d.date}>
+            <div className="flex items-baseline justify-between gap-3 text-[13px]">
+              <span className="text-ink-2">{dayLabel(d.date)}</span>
+              <span className="tnum font-medium text-ink">{comma(d.views!)} views</span>
+            </div>
+            <div className="mt-1.5 h-1 rounded-full bg-white/[0.05]">
+              <div className="h-1 rounded-full bg-indigo-lift" style={{ width: `${(d.views! / most) * 100}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

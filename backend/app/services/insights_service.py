@@ -396,7 +396,13 @@ def _profile_views(db, days: list[date], prev: list[date], bucket: int) -> dict:
         r = rows.get(d.isoformat())
         return r.get("gained") if r else None
 
-    series = [{"date": d.isoformat(), "views": gained_on(d)} for d in days]
+    def count_on(d: date):
+        r = rows.get(d.isoformat())
+        return r.get("count") if r else None
+
+    # views: what the counter gained that day; count: the counter after that
+    # day's read (the running total, like the follower count).
+    series = [{"date": d.isoformat(), "views": gained_on(d), "count": count_on(d)} for d in days]
     buckets = []
     for chunk in _chunks(days, bucket):
         vals = [v for v in (gained_on(d) for d in chunk) if v is not None]

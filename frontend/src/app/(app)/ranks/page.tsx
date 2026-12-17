@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, CalendarClock, Crown, Globe2, MapPin, Minus, Star, Trophy, Users } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
 import { axisProps, gridProps, TipBox } from "@/components/dashboard/charts";
 import { Panel, PanelHeader } from "@/components/ui/card";
@@ -130,7 +130,6 @@ function Content({ r }: { r: Ranks }) {
 
   return (
     <div className="space-y-6">
-      <ScoreCard r={r} />
       <Tiles tiles={tiles} />
       {!f?.country && f && (
         <p className="-mt-3 text-[12.5px] text-ink-3">
@@ -144,84 +143,6 @@ function Content({ r }: { r: Ranks }) {
       </div>
       <RepoRanks r={r} />
     </div>
-  );
-}
-
-const BANDS: [number, string][] = [
-  [80, "Exceptional"],
-  [60, "Standout"],
-  [40, "Established"],
-  [20, "Rising"],
-  [0, "Getting started"],
-];
-
-const PART_HINT: Record<string, string> = {
-  followers: "Your world rank by followers. Top 10% earns a sixth of the points, top 1% two sixths, and so on: one in a million gets all 50.",
-  repo: "Your most starred repository's rank among every repository with a star, counted the same way. It needs a repository with 10+ stars.",
-  age: "The share of GitHub accounts that joined after you.",
-};
-
-/** One number from the real places: followers 50, top repository 35, account age 15. */
-function ScoreCard({ r }: { r: Ranks }) {
-  const sc = r.score;
-  if (!sc) {
-    return (
-      <Panel className="px-6 py-5">
-        <p className="text-[13px] text-ink-3">
-          Your <span className="font-medium text-ink">GitPulse score</span> arrives with the next sync.
-        </p>
-      </Panel>
-    );
-  }
-  const band = BANDS.find(([min]) => sc.total >= min)![1];
-  const old = (() => {
-    const row = before(r.history.filter((h) => h.score != null), 7);
-    return row?.score ?? null;
-  })();
-  const moved = old != null ? sc.total - old : null;
-  return (
-    <Panel className="grid gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:items-center">
-      <div>
-        <p className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
-          <Trophy className="size-3.5 text-indigo-lift" />
-          GitPulse score
-        </p>
-        <p className="mt-2 flex items-baseline gap-1.5">
-          <span className="figure text-[44px] leading-none font-medium text-ink">{sc.total}</span>
-          <span className="text-[14px] text-ink-3">/ 100</span>
-        </p>
-        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[12.5px] text-ink-2">
-          <span className="font-medium text-ink">{band}</span>
-          {moved != null && (
-            <span className={cn("tnum", moved > 0 ? "text-positive" : moved < 0 ? "text-negative" : "text-ink-3")}>
-              {moved > 0 ? `+${moved}` : moved < 0 ? `−${Math.abs(moved)}` : "No change"} since last week
-            </span>
-          )}
-        </p>
-        <p className="mt-3 max-w-xs text-[12px] leading-relaxed text-ink-3">
-          From where you stand among all of GitHub, not among GitPulse users.
-        </p>
-      </div>
-      <ul className="space-y-3.5">
-        {sc.parts.map((p) => (
-          <li key={p.key}>
-            <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
-              <Tooltip content={PART_HINT[p.key]}>
-                <span className="cursor-default text-ink-2 underline decoration-hairline-strong decoration-dotted underline-offset-4">
-                  {p.label}
-                </span>
-              </Tooltip>
-              <span className="tnum text-ink">
-                {p.points.toFixed(1).replace(/\.0$/, "")} <span className="text-ink-3">/ {p.max}</span>
-              </span>
-            </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-hairline">
-              <div className="h-full rounded-full bg-indigo-lift" style={{ width: `${(p.points / p.max) * 100}%` }} />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </Panel>
   );
 }
 
@@ -270,10 +191,10 @@ function RankChart({ history }: { history: Ranks["history"] }) {
   return (
     <Panel>
       <PanelHeader title="World rank over time" description="Higher on the chart is a better place" />
-      {data.length < 2 ? (
+      {data.length === 0 ? (
         <div className="mx-6 mb-6 flex h-56 items-center justify-center rounded-[8px] border border-dashed border-hairline-strong px-6">
           <p className="max-w-sm text-center text-[13px] leading-relaxed text-ink-3">
-            The chart starts once there are two days of ranks. They&apos;re gathered once a day.
+            Your world rank shows here after the next sync.
           </p>
         </div>
       ) : (
@@ -285,7 +206,9 @@ function RankChart({ history }: { history: Ranks["history"] }) {
                 dataKey="t"
                 type="number"
                 scale="time"
-                domain={["dataMin", "dataMax"]}
+                // One day so far: a day either side, so the point sits in the middle.
+                domain={([a, b]: readonly number[]) => (a === b ? [a - DAY, b + DAY] : [a, b])}
+                ticks={data.length === 1 ? [data[0].t] : undefined}
                 {...axisProps}
                 tickFormatter={(t: number) => dayLabel(new Date(t).toISOString())}
                 minTickGap={28}
@@ -294,7 +217,9 @@ function RankChart({ history }: { history: Ranks["history"] }) {
                 {...axisProps}
                 reversed
                 width={52}
-                domain={["dataMin", "dataMax"]}
+                domain={([a, b]: readonly number[]) =>
+                  a === b ? [Math.max(1, Math.floor(a * 0.95)), Math.ceil(b * 1.05)] : [a, b]
+                }
                 allowDecimals={false}
                 tickFormatter={(v: number) => `#${compact(v)}`}
               />
@@ -314,7 +239,14 @@ function RankChart({ history }: { history: Ranks["history"] }) {
                   );
                 }}
               />
-              <Line type="monotone" dataKey="world" stroke={ACCENT} strokeWidth={2} dot={false} isAnimationActive={false} />
+              <Line
+                type="monotone"
+                dataKey="world"
+                stroke={ACCENT}
+                strokeWidth={2}
+                dot={data.length < 8 ? { r: 3.5, fill: ACCENT, stroke: ACCENT } : false}
+                isAnimationActive={false}
+              />
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -430,13 +362,17 @@ function Insights({ r }: { r: Ranks }) {
   );
 }
 
+const SHOWN_REPOS = 10;
+
 function RepoRanks({ r }: { r: Ranks }) {
   const first = r.history.find((x) => Object.keys(x.repos ?? {}).length);
+  const [all, setAll] = useState(false);
+  const shown = all ? r.repos : r.repos.slice(0, SHOWN_REPOS);
   return (
     <Panel>
       <PanelHeader
         title="Repositories by stars"
-        description={`Your most starred public repositories (${r.min_repo_stars}+ stars), against every public repository on GitHub`}
+        description={`Every public repository of yours with ${r.min_repo_stars}+ stars, against every public repository on GitHub`}
       />
       {r.repos.length === 0 ? (
         <p className="px-6 pb-6 text-[13px] text-ink-3">
@@ -444,8 +380,9 @@ function RepoRanks({ r }: { r: Ranks }) {
           says little.
         </p>
       ) : (
+        <>
         <ul className="divide-y divide-hairline border-t border-hairline">
-          {r.repos.map((repo) => {
+          {shown.map((repo) => {
             const was = first?.repos?.[repo.name];
             const moved = was != null && first?.day !== r.history.at(-1)?.day ? was - repo.world : null;
             return (
@@ -478,6 +415,16 @@ function RepoRanks({ r }: { r: Ranks }) {
             );
           })}
         </ul>
+        {r.repos.length > SHOWN_REPOS && (
+          <button
+            type="button"
+            onClick={() => setAll((v) => !v)}
+            className="w-full border-t border-hairline px-6 py-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-white/[0.03] hover:text-ink"
+          >
+            {all ? "Show fewer" : `Show all ${r.repos.length} repositories`}
+          </button>
+        )}
+        </>
       )}
     </Panel>
   );
