@@ -543,6 +543,28 @@ export interface PulseRecap {
     busiest_weekday: number | null;
     best_day: { date: string; count: number } | null;
     calendar: { offset: number; levels: number[] };
+    /** Commits by hour of the day, 0–23, in the author's own time zone. */
+    hours?: number[] | null;
+  } | null;
+  /** The GitHub account: its number is its place in line, `newest_id` the latest account today. */
+  account?: { id: number; created_at: string; newest_id: number } | null;
+  /** Places on GitHub, 1 = first, counted with GitHub search (so approximate). */
+  ranks?: {
+    followers: {
+      count: number;
+      world: number;
+      users: number;
+      country?: { name: string; rank: number } | null;
+      region?: { name: string; rank: number } | null;
+    } | null;
+    repo: { name: string; world: number; language?: { name: string; rank: number } | null } | null;
+  } | null;
+  /** What the year's commits say about how the user works. */
+  habits?: {
+    /** Percent of the year's contributions made on Saturdays and Sundays. */
+    weekend_share: number;
+    longest_break?: { days: number; from: string; to: string } | null;
+    busiest_repo?: { name: string; commits: number } | null;
   } | null;
   reach: {
     views: number;

@@ -528,7 +528,7 @@ def get_stats() -> dict:
 # The follower list carries only logins, so a follower's own reach (followers,
 # company, location) is read separately and kept on their follower record. It
 # changes slowly: each record is refreshed at most once every _CARD_MAX_AGE, and a
-# sync refreshes at most _CARD_BATCH of them (10 GitHub requests, about 40 s),
+# sync refreshes at most _CARD_BATCH of them (21 GitHub requests, about 80 s),
 # oldest first, so a large audience is covered over a few syncs.
 
 _CARD_MAX_AGE = timedelta(days=30)

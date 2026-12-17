@@ -26,7 +26,7 @@ from .. import database, metrics
 from ..config import SYNC_WORKER_FUNCTION
 from ..tenant import Tenant, current, use
 from . import contributions_service, follower_service, following_service, github_service
-from . import profile_service, profile_views_service, repo_health_service, repo_service, star_service, sync_state
+from . import profile_service, profile_views_service, pulse_extras_service, repo_health_service, repo_service, star_service, sync_state
 from . import sync_log
 
 log = logging.getLogger(__name__)
@@ -38,6 +38,7 @@ STEPS = [
     ("repos", "Repositories & traffic"),
     ("health", "Issues, pull requests & releases"),
     ("contributions", "Contributions"),
+    ("pulse", "Year in Pulse"),
 ]
 
 # A running job reports progress on every step and every GitHub request (written
@@ -138,6 +139,11 @@ def _run_full_sync(progress: Callable[..., None]) -> dict:
     extras |= _optional(follower_service.refresh_follower_cards)
     progress("contributions")
     contrib = contributions_service.sync_contributions()
+    # Year in Pulse search figures take a minute of rate-limited searches, so the
+    # first sync skips them: the dashboard comes first, the next sync fills them in.
+    if sync_state.last_synced_at():
+        progress("pulse")
+        extras |= _optional(pulse_extras_service.sync_pulse_extras)
 
     # Stamped last, so it only moves when every step above actually finished.
     synced_at = sync_state.mark_synced(full=True)

@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta
 from ..tenant import current
 from ..tenant import tenant_db as get_db
 from . import insights_service as ins
+from . import pulse_extras_service
 
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 WEEKDAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
@@ -79,6 +80,17 @@ def _contributions(db, year: int, end: date) -> dict | None:
     offset = (first.weekday() + 1) % 7  # empty cells before Jan 1 in the first column
     calendar = [level(counts.get(d, 0)) for d in ins._span(first, date(year, 12, 31))]
 
+    # The longest quiet spell between two active days.
+    gap, best_gap, last_active = 0, None, None
+    for d in days:
+        if counts.get(d, 0) > 0:
+            if last_active and (d - last_active).days - 1 > gap:
+                gap = (d - last_active).days - 1
+                best_gap = (last_active + timedelta(days=1), d - timedelta(days=1))
+            last_active = d
+    counted = sum(counts.get(d, 0) for d in days)
+    weekend = sum(counts.get(d, 0) for d in days if d.weekday() >= 5)
+
     total = doc.get("total_contributions") or sum(counts.values())
     return {
         "total": total,
@@ -99,6 +111,9 @@ def _contributions(db, year: int, end: date) -> dict | None:
         "best_day": ({"date": top_day.isoformat(), "count": counts[top_day]}
                      if top_day and counts.get(top_day) else None),
         "calendar": {"offset": offset, "levels": calendar},
+        "weekend_share": round(weekend / counted * 100) if counted else None,
+        "longest_break": ({"days": gap, "from": best_gap[0].isoformat(), "to": best_gap[1].isoformat()}
+                          if best_gap else None),
     }
 
 
@@ -261,6 +276,16 @@ def get_pulse(year: int) -> dict:
     stars = _stars(db, span, repos)
     audience = _audience(db, span, ins._sync_days(db, public=True))
     repositories = _repositories(db, year)
+    extras = pulse_extras_service.get_extras(year)
+
+    # How the year was worked, for the quick facts.
+    habits = None
+    if contributions:
+        share = contributions.pop("weekend_share")
+        gap = contributions.pop("longest_break")
+        if share is not None:
+            habits = {"weekend_share": share, "longest_break": gap, "busiest_repo": extras.get("busiest_repo")}
+        contributions["hours"] = extras.get("hours")
 
     return {
         "year": year,
@@ -274,4 +299,7 @@ def get_pulse(year: int) -> dict:
         "audience": audience,
         "repositories": repositories,
         "archetype": _archetype(contributions, reach, stars, audience, repositories),
+        "account": extras.get("account"),
+        "ranks": extras.get("ranks"),
+        "habits": habits,
     }

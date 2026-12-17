@@ -43,15 +43,22 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
   useEffect(() => {
     let live = true;
     const fontFamily = getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
+    // The app's monospace font, read off a probe element so it matches the theme.
+    const probe = document.createElement("span");
+    probe.className = "font-mono";
+    document.body.appendChild(probe);
+    const mono = getComputedStyle(probe).fontFamily || "ui-monospace, monospace";
+    probe.remove();
     const base: Assets = {
       font: fontFamily,
+      mono,
       avatar: null,
       name: profile?.name || recap.login,
       login: profile?.login || recap.login,
       site: PROD_URL.replace(/^https?:\/\//, ""),
     };
     (async () => {
-      await document.fonts?.ready;
+      await Promise.all([document.fonts?.ready, document.fonts?.load(`400 24px ${mono}`), document.fonts?.load(`600 24px ${mono}`)]).catch(() => {});
       let avatar: HTMLImageElement | null = null;
       const url = await avatarDataUrl(profile?.avatar_url ? sizedAvatar(profile.avatar_url, 400) : undefined);
       if (url) {

@@ -44,7 +44,7 @@ async function encode(plan: Plan, assets: Assets, audio: AudioBuffer, onProgress
   if (!ctx) return null;
 
   const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target: new mb.BufferTarget() });
-  const video = new mb.CanvasSource(canvas, { codec: videoCodec, bitrate: 8_000_000, keyFrameInterval: 2 });
+  const video = new mb.CanvasSource(canvas, { codec: videoCodec, bitrate: 6_000_000, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: FPS });
   let sound: InstanceType<typeof mb.AudioBufferSource> | null = null;
   if (audioCodec) {
@@ -93,7 +93,7 @@ async function record(plan: Plan, assets: Assets, audio: AudioBuffer, onProgress
   src.connect(dest);
   const stream = new MediaStream([...canvas.captureStream(FPS).getVideoTracks(), ...dest.stream.getAudioTracks()]);
   const mp4 = MediaRecorder.isTypeSupported("video/mp4");
-  const rec = new MediaRecorder(stream, { mimeType: mp4 ? "video/mp4" : "video/webm", videoBitsPerSecond: 8_000_000 });
+  const rec = new MediaRecorder(stream, { mimeType: mp4 ? "video/mp4" : "video/webm", videoBitsPerSecond: 6_000_000 });
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   const done = new Promise<void>((r) => (rec.onstop = () => r()));

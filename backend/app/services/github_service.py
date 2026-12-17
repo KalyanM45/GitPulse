@@ -1,5 +1,6 @@
 import json
 import re
+import threading
 import time
 from contextvars import ContextVar
 from typing import Callable
@@ -169,6 +170,7 @@ def fetch_my_profile() -> dict:
         blog = f"https://{blog}"
 
     return {
+        "id": p.get("id"),
         "login": p.get("login"),
         "name": p.get("name") or p.get("login"),
         "avatar_url": p.get("avatar_url"),
@@ -419,10 +421,11 @@ def fetch_user_cards(logins: list[str], token: str | None = None) -> dict[str, d
     the login asked for, lower-cased; None for an account that no longer exists.
     A user GitHub couldn't answer for this time is left out, to be asked again.
 
-    25 a request: the commit count is costly for GitHub to work out. At 50 it
-    refuses part of the query ("Resource limits for this query exceeded"), and
-    even 25 now and then times out (502/504): such a batch is split in half and
-    asked again, and what still fails waits for the next sync."""
+    12 a request: the commit count is costly for GitHub to work out. At 50 it
+    refuses part of the query ("Resource limits for this query exceeded"), and 25
+    often times out (502 after about 11 s), while 12 answers in about 4 s. A batch
+    that still times out is split in half and asked again, and what still fails
+    waits for the next sync. Each request costs 1 GraphQL point of 5,000 an hour."""
     cards: dict[str, dict | None] = {}
 
     def ask(chunk: list[str]) -> None:
@@ -439,8 +442,8 @@ def fetch_user_cards(logins: list[str], token: str | None = None) -> dict[str, d
             else:
                 log.warning("GitHub couldn't answer for %d users; asking again next sync.", len(chunk))
 
-    for i in range(0, len(logins), 25):
-        ask(logins[i : i + 25])
+    for i in range(0, len(logins), 12):
+        ask(logins[i : i + 12])
     return cards
 
 
@@ -611,3 +614,105 @@ def fetch_contributions_by_repository(username: str) -> list[dict]:
     for e in repos.values():
         e["total"] = e["commits"] + e["prs"] + e["issues"] + e["reviews"]
     return sorted(repos.values(), key=lambda e: -e["total"])
+
+
+# ── Search: counts, ranks and commit times (Year in Pulse) ──────────────────
+# GitHub's search API allows 30 requests a minute, so searches are spaced out.
+# Its counts come from the search index, which misses some accounts, so a rank
+# worked out from one is close rather than exact.
+
+SEARCH_GAP = 2.1  # seconds between search requests
+_last_search = 0.0
+_search_lock = threading.Lock()
+
+
+def _search(kind: str, q: str, **params) -> dict:
+    global _last_search
+    with _search_lock:
+        wait = _last_search + SEARCH_GAP - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last_search = time.monotonic()
+    resp = _get(f"https://api.github.com/search/{kind}", headers=_headers(),
+                params={"q": q, **params}, timeout=30)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def search_count(kind: str, q: str) -> int:
+    """How many users or repositories match a search query."""
+    return int(_search(kind, q, per_page=1).get("total_count") or 0)
+
+
+def search_commits(login: str, start: str, end: str, max_pages: int = 10) -> tuple[list[dict], bool]:
+    """A user's commits authored between two dates (inclusive, YYYY-MM-DD), as
+    {sha, at, repo}. `at` keeps the author's own time-zone offset. Search lists a
+    commit once per fork or mirror it is in, so results are deduplicated by sha.
+    Returns the commits and whether the search had more than it returned."""
+    seen: dict[str, dict] = {}
+    total = 0
+    for page in range(1, max_pages + 1):
+        data = _search("commits", f"author:{login} author-date:{start}..{end}",
+                       per_page=100, page=page, sort="author-date", order="asc")
+        items = data.get("items") or []
+        total = int(data.get("total_count") or 0)
+        for it in items:
+            sha = it.get("sha")
+            at = ((it.get("commit") or {}).get("author") or {}).get("date")
+            if sha and at and sha not in seen:
+                repo = it.get("repository") or {}
+                seen[sha] = {"sha": sha, "at": at, "repo": repo.get("full_name") or repo.get("name") or ""}
+        # Search serves at most 1,000 results a query.
+        if len(items) < 100 or page * 100 >= min(total, 1000):
+            return list(seen.values()), False
+    return list(seen.values()), page * 100 < min(total, 1000)
+
+
+def fetch_newest_user_id(hint: int = 0) -> int:
+    """The highest account id on GitHub: a binary search over /users?since=N,
+    which lists accounts with an id above N. About 30 cheap requests."""
+    def any_after(n: int) -> int | None:
+        resp = _get("https://api.github.com/users", headers=_headers(),
+                    params={"since": n, "per_page": 1}, timeout=15)
+        resp.raise_for_status()
+        rows = resp.json()
+        return rows[0]["id"] if rows else None
+
+    lo = max(0, hint)
+    if any_after(lo) is None:
+        lo = 0
+    # Step up from the last known id until past the newest, doubling the step.
+    step = 1 << 20
+    hi = lo + step
+    while any_after(hi) is not None:
+        lo, step = hi, step * 2
+        hi = lo + step
+    # The newest id is above lo and at most hi.
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if any_after(mid) is None:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+def fetch_year_commit_repos(login: str, year: int) -> list[dict]:
+    """Commits per repository in a calendar year, most first: {name, owner, private, commits}."""
+    query = """
+    query ($login: String!, $from: DateTime!, $to: DateTime!) { user(login: $login) {
+      contributionsCollection(from: $from, to: $to) {
+        commitContributionsByRepository(maxRepositories: 10) {
+          repository { name isPrivate owner { login } }
+          contributions { totalCount } } } } }
+    """
+    data = _graphql(query, {"login": login, "from": f"{year}-01-01T00:00:00Z", "to": f"{year}-12-31T23:59:59Z"})
+    rows = (((data.get("user") or {}).get("contributionsCollection") or {})
+            .get("commitContributionsByRepository")) or []
+    out = [{
+        "name": (r.get("repository") or {}).get("name") or "",
+        "owner": ((r.get("repository") or {}).get("owner") or {}).get("login") or "",
+        "private": bool((r.get("repository") or {}).get("isPrivate")),
+        "commits": (r.get("contributions") or {}).get("totalCount") or 0,
+    } for r in rows]
+    return sorted([r for r in out if r["name"]], key=lambda r: -r["commits"])
