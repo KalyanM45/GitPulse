@@ -41,7 +41,12 @@ def test_admin_adds_profile_and_sync_uses_public_tenant(client, setup):
     assert "code" not in doc and doc["code_hash"]
     # Registered, so a later sign-up with this GitHub account keeps the history.
     assert database.get_db()["github_accounts"].find_one({"_id": 777})["data_id"] == doc["data_id"]
-    # The first sync started: public-only, the tracked login, the admin's token.
+    # Nothing is synced until the link is opened.
+    assert setup == [] and doc["next_sync_at"] is None and p["status"] == "not_opened"
+    assert tracked.dispatch()["started"] == 0
+    r = client.post("/api/share/open", json={"token": doc["share_token"], "code": body["code"]})
+    assert r.status_code == 200 and "job" in r.json()
+    # The first visit started the first sync: public-only, the tracked login, the admin's token.
     (t,) = setup
     assert t.public_only and t.github_login == "Octo" and t.user_id == doc["data_id"]
     assert t.github_token == "tok-boss" and t.token_owner == admin_id()
@@ -199,7 +204,92 @@ def test_remove_deletes_collected_data(client):
 def test_dispatch_starts_due_syncs(client, setup):
     _add(client)
     setup.clear()
-    database.get_db()["tracked_profiles"].update_one({}, {"$set": {"next_sync_at": datetime(2020, 1, 1)}})
+    database.get_db()["tracked_profiles"].update_one({}, {"$set": {
+        "next_sync_at": datetime(2020, 1, 1), "last_viewed_at": datetime.now(timezone.utc)}})
     counts = tracked.dispatch()
     assert counts["started"] == 1 and setup[0].public_only
     assert tracked.dispatch()["started"] == 0  # not due again for a day
+
+
+def _set(**fields):
+    database.get_db()["tracked_profiles"].update_one({}, {"$set": fields})
+
+
+def _doc():
+    return database.get_db()["tracked_profiles"].find_one({})
+
+
+def test_sync_cadence_follows_visits():
+    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    assert tracked.next_sync(None, now) is None
+    assert tracked.next_sync(now - timedelta(days=2), now) == now + tracked.SYNC_EVERY
+    assert tracked.next_sync(now - timedelta(days=10), now) == now + tracked.IDLE_EVERY
+    assert tracked.next_sync(now - timedelta(days=40), now) is None
+
+
+def test_unvisited_profiles_slow_down_then_pause(client, setup):
+    _add(client)
+    now = datetime.now(timezone.utc)
+    _set(next_sync_at=now - timedelta(minutes=1), last_viewed_at=now - timedelta(days=10))
+    assert tracked.dispatch(now)["started"] == 1
+    assert abs(tracked._aware(_doc()["next_sync_at"]) - (now + tracked.IDLE_EVERY)) < timedelta(seconds=1)
+    assert tracked.status(_doc(), now) == "idle"
+    _set(next_sync_at=now - timedelta(minutes=1), last_viewed_at=now - timedelta(days=31))
+    assert tracked.dispatch(now) == {"started": 0, "claimed": 0, "no_token": 0, "busy": 0, "paused": 1}
+    assert _doc()["next_sync_at"] is None and tracked.status(_doc(), now) == "paused"
+
+
+def test_a_visit_after_a_pause_syncs_at_once(client, setup):
+    code = _add(client)["code"]
+    token = _token()
+    client.post("/api/share/open", json={"token": token, "code": code})
+    setup.clear()
+    long_ago = datetime.now(timezone.utc) - timedelta(days=40)
+    database.get_db()["meta"].update_one({"_id": f"sync:{_doc()['data_id']}"},
+                                         {"$set": {"last_sync_at": long_ago}}, upsert=True)
+    _set(next_sync_at=None, last_viewed_at=long_ago)
+    assert client.post("/api/share/open", json={"token": token, "code": code}).status_code == 200
+    assert len(setup) == 1 and tracked.status(_doc()) == "active"
+    assert _doc()["next_sync_at"] is not None
+    # Looking again soon after doesn't sync again.
+    assert client.post("/api/share/open", json={"token": token, "code": code}).status_code == 200
+    assert len(setup) == 1
+
+
+def test_a_recent_sync_is_not_repeated_on_a_visit(client, setup):
+    code = _add(client)["code"]
+    now = datetime.now(timezone.utc)
+    database.get_db()["meta"].update_one({"_id": f"sync:{_doc()['data_id']}"},
+                                         {"$set": {"last_sync_at": now - timedelta(hours=2)}}, upsert=True)
+    _set(next_sync_at=None, last_viewed_at=now - timedelta(days=40), opened_at=now - timedelta(days=50))
+    client.post("/api/share/open", json={"token": _token(), "code": code})
+    assert setup == []
+    assert tracked._aware(_doc()["next_sync_at"]) <= now + timedelta(hours=22)
+
+
+def test_a_link_not_opened_in_time_expires_until_renewed(client):
+    body = _add(client)
+    _set(link_expires_at=datetime.now(timezone.utc) - timedelta(minutes=1))
+    r = client.post("/api/share/open", json={"token": _token(), "code": body["code"]})
+    assert r.status_code == 410 and r.json()["detail"]["code"] == "share_expired"
+    listed = client.get("/api/admin/tracked", headers=h("uid-admin", ADMIN)).json()["profiles"]
+    assert listed[0]["status"] == "expired"
+    r = client.post(f"/api/admin/tracked/{body['profile']['id']}/code", json={"link": True},
+                    headers=h("uid-admin", ADMIN)).json()
+    assert r["profile"]["status"] == "not_opened"
+    assert client.post("/api/share/open", json={"token": _token(), "code": r["code"]}).status_code == 200
+
+
+def test_an_opened_link_never_expires(client):
+    body = _add(client)
+    assert client.post("/api/share/open", json={"token": _token(), "code": body["code"]}).status_code == 200
+    _set(link_expires_at=datetime.now(timezone.utc) - timedelta(days=1))
+    assert client.post("/api/share/open", json={"token": _token(), "code": body["code"]}).status_code == 200
+
+
+def test_share_status_for_an_open_page(client):
+    body = _add(client)
+    hdr = {"X-Share-Token": _token(), "X-Share-Code": body["code"]}
+    r = client.get("/api/share/status", headers=hdr)
+    assert r.status_code == 200 and r.json()["login"] == "Octo"
+    assert client.get("/api/share/status", headers={**hdr, "X-Share-Code": "BAD12345"}).status_code == 401

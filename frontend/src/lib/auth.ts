@@ -14,11 +14,13 @@ import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
   linkWithCredential,
+  reauthenticateWithCredential,
   reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
+  updatePassword,
   updateProfile,
   validatePassword,
   type User,
@@ -259,6 +261,8 @@ export interface AppUser {
   billing: Billing;
   /** The zone dates are shown in (IANA name), or null for the browser's own */
   timezone: string | null;
+  /** Chose "Later" when asked to set a password after a GitHub sign-up */
+  password_skipped: boolean;
 }
 
 export type Plan = "free" | "pro" | "pro_max";
@@ -573,6 +577,11 @@ export interface TrackedProfile {
   /** They connected GitHub themselves: their own syncs take over, the link closes. */
   claimed: boolean;
   claimed_at: string | null;
+  /** Syncs follow visits: none until opened, daily, weekly when quiet, then paused. */
+  status: "claimed" | "not_opened" | "expired" | "active" | "idle" | "paused";
+  opened_at: string | null;
+  /** While not opened: when the link stops working. */
+  link_expires_at: string | null;
   last_sync_at: string | null;
   next_sync_at: string | null;
   job: SyncJob | null;
@@ -777,8 +786,34 @@ export const authApi = {
     await user.reload();
   },
 
-  signIn: (email: string, password: string) =>
-    signInWithEmailAndPassword(firebaseAuth(), email.trim(), password).then((c) => c.user),
+  /**
+   * Sign in with an email, or a GitHub username, and the password. A username is
+   * checked on the server first, which answers with the account's email only when
+   * the password is right.
+   */
+  signIn: async (identifier: string, password: string) => {
+    let email = identifier.trim();
+    if (!email.includes("@")) {
+      const r = await apiCall<{ email: string }>("/api/auth/username", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ login: email.replace(/^@/, ""), password }),
+      });
+      email = r.email;
+    }
+    return signInWithEmailAndPassword(firebaseAuth(), email, password).then((c) => c.user);
+  },
+
+  /** Change the password, confirming the current one first (Firebase wants a recent sign-in). */
+  changePassword: async (current: string, next: string) => {
+    const user = firebaseAuth().currentUser;
+    if (!user?.email) throw new Error("Sign in first.");
+    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
+    await updatePassword(user, next);
+  },
+
+  /** "Later" on the set-password step: don't ask again (Settings can add one). */
+  skipPassword: () => apiCall<{ ok: boolean }>("/api/auth/password/skip", { method: "POST" }),
 
   resendVerification: async () => {
     const user = firebaseAuth().currentUser;

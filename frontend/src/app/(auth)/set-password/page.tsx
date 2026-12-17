@@ -17,10 +17,12 @@ import { authApi, authMessage, safeNext } from "@/lib/auth";
 
 /**
  * Right after signing up with GitHub: add a password, so the account can also be
- * signed in to with its email. The first sync runs meanwhile.
+ * signed in to with its email or GitHub username where GitHub isn't signed in
+ * (a phone, say). Optional: "Later" skips it, and Settings can add one any time.
+ * The first sync runs meanwhile.
  */
 export default function SetPasswordPage() {
-  const { status, user, needsPassword, refresh, signOut } = useAuth();
+  const { status, user, needsPassword, refresh, reloadAppUser, signOut } = useAuth();
   const router = useRouter();
   const next = safeNext(useSearchParams().get("next"));
 
@@ -28,6 +30,7 @@ export default function SetPasswordPage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   const check = usePasswordCheck(password);
 
   const ready = status === "authenticated" && needsPassword;
@@ -57,13 +60,26 @@ export default function SetPasswordPage() {
     }
   };
 
+  const later = async () => {
+    setError("");
+    setSkipping(true);
+    try {
+      await authApi.skipPassword();
+      await reloadAppUser(); // password_skipped turns needsPassword false
+    } catch (err) {
+      setError(authMessage(err, "Couldn't skip this step. Please try again."));
+      setSkipping(false);
+    }
+  };
+
   return (
     <AuthShell
       title="Set a password"
       subtitle={
         <>
           Your account is <span className="font-medium text-ink-2">{user.email}</span>. With a password you can sign
-          in with your email too, not only with GitHub. Your first sync is already running.
+          in with your email or GitHub username too, on devices where GitHub isn&apos;t signed in. Optional: you
+          can add one later in Settings. Your first sync is already running.
         </>
       }
       footer={
@@ -113,6 +129,16 @@ export default function SetPasswordPage() {
 
         <Button type="submit" variant="primary" className="w-full" loading={busy} disabled={!canSubmit}>
           Save password and continue
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="w-full"
+          loading={skipping}
+          disabled={busy}
+          onClick={later}
+        >
+          Later
         </Button>
       </form>
     </AuthShell>

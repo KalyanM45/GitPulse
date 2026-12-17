@@ -5,13 +5,13 @@ import { Check, ChevronDown, Globe, History, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { FormAlert } from "@/components/auth/auth-ui";
+import { Field, FormAlert, PasswordChecklist, PasswordInput, usePasswordCheck } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { ErrorState } from "@/components/ui/error-state";
 import { Dialog, DialogContent, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
-import { authMessage, settingsApi, type SyncRun } from "@/lib/auth";
+import { authApi, authMessage, hasPassword, settingsApi, type SyncRun } from "@/lib/auth";
 import { browserTimeZone, formatDateTime, relativeTime, zoneAbbr } from "@/lib/format";
 import { manualSyncsLabel, PLAN_NAMES, scheduleLabel } from "@/lib/plans";
 import { cn } from "@/lib/utils";
@@ -38,8 +38,9 @@ export default function SettingsPage() {
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="syncs">Data syncs</TabsTrigger>
         </TabsList>
-        <TabsContent value="general" className="mt-6">
+        <TabsContent value="general" className="mt-6 space-y-6">
           <General />
+          <SignIn />
         </TabsContent>
         <TabsContent value="syncs" className="mt-6 space-y-6">
           <Schedule />
@@ -47,6 +48,139 @@ export default function SettingsPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+// ── Sign-in: password ───────────────────────────────────────────────────────
+
+/**
+ * A password lets the account be signed in to with its email or GitHub username,
+ * where GitHub isn't signed in (a phone, say). Accounts made with GitHub can add
+ * one here any time; those with one can change it.
+ */
+function SignIn() {
+  const { user, appUser, refresh } = useAuth();
+  const has = user ? hasPassword(user) : false;
+  const login = appUser?.github?.login;
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const check = usePasswordCheck(password);
+  const mismatch = confirm.length > 0 && confirm !== password;
+  const canSubmit = check.valid && confirm === password && (!has || current.length > 0);
+
+  const close = () => {
+    setOpen(false);
+    setCurrent("");
+    setPassword("");
+    setConfirm("");
+    setError("");
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSubmit) return;
+    setError("");
+    setBusy(true);
+    try {
+      if (has) await authApi.changePassword(current, password);
+      else await authApi.setPassword(password);
+      await refresh();
+      setDone(true);
+      close();
+    } catch (err) {
+      setError(authMessage(err, "Couldn't save the password. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel>
+      <PanelHeader title="Sign-in" description="How you can get into your account." />
+      <div className="space-y-4 px-6 pb-6 text-[13px]">
+        <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
+          <dt className="text-ink-3">GitHub</dt>
+          <dd className="text-ink">{login ? `Continue with GitHub as @${login}` : "Continue with GitHub"}</dd>
+          <dt className="text-ink-3">Password</dt>
+          <dd className="text-ink">
+            {has ? (
+              <>
+                Set. Sign in with <span className="font-medium">{user?.email}</span>
+                {login ? (
+                  <>
+                    {" "}
+                    or <span className="font-medium">{login}</span>
+                  </>
+                ) : null}{" "}
+                and your password.
+              </>
+            ) : (
+              "Not set. Add one to sign in where GitHub isn't signed in, like on your phone."
+            )}
+          </dd>
+        </dl>
+        {done && <FormAlert tone="info">Password saved.</FormAlert>}
+        <Button variant="secondary" size="sm" onClick={() => (setDone(false), setOpen(true))}>
+          {has ? "Change password" : "Add a password"}
+        </Button>
+      </div>
+
+      <Dialog open={open} onOpenChange={(o) => !o && close()}>
+        <DialogContent
+          title={has ? "Change password" : "Add a password"}
+          description={`For ${user?.email ?? "your account"}${login ? ` (or ${login})` : ""}.`}
+        >
+          <form onSubmit={submit} className="space-y-4 px-6 py-5" noValidate>
+            <FormAlert>{error}</FormAlert>
+            <input type="email" autoComplete="username" value={user?.email ?? ""} readOnly hidden />
+            {has && (
+              <Field label="Current password" htmlFor="current-password">
+                <PasswordInput
+                  id="current-password"
+                  autoComplete="current-password"
+                  value={current}
+                  onChange={(e) => setCurrent(e.target.value)}
+                  autoFocus
+                />
+              </Field>
+            )}
+            <Field label={has ? "New password" : "Password"} htmlFor="new-password">
+              <PasswordInput
+                id="new-password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoFocus={!has}
+              />
+              <PasswordChecklist rules={check.rules} />
+            </Field>
+            <Field label="Confirm password" htmlFor="confirm-password">
+              <PasswordInput
+                id="confirm-password"
+                autoComplete="new-password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                aria-invalid={mismatch || undefined}
+              />
+              {mismatch && <p className="text-[12.5px] text-negative">Passwords don&apos;t match.</p>}
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={close}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy} disabled={!canSubmit}>
+                Save password
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </Panel>
   );
 }
 

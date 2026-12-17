@@ -110,6 +110,37 @@ def set_password(firebase_uid: str, password: str) -> None:
     raise AdminError(502, "firebase_admin_failed", "Firebase didn't accept the change. Try again.")
 
 
+def check_password(email: str, password: str) -> bool:
+    """Whether this email and password sign in to Firebase. Used to let people sign
+    in with their GitHub username: the email is only looked up, never revealed,
+    and only handed back once the password matched."""
+    key = _load_key()
+    if key is None:
+        raise AdminError(503, "password_signin_unavailable",
+                         "Signing in with a username isn't available right now. Use your email instead.")
+    project = config.FIREBASE_PROJECT_ID or key.get("project_id")
+    try:
+        r = requests.post(
+            "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword",
+            json={"email": email, "password": password, "returnSecureToken": False},
+            headers={"Authorization": f"Bearer {_access_token(key)}", "x-goog-user-project": project},
+            timeout=10)
+    except requests.RequestException:
+        raise AdminError(502, "firebase_admin_failed", "Couldn't reach Firebase. Try again.")
+    if r.status_code == 200:
+        return True
+    reason = ((r.json() if r.headers.get("content-type", "").startswith("application/json") else {})
+              .get("error", {}).get("message", ""))
+    if r.status_code == 400 and reason.split(" ")[0] in {
+            "INVALID_LOGIN_CREDENTIALS", "INVALID_PASSWORD", "EMAIL_NOT_FOUND", "USER_DISABLED",
+            "MISSING_PASSWORD"}:
+        return False
+    if reason.startswith("TOO_MANY_ATTEMPTS"):
+        raise AdminError(429, "too_many_attempts", "Too many attempts. Wait a few minutes and try again.")
+    log.error("Firebase password check failed: %s %s", r.status_code, reason or r.text[:200])
+    raise AdminError(502, "firebase_admin_failed", "Couldn't check that sign-in. Try again.")
+
+
 def mark_email_verified(firebase_uid: str, email: str, set_email: bool = False) -> None:
     """Mark an account's email as verified, after GitHub vouched for it (a GitHub
     sign-in: GitHub has verified the address, Firebase doesn't take its word).

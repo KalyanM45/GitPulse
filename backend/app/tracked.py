@@ -1,10 +1,16 @@
 """Tracked profiles: the public GitHub data of someone who hasn't connected yet.
 
-An admin adds a GitHub username. GitPulse then syncs that account's public data
-(profile, followers, following, public repositories, stars, contributions) once a
-day with the admin's own GitHub token, and the admin can share the dashboard with
-the person: a link that can't be guessed, plus a short access code sent
-separately. The shared page is read-only and invites them to connect GitHub.
+An admin adds a GitHub username and gets a link to send the person: one URL that
+carries a token that can't be guessed and a short access code. Nothing is synced
+until the link is first opened, so a link nobody opens costs nothing; one not
+opened within LINK_TTL stops working (the admin can send a new one).
+
+The first visit starts the first sync. After that GitPulse syncs that account's
+public data (profile, followers, following, public repositories, stars,
+contributions) with an admin's own GitHub token, as often as it's looked at:
+daily while someone visited in the last ACTIVE_FOR, weekly until IDLE_FOR,
+then not at all until the next visit, which syncs straight away. The shared page
+is read-only and invites the person to sign in with GitHub.
 
 Owner-only data (traffic, referrers, profile views) needs the person's own
 token, so a public-only sync never asks for it and never counts a day as one
@@ -36,6 +42,14 @@ from .tenant import Tenant, set_current, use
 log = logging.getLogger(__name__)
 
 SYNC_EVERY = timedelta(hours=24)
+# Sync cadence by the last visit: daily, then weekly, then paused.
+ACTIVE_FOR = timedelta(days=7)
+IDLE_FOR = timedelta(days=30)
+IDLE_EVERY = timedelta(days=7)
+# A link has to be opened within this long of being sent.
+LINK_TTL = timedelta(days=14)
+# A visit is written down at most this often (a page makes a dozen requests).
+_VISIT_EVERY = timedelta(minutes=30)
 # Wrong codes allowed before the link locks for LOCK_FOR.
 MAX_FAILURES = 8
 LOCK_FOR = timedelta(minutes=15)
@@ -155,14 +169,14 @@ def add(login: str, admin: dict) -> tuple[dict, str]:
         "share_token": secrets.token_urlsafe(24),
         **_code_fields(code),
         "failures": 0,
-        "next_sync_at": now + SYNC_EVERY,
+        # No sync until the link is opened (see visit).
+        "next_sync_at": None,
+        "link_expires_at": now + LINK_TTL,
     }
     try:
         doc["_id"] = _col().insert_one(doc).inserted_id
     except DuplicateKeyError:
         raise TrackedError(409, "already_tracked", f"@{gh['login']} is already tracked.")
-
-    sync_runner.start_job(_sync_tenant(doc, admin_tenant), trigger="manual", started_by=admin["_id"])
     return public(doc), code
 
 
@@ -174,6 +188,34 @@ def _find(profile_id: str) -> dict:
     if not doc:
         raise TrackedError(404, "not_found", "No such tracked profile.")
     return doc
+
+
+def next_sync(last_visit: datetime | None, now: datetime) -> datetime | None:
+    """When to sync next, by how recently the shared page was looked at; None
+    while nobody has opened it, or nobody has for IDLE_FOR (paused)."""
+    last_visit = _aware(last_visit)
+    if last_visit is None:
+        return None
+    idle = now - last_visit
+    if idle <= ACTIVE_FOR:
+        return now + SYNC_EVERY
+    if idle <= IDLE_FOR:
+        return now + IDLE_EVERY
+    return None
+
+
+def status(doc: dict, now: datetime | None = None) -> str:
+    """claimed, not_opened, expired (never opened in time), active (synced
+    daily), idle (weekly) or paused."""
+    now = now or _now()
+    if doc.get("claimed_at"):
+        return "claimed"
+    seen = _aware(doc.get("last_viewed_at"))
+    if seen is None:
+        expires = _aware(doc.get("link_expires_at"))
+        return "expired" if expires and expires <= now else "not_opened"
+    idle = now - seen
+    return "active" if idle <= ACTIVE_FOR else "idle" if idle <= IDLE_FOR else "paused"
 
 
 def public(doc: dict) -> dict:
@@ -191,6 +233,9 @@ def public(doc: dict) -> dict:
         "share_token": doc["share_token"],
         "claimed": bool(doc.get("claimed_at")),
         "claimed_at": _iso(doc.get("claimed_at")),
+        "status": status(doc),
+        "opened_at": _iso(doc.get("opened_at")),
+        "link_expires_at": _iso(doc.get("link_expires_at")) if not doc.get("opened_at") else None,
         "last_sync_at": _iso(meta.get("last_sync_at")),
         "next_sync_at": _iso(doc.get("next_sync_at")),
         "job": job,
@@ -209,12 +254,15 @@ def list_all() -> list[dict]:
 
 
 def rotate(profile_id: str, link: bool = False) -> tuple[dict, str]:
-    """A new access code (and, with link, a new link: the old one stops working)."""
+    """A new access code (and, with link, a new link: the old one stops working).
+    A link not opened yet gets a fresh LINK_TTL to be opened in."""
     doc = _find(profile_id)
     code = new_code()
     changes = {**_code_fields(code), "failures": 0, "locked_until": None}
     if link:
         changes["share_token"] = secrets.token_urlsafe(24)
+    if not doc.get("opened_at"):
+        changes["link_expires_at"] = _now() + LINK_TTL
     doc = _col().find_one_and_update({"_id": doc["_id"]}, {"$set": changes}, return_document=ReturnDocument.AFTER)
     return public(doc), code
 
@@ -286,11 +334,15 @@ def dispatch(now: datetime | None = None, limit: int = 20) -> dict:
     from .services import sync_runner
 
     now = now or _now()
-    counts = {"started": 0, "claimed": 0, "no_token": 0, "busy": 0}
+    counts = {"started": 0, "claimed": 0, "no_token": 0, "busy": 0, "paused": 0}
     for doc in _col().find({"next_sync_at": {"$lte": now}, "claimed_at": {"$exists": False}}).limit(limit):
+        nxt = next_sync(doc.get("last_viewed_at"), now)
         if _col().update_one({"_id": doc["_id"], "next_sync_at": doc["next_sync_at"]},
-                             {"$set": {"next_sync_at": now + SYNC_EVERY}}).modified_count == 0:
+                             {"$set": {"next_sync_at": nxt}}).modified_count == 0:
             continue  # another run took it
+        if nxt is None:
+            counts["paused"] += 1  # nobody has looked for IDLE_FOR: wait for a visit
+            continue
         if _claimed(doc):
             counts["claimed"] += 1
             continue
@@ -310,6 +362,35 @@ def _deny(status: int, code: str, message: str):
     raise TrackedError(status, code, message)
 
 
+def visit(doc: dict, now: datetime | None = None) -> None:
+    """Someone is looking at the shared page. The first visit (and the first
+    after syncs slowed down or paused) syncs straight away; then daily."""
+    from .services import sync_runner
+
+    now = now or _now()
+    seen = _aware(doc.get("last_viewed_at"))
+    if seen and now - seen < _VISIT_EVERY:
+        return
+    changes: dict = {"last_viewed_at": now}
+    if not doc.get("opened_at"):
+        changes["opened_at"] = now
+    meta = database.get_db()["meta"].find_one({"_id": f"sync:{doc['data_id']}"}, {"last_sync_at": 1}) or {}
+    last_sync = _aware(meta.get("last_sync_at"))
+    due = last_sync is None or now - last_sync >= SYNC_EVERY
+    nxt = _aware(doc.get("next_sync_at"))
+    if due:
+        changes["next_sync_at"] = now + SYNC_EVERY
+    elif nxt is None or nxt > last_sync + SYNC_EVERY:
+        changes["next_sync_at"] = last_sync + SYNC_EVERY  # back to daily
+    # Only one request of the many a page makes wins the write, and syncs.
+    query = {"_id": doc["_id"], "last_viewed_at": doc.get("last_viewed_at")}
+    if _col().update_one(query, {"$set": changes}).modified_count == 0 or not due:
+        return
+    tenant = tenant_for_tracked(doc["data_id"])
+    if tenant is not None:
+        sync_runner.start_job(tenant, trigger="scheduled")
+
+
 def open_share(token: str, code: str, count_view: bool = False) -> dict:
     """Check a link and its access code. Wrong codes are counted; too many lock
     the link for a while, so a code can't be guessed."""
@@ -322,6 +403,9 @@ def open_share(token: str, code: str, count_view: bool = False) -> dict:
         _deny(410, "share_claimed", f"@{doc['login']} connected GitHub, so this shared page has closed. "
                                     "Sign in to see the full dashboard.")
     now = _now()
+    expires = _aware(doc.get("link_expires_at"))
+    if not doc.get("opened_at") and expires and expires <= now:
+        _deny(410, "share_expired", "This link has expired. Ask the person who sent it for a new one.")
     locked = _aware(doc.get("locked_until"))
     if locked and locked > now:
         _deny(429, "share_locked", "Too many wrong codes. Try again in a few minutes.")
@@ -333,17 +417,21 @@ def open_share(token: str, code: str, count_view: bool = False) -> dict:
         _col().update_one({"_id": doc["_id"]}, update)
         _deny(401, "share_code_wrong", "That code isn't right. Check it and try again.")
     if count_view:
-        _col().update_one({"_id": doc["_id"]}, {"$set": {"failures": 0, "last_viewed_at": now},
-                                                "$inc": {"views": 1}})
+        _col().update_one({"_id": doc["_id"]}, {"$set": {"failures": 0}, "$inc": {"views": 1}})
     elif doc.get("failures"):
         _col().update_one({"_id": doc["_id"]}, {"$set": {"failures": 0}})
+    visit(doc, now)
     return doc
 
 
 def share_info(doc: dict) -> dict:
-    """What the shared page shows about whose data it is."""
+    """What the shared page shows about whose data it is, and the sync running
+    for it (the first visit waits for the first sync)."""
+    from .services import sync_runner
+
     meta = database.get_db()["meta"].find_one({"_id": f"sync:{doc['data_id']}"}, {"last_sync_at": 1}) or {}
     return {
+        "job": sync_runner.job_status(doc["data_id"]),
         "login": doc["login"],
         "name": doc.get("name") or doc["login"],
         "avatar_url": doc.get("avatar_url") or "",

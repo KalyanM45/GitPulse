@@ -1,4 +1,8 @@
-// Shared profile: the real page, reading the tracked account through /shared/api (see ../layout.tsx).
-export { default } from "@/app/(app)/pulse/page";
+// Shared profile: Year in Pulse needs the owner's own account, so it's a locked preview here.
+import { SharedPulse } from "@/components/shared/shared-pulse";
 
 export const metadata = { title: "Year in Pulse" };
+
+export default function Page() {
+  return <SharedPulse />;
+}
