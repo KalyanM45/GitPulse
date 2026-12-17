@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, LogIn, LogOut, Menu, RefreshCw, TriangleAlert } from "lucide-react";
+import { Check, Coffee, LogIn, LogOut, Menu, RefreshCw, TriangleAlert } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -195,6 +195,15 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             )}
               </>
             )}
+            <Tooltip content="Support GitPulse on Buy Me a Coffee">
+              <Button asChild variant="ghost" size="sm" className="gap-2">
+                <a href="https://buymeacoffee.com/mhemakalyan" target="_blank" rel="noopener noreferrer">
+                  <Coffee className="size-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">Buy me a coffee</span>
+                  <span className="sr-only sm:hidden">Buy me a coffee</span>
+                </a>
+              </Button>
+            </Tooltip>
             {/* On desktop the sidebar shows whose account this is. */}
             <div className="h-6 w-px bg-hairline" aria-hidden />
 
