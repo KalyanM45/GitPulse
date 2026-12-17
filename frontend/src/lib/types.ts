@@ -648,4 +648,26 @@ export interface Ranks {
     repos: Record<string, number>;
   }[];
   min_repo_stars: number;
+  /** Accounts by followers around you and at the top, per place; null before the first time */
+  boards: {
+    world: RankBoard | null;
+    country?: RankBoard | null;
+    region?: RankBoard | null;
+  } | null;
+}
+
+export interface RankBoardRow {
+  rank: number;
+  login: string;
+  name: string | null;
+  avatar_url: string | null;
+  followers: number;
+  /** This row is the signed-in account */
+  you?: boolean;
+}
+
+/** The top ten (empty when you're near the top) and the accounts just above and below you, you included */
+export interface RankBoard {
+  top: RankBoardRow[];
+  near: RankBoardRow[];
 }
