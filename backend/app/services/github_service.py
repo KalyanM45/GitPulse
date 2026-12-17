@@ -668,6 +668,28 @@ def search_count(kind: str, q: str) -> int:
     return int(_search(kind, q, per_page=1).get("total_count") or 0)
 
 
+def search_users(q: str, first: int = 100) -> tuple[int, list[dict]]:
+    """Accounts matching a user search, with their follower counts (REST search
+    leaves those out, so this goes through GraphQL). Paced like the other searches.
+    Returns the match count and up to `first` accounts, in search order."""
+    global _last_search
+    with _search_lock:
+        wait = _last_search + SEARCH_GAP - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last_search = time.monotonic()
+    data = _graphql(
+        """query($q: String!, $n: Int!) { search(query: $q, type: USER, first: $n) {
+             userCount nodes { ... on User { login name avatarUrl(size: 64) followers { totalCount } } } } }""",
+        {"q": q, "n": first},
+    )
+    found = data.get("search") or {}
+    users = [{"login": u["login"], "name": u.get("name") or None, "avatar_url": u.get("avatarUrl"),
+              "followers": int((u.get("followers") or {}).get("totalCount") or 0)}
+             for u in found.get("nodes") or [] if u and u.get("login")]
+    return int(found.get("userCount") or 0), users
+
+
 def search_commits(login: str, start: str, end: str, max_pages: int = 10) -> tuple[list[dict], bool]:
     """A user's commits authored between two dates (inclusive, YYYY-MM-DD), as
     {sha, at, repo}. `at` keeps the author's own time-zone offset. Search lists a

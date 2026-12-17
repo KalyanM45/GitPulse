@@ -648,4 +648,27 @@ export interface Ranks {
     repos: Record<string, number>;
   }[];
   min_repo_stars: number;
+  /** The top 100 by followers, per place; null before the first time */
+  boards: {
+    world: RankBoard | null;
+    country?: RankBoard | null;
+    region?: RankBoard | null;
+  } | null;
+}
+
+export interface RankBoardRow {
+  rank: number;
+  login: string;
+  name: string | null;
+  avatar_url: string | null;
+  followers: number;
+  /** This row is the signed-in account */
+  you?: boolean;
+}
+
+/** The top 100 by followers in one place, you among them when there */
+export interface RankBoard {
+  top: RankBoardRow[];
+  /** False when many accounts share the last follower count and some were left out */
+  complete: boolean;
 }

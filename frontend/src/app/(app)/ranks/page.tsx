@@ -5,13 +5,14 @@ import { useMemo, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
 import { axisProps, gridProps, TipBox } from "@/components/dashboard/charts";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/data-table";
 import { QueryGate } from "@/components/ui/error-state";
-import { Tooltip } from "@/components/ui/overlays";
+import { Tabs, TabsList, TabsTrigger, Tooltip } from "@/components/ui/overlays";
 import { EmptyState, PageHeading, Skeleton } from "@/components/ui/primitives";
 import { ACCENT, CHART_INK } from "@/lib/chart-palette";
-import { comma, compact, dayLabel, formatDate, relativeTime } from "@/lib/format";
+import { comma, compact, dayLabel, formatDate, relativeTime, sizedAvatar } from "@/lib/format";
 import { useRanks } from "@/lib/hooks";
-import type { Ranks } from "@/lib/types";
+import type { RankBoard, RankBoardRow, Ranks } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -137,10 +138,10 @@ function Content({ r }: { r: Ranks }) {
           country and city.
         </p>
       )}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <RankChart history={r.history} />
-        <Insights r={r} />
-      </div>
+      <Leaderboard r={r} />
+      <Insights r={r} />
+      {/* A line needs some days to say anything: until then the board does the talking. */}
+      {r.history.filter((h) => h.world != null).length >= CHART_DAYS && <RankChart history={r.history} />}
       <RepoRanks r={r} />
     </div>
   );
@@ -177,6 +178,167 @@ function Tiles({ tiles }: { tiles: Tile[] }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** Days of world ranks before the rank-over-time chart shows. */
+const CHART_DAYS = 7;
+
+const BOARD_PAGE = 10;
+
+/**
+ * The top 100 by followers, one tab a place, ten a page. Your own place sits on
+ * top: where you are in the list, or how far it is to get in.
+ */
+function Leaderboard({ r }: { r: Ranks }) {
+  const f = r.followers;
+  const tabs = useMemo(
+    () =>
+      [
+        { key: "world", label: "World", rank: f?.world, board: r.boards?.world },
+        { key: "country", label: f?.country?.name, rank: f?.country?.rank, board: r.boards?.country },
+        { key: "region", label: f?.region?.name, rank: f?.region?.rank, board: r.boards?.region },
+      ].filter(
+        (t): t is { key: string; label: string; rank: number; board: RankBoard } =>
+          !!t.label && t.rank != null && !!t.board?.top?.length,
+      ),
+    [r.boards, f],
+  );
+  const [tab, setTab] = useState("world");
+  const [page, setPage] = useState(1);
+  const current = tabs.find((t) => t.key === tab) ?? tabs[0];
+
+  if (!current || !f)
+    return (
+      <Panel>
+        <PanelHeader title="Top 100 by followers" />
+        <p className="mx-6 mb-6 rounded-[8px] border border-dashed border-hairline-strong px-6 py-16 text-center text-[13px] text-ink-3">
+          The leaderboard fills in at the next sync.
+        </p>
+      </Panel>
+    );
+
+  const rows = current.board.top;
+  const mine = rows.findIndex((u) => u.you);
+  const last = rows.at(-1)!;
+  const shown = rows.slice((page - 1) * BOARD_PAGE, page * BOARD_PAGE);
+
+  return (
+    <Panel className="overflow-hidden">
+      <PanelHeader
+        title="Top 100 by followers"
+        description={current.key === "world" ? "Every GitHub account" : `Accounts in ${current.label}`}
+        action={
+          tabs.length > 1 && (
+            <Tabs
+              value={current.key}
+              onValueChange={(v) => {
+                setTab(v);
+                setPage(1);
+              }}
+            >
+              <TabsList>
+                {tabs.map((t) => (
+                  <TabsTrigger key={t.key} value={t.key}>
+                    <span className="max-w-28 truncate">{t.label}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          )
+        }
+      />
+
+      {/* Your place, always on top */}
+      <div className="mx-6 mb-4 flex items-center gap-4 rounded-[10px] border border-indigo-lift/25 bg-indigo-lift/[0.06] px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] text-ink-3">Your place</p>
+          <p className="figure mt-0.5 text-[22px] leading-none font-medium text-ink">#{comma(current.rank)}</p>
+        </div>
+        <p className="min-w-0 flex-[2] text-right text-[12.5px] leading-snug text-ink-2">
+          {mine >= 0 ? (
+            <>
+              In the top 100 with {comma(f.count)} followers.{" "}
+              <button
+                type="button"
+                onClick={() => setPage(Math.floor(mine / BOARD_PAGE) + 1)}
+                className="font-medium text-indigo-lift hover:underline"
+              >
+                Show me
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="figure font-medium text-ink">{comma(Math.max(1, last.followers - f.count + 1))}</span>{" "}
+              more followers to enter the top 100
+            </>
+          )}
+        </p>
+      </div>
+
+      <ol className="border-t border-hairline">
+        {shown.map((u) => (
+          <BoardRow key={u.login} u={u} lead={rows[0].followers} />
+        ))}
+      </ol>
+      <Pagination page={page} perPage={BOARD_PAGE} total={rows.length} onPage={setPage} />
+    </Panel>
+  );
+}
+
+function BoardRow({ u, lead }: { u: RankBoardRow; lead: number }) {
+  return (
+    <li
+      className={cn(
+        "flex items-center gap-3 border-b border-hairline px-6 py-2 last:border-b-0",
+        u.you && "bg-indigo-lift/[0.07]",
+      )}
+    >
+      <span
+        className={cn(
+          "figure w-9 shrink-0 text-[13px] tabular-nums",
+          u.you ? "font-medium text-indigo-lift" : u.rank <= 3 ? "font-medium text-ink" : "text-ink-3",
+        )}
+      >
+        {u.rank}
+      </span>
+      {u.avatar_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={sizedAvatar(u.avatar_url, 24)}
+          alt=""
+          width={24}
+          height={24}
+          loading="lazy"
+          decoding="async"
+          className="size-6 shrink-0 rounded-full bg-hairline"
+        />
+      ) : (
+        <span className="size-6 shrink-0 rounded-full bg-hairline" />
+      )}
+      <a
+        href={`https://github.com/${u.login}`}
+        target="_blank"
+        rel="noreferrer"
+        className="group min-w-0 flex-1 truncate text-[13px]"
+      >
+        <span className="text-ink group-hover:underline">{u.name || u.login}</span>
+        {u.name && u.name !== u.login && <span className="ml-1.5 text-ink-3">@{u.login}</span>}
+        {u.you && (
+          <span className="ml-2 rounded-full bg-indigo-lift/15 px-1.5 py-px text-[11px] font-medium text-indigo-lift">
+            You
+          </span>
+        )}
+      </a>
+      {/* Followers against the #1 account: how steep the table is at a glance */}
+      <span className="hidden h-1 w-24 shrink-0 overflow-hidden rounded-full bg-hairline sm:block lg:w-48">
+        <span
+          className={cn("block h-full rounded-full", u.you ? "bg-indigo-lift" : "bg-ink-3/50")}
+          style={{ width: `${Math.max(2, (u.followers / lead) * 100)}%` }}
+        />
+      </span>
+      <span className="figure w-20 shrink-0 text-right text-[13px] text-ink-2 tabular-nums">{comma(u.followers)}</span>
+    </li>
   );
 }
 
@@ -283,7 +445,8 @@ function Insights({ r }: { r: Ranks }) {
     items.push({
       key: "share",
       icon: <Users className="size-3.5 text-indigo-lift" />,
-      text: `More followers than ${share >= 99.9 ? share.toFixed(2) : share.toFixed(1)}% of GitHub accounts.`,
+      // Rounded down: 99.997% must read 99.99%, never 100%.
+      text: `More followers than ${share >= 99.9 ? (Math.floor(share * 100) / 100).toFixed(2) : (Math.floor(share * 10) / 10).toFixed(1)}% of GitHub accounts.`,
     });
   }
   for (const [days, span] of [
@@ -344,32 +507,53 @@ function Insights({ r }: { r: Ranks }) {
     });
   }
 
+  const [page, setPage] = useState(1);
+  const shown = items.slice((page - 1) * INSIGHTS_PAGE, page * INSIGHTS_PAGE);
+  // Up to four in one row; more in rows of three.
+  const cols = items.length <= 4 ? Math.max(items.length, 1) : 3;
+
   return (
-    <Panel>
-      <PanelHeader title="Insights" description="What your ranks say" />
-      <ul className="space-y-3 px-6 pb-6 text-[13px] leading-relaxed text-ink-2">
-        {items.map((i) => (
-          <li key={i.key} className="flex items-start gap-2.5">
+    <Panel className="overflow-hidden">
+      <PanelHeader
+        title="Insights"
+        description={
+          items.length < 3 ? "What your ranks say. More appear as the days of ranks add up." : "What your ranks say"
+        }
+      />
+      <ul
+        className={cn(
+          "grid gap-px border-t border-hairline bg-hairline sm:grid-cols-2",
+          ["lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4"][cols - 1],
+        )}
+      >
+        {shown.map((i) => (
+          <li key={i.key} className="flex items-start gap-2.5 bg-surface px-6 py-4 text-[13px] leading-relaxed text-ink-2">
             {i.icon && <span className="mt-1 shrink-0">{i.icon}</span>}
             <span>{i.text}</span>
           </li>
         ))}
-        {items.length < 3 && (
-          <li className="text-ink-3">More insights appear as the days of ranks add up.</li>
-        )}
+        {/* Fill the last row so the grid has no gaps */}
+        {Array.from({ length: (cols - (shown.length % cols)) % cols }, (_, k) => (
+          <li key={`pad-${k}`} aria-hidden className="hidden bg-surface lg:block" />
+        ))}
       </ul>
+      {items.length > INSIGHTS_PAGE && (
+        <Pagination page={page} perPage={INSIGHTS_PAGE} total={items.length} onPage={setPage} />
+      )}
     </Panel>
   );
 }
 
-const SHOWN_REPOS = 10;
+const INSIGHTS_PAGE = 6;
+
+const REPOS_PAGE = 10;
 
 function RepoRanks({ r }: { r: Ranks }) {
   const first = r.history.find((x) => Object.keys(x.repos ?? {}).length);
-  const [all, setAll] = useState(false);
-  const shown = all ? r.repos : r.repos.slice(0, SHOWN_REPOS);
+  const [page, setPage] = useState(1);
+  const shown = r.repos.slice((page - 1) * REPOS_PAGE, page * REPOS_PAGE);
   return (
-    <Panel>
+    <Panel className="overflow-hidden">
       <PanelHeader
         title="Repositories by stars"
         description={`Every public repository of yours with ${r.min_repo_stars}+ stars, against every public repository on GitHub`}
@@ -415,14 +599,8 @@ function RepoRanks({ r }: { r: Ranks }) {
             );
           })}
         </ul>
-        {r.repos.length > SHOWN_REPOS && (
-          <button
-            type="button"
-            onClick={() => setAll((v) => !v)}
-            className="w-full border-t border-hairline px-6 py-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-white/[0.03] hover:text-ink"
-          >
-            {all ? "Show fewer" : `Show all ${r.repos.length} repositories`}
-          </button>
+        {r.repos.length > REPOS_PAGE && (
+          <Pagination page={page} perPage={REPOS_PAGE} total={r.repos.length} onPage={setPage} />
         )}
         </>
       )}

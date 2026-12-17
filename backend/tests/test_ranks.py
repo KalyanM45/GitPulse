@@ -3,6 +3,9 @@ refreshed by the sync at most once a day, with a daily history."""
 
 from datetime import date, datetime, timedelta, timezone
 
+import random
+import re
+
 import mongomock
 import pytest
 from bson import ObjectId
@@ -48,6 +51,7 @@ def searches(monkeypatch):
         return COUNTS[q]
 
     monkeypatch.setattr(gh, "search_count", count)
+    monkeypatch.setattr(gh, "search_users", lambda q, first=100: (0, []))
     monkeypatch.setattr(px, "newest_user_id", lambda: 5000)
     monkeypatch.setattr(rk, "newest_user_id", lambda: 5000)
     monkeypatch.setattr(profile_service, "get_profile", lambda: {
@@ -110,7 +114,7 @@ def test_ranks_are_per_account(db, searches):
     rk.sync_ranks()
     other = tenant.Tenant(ObjectId(), 2, "bob", "tok")
     with tenant.use(other):
-        assert rk.get_ranks() == {"fetched_at": None, "followers": None, "repos": [], "account": None,
+        assert rk.get_ranks() == {"fetched_at": None, "followers": None, "repos": [], "boards": None, "account": None,
                                   "history": [], "min_repo_stars": rk.MIN_REPO_STARS}
         assert rk.due()
 
@@ -132,4 +136,87 @@ def test_ranks_with_too_few_repositories_refresh_at_the_next_sync(db, searches):
     rk.sync_ranks()
     assert not rk.due()
     db["ranks"].update_one({"kind": "latest"}, {"$set": {"repos": [{"name": "top"}]}})  # stored by the old top-3 cap
+    assert rk.due()
+
+
+# ── Leaderboards ────────────────────────────────────────────────────────────
+
+def population(n=20_000, seed=7):
+    """Accounts whose followers fall off like real ones, many sharing a count."""
+    rnd = random.Random(seed)
+    return [{"login": f"u{i}", "name": None, "avatar_url": None, "followers": int(rnd.paretovariate(1.2)) - 1,
+             "loc": rnd.choice(["India", "Chile"])} for i in range(n)]
+
+
+def fake_search(people, calls):
+    """GraphQL user search over `people`: followers:>N or A..B, an optional
+    location, at most 100 back and in no useful order (like the real one)."""
+    def search(q, first=100):
+        calls.append(q)
+        loc = re.search(r'location:"([^"]+)"', q)
+        gt = re.search(r"followers:>(=?)(\d+)", q)
+        rng = re.search(r"followers:(\d+)\.\.(\d+)", q)
+        hit = [p for p in people
+               if (not loc or p["loc"] == loc.group(1))
+               and (not gt or p["followers"] > int(gt.group(2)) - (gt.group(1) == "="))
+               and (not rng or int(rng.group(1)) <= p["followers"] <= int(rng.group(2)))]
+        shown = sorted(hit, key=lambda p: hash(p["login"]) % 997)[:first]
+        return len(hit), [{k: p[k] for k in ("login", "name", "avatar_url", "followers")} for p in shown]
+    return search
+
+
+def true_rank(people, f, loc=None):
+    return 1 + sum(p["followers"] > f and (loc is None or p["loc"] == loc) for p in people)
+
+
+@pytest.mark.parametrize("pick", [5_000, 200, 3, 0])  # mid-table, high, near the top, the very top
+@pytest.mark.parametrize("loc", [None, "India"])
+def test_boards_hold_the_exact_top_hundred(monkeypatch, pick, loc):
+    people = population()
+    pool = [p for p in people if loc is None or p["loc"] == loc]
+    me = sorted(pool, key=lambda p: -p["followers"])[pick]
+    calls: list[str] = []
+    monkeypatch.setattr(gh, "search_users", fake_search(people, calls))
+    mine = {k: me[k] for k in ("login", "name", "avatar_url", "followers")}
+    board = rk._board(f'location:"{loc}"' if loc else "", mine, true_rank(people, me["followers"], loc))
+    rows = board["top"]
+    assert board["complete"] and len(rows) == rk.BOARD_SIZE
+    best = sorted((p["followers"] for p in pool), reverse=True)[: rk.BOARD_SIZE]
+    assert [r["followers"] for r in rows] == best  # the real top 100, in order
+    for r in rows:
+        assert r["rank"] == true_rank(people, r["followers"], loc)
+    assert [r["login"] for r in rows if r.get("you")] == ([me["login"]] if pick < 100 else [])
+    assert len(calls) <= 8
+
+
+def test_a_crowded_follower_count_is_cut_and_said_so(monkeypatch):
+    people = [{"login": f"z{i}", "name": None, "avatar_url": None, "followers": 0, "loc": "X"} for i in range(300)]
+    people += [{"login": f"a{i}", "name": None, "avatar_url": None, "followers": 5, "loc": "X"} for i in range(20)]
+    monkeypatch.setattr(gh, "search_users", fake_search(people, []))
+    board = rk._board('location:"X"', {"login": "a0", "name": None, "avatar_url": None, "followers": 5}, 1)
+    assert not board["complete"] and len(board["top"]) == rk.BOARD_SIZE
+    assert [r["rank"] for r in board["top"][:20]] == [1] * 20 and board["top"][20]["rank"] == 21
+
+
+def test_a_sync_stores_the_boards(db, searches, monkeypatch):
+    people = [{"login": "alice" if i == 50 else f"p{i}", "name": None, "avatar_url": None, "followers": 100 - i,
+               "loc": "India"} for i in range(60)]
+    monkeypatch.setattr(gh, "search_users", fake_search(people, []))
+    monkeypatch.setattr(profile_service, "get_profile", lambda: {
+        "login": "alice", "id": 1234, "created_at": "2020-05-01T10:00:00Z", "followers": 50, "location": "India"})
+    rk.sync_ranks()
+    boards = rk.get_ranks()["boards"]
+    assert set(boards) == {"world", "country"}
+    assert any(r.get("you") and r["login"] == "alice" for r in boards["world"]["top"])
+
+
+def test_ranks_stored_before_the_boards_refresh_at_the_next_sync(db, searches):
+    rk.sync_ranks()
+    db["ranks"].update_one({"kind": "latest"}, {"$unset": {"boards": ""}})
+    assert rk.due()
+
+
+def test_boards_of_the_old_shape_refresh_at_the_next_sync(db, searches):
+    rk.sync_ranks()
+    db["ranks"].update_one({"kind": "latest"}, {"$set": {"boards": {"world": {"top": [], "near": []}}}})
     assert rk.due()
