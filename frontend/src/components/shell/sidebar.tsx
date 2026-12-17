@@ -24,8 +24,8 @@ import { DevBadge } from "@/components/ui/dev-badge";
 import { LogoMark } from "@/components/ui/logo";
 import { Tooltip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
-import { comma, compact, sizedAvatar } from "@/lib/format";
-import { useAttention, useFollowerStats, useProfile, useReposOverview } from "@/lib/hooks";
+import { sizedAvatar } from "@/lib/format";
+import { useProfile } from "@/lib/hooks";
 import { useBasePath } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 
@@ -89,30 +89,6 @@ function NavLink({ item, onNavigate }: { item: Item; onNavigate?: () => void }) 
       <span className="truncate">{label}</span>
       {meta != null && <span className="ml-auto">{meta}</span>}
     </Link>
-  );
-}
-
-function Figure({ value, title }: { value: number | undefined; title: string }) {
-  if (value === undefined) return null;
-  return (
-    <span title={title} className="figure font-mono text-[11px] text-ink-3">
-      {compact(value)}
-    </span>
-  );
-}
-
-/** Issues and pull requests waiting on a reply from you: the one count worth a colour. */
-function Waiting() {
-  const { data } = useAttention();
-  const n = data?.totals.waiting ?? 0;
-  if (!n) return null;
-  return (
-    <span
-      title={`${comma(n)} waiting on a reply from you`}
-      className="figure rounded-[4px] bg-indigo-2/15 px-1.5 py-px font-mono text-[10.5px] font-medium text-indigo-lift"
-    >
-      {n > 99 ? "99+" : n}
-    </span>
   );
 }
 
@@ -226,23 +202,11 @@ function PulseCard({ onNavigate }: { onNavigate?: () => void }) {
 function Panel({ onNavigate, onClose }: { onNavigate?: () => void; onClose?: () => void }) {
   const { appUser } = useAuth();
   const base = useBasePath();
-  const followers = useFollowerStats();
-  const repos = useReposOverview();
 
   const analytics: Item[] = [
-    { href: "/dashboard", label: "Overview", icon: LayoutDashboard, meta: <Waiting /> },
-    {
-      href: "/audience",
-      label: "Audience",
-      icon: Users,
-      meta: <Figure value={followers.data?.total_followers} title="Followers" />,
-    },
-    {
-      href: "/repositories",
-      label: "Repositories",
-      icon: BookMarked,
-      meta: <Figure value={repos.data?.total_repos} title="Repositories" />,
-    },
+    { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+    { href: "/audience", label: "Audience", icon: Users },
+    { href: "/repositories", label: "Repositories", icon: BookMarked },
     { href: "/ranks", label: "Ranks", icon: Trophy },
   ].map((i) => ({ ...i, href: `${base}${i.href}` }));
 

@@ -53,6 +53,10 @@ const chartLoading = (h: string) =>
   function Loading() {
     return <Skeleton className={cn("mx-6 mb-6", h)} />;
   };
+// Fetch the chart code as the page opens, alongside the data: left to the
+// dynamic() calls below it would only start once the data had arrived.
+if (typeof window !== "undefined") void import("@/components/dashboard/trend-charts");
+
 const TrafficChart = dynamic(() => import("@/components/dashboard/trend-charts").then((m) => m.TrafficChart), {
   ssr: false,
   loading: chartLoading("h-80"),

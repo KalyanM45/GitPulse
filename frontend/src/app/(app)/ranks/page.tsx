@@ -3,7 +3,7 @@
 import { ArrowDown, ArrowUp, CalendarClock, Crown, Globe2, MapPin, Minus, Star, Trophy, Users } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
-import { axisProps, TipBox } from "@/components/dashboard/charts";
+import { axisProps, gridProps, TipBox } from "@/components/dashboard/charts";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { QueryGate } from "@/components/ui/error-state";
 import { Tooltip } from "@/components/ui/overlays";
@@ -280,7 +280,7 @@ function RankChart({ history }: { history: Ranks["history"] }) {
         <div className="h-64 px-3 pb-5">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
+              <CartesianGrid {...gridProps} />
               <XAxis
                 dataKey="t"
                 type="number"

@@ -27,7 +27,7 @@ import {
 } from "recharts";
 import { ACCENT, CHART_INK, SERIES } from "@/lib/chart-palette";
 import type { Insights, TrafficBucket } from "@/lib/types";
-import { Legend, SURFACE, TipBox, axisProps } from "./charts";
+import { Legend, SURFACE, TipBox, axisProps, gridProps, useTickInterval } from "./charts";
 import { comma, compact, dayLabel, monthLabel } from "@/lib/format";
 
 const TOTAL = SERIES.commits; // orange (accent)
@@ -48,11 +48,13 @@ function spanDays(first?: string, last?: string) {
   return (Date.parse(`${last.slice(0, 10)}T00:00:00Z`) - Date.parse(`${first.slice(0, 10)}T00:00:00Z`)) / 86_400_000;
 }
 
-const xAxis = (key: string, long = false) => ({
+/** A date category axis. `interval` from useTickInterval: never minTickGap, which
+ * measures every label in the DOM (seconds on daily data). */
+const xAxis = (key: string, long: boolean, interval: number) => ({
   dataKey: key,
   ...axisProps,
   tickFormatter: tickLabel(long),
-  minTickGap: 56,
+  interval,
   tickMargin: 10,
 });
 
@@ -149,6 +151,7 @@ export function TrafficChart({
   const gaps = useMemo(() => findGaps(rows, (r) => r.views !== null, (r) => r.start), [rows]);
   const data = useMemo(() => withBridges(rows, gaps, metric, (r) => r.start), [rows, gaps, metric]);
   const long = spanDays(rows[0]?.start, rows[rows.length - 1]?.end) > 300;
+  const every = useTickInterval(data.length);
 
   return (
     <>
@@ -161,8 +164,8 @@ export function TrafficChart({
                 <stop offset="100%" stopColor={TOTAL} stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-            <XAxis {...xAxis("start", long)} />
+            <CartesianGrid {...gridProps} />
+            <XAxis {...xAxis("start", long, every)} />
             <YAxis {...yAxis} />
             {gapAreas(gaps)}
             <RTooltip
@@ -254,6 +257,7 @@ export function TotalArea({
   const gaps = useMemo(() => findGaps(trimmed, (r) => r[field] !== null, (r) => r.date), [trimmed, field]);
   const rows = useMemo(() => withBridges(trimmed, gaps, field, (r) => r.date), [trimmed, gaps, field]);
   const long = spanDays(rows[0]?.date, rows[rows.length - 1]?.date) > 300;
+  const every = useTickInterval(rows.length);
   return (
     <>
     <div className="h-72 min-w-0 px-4">
@@ -265,8 +269,8 @@ export function TotalArea({
               <stop offset="100%" stopColor={ACCENT} stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-          <XAxis {...xAxis("date", long)} />
+          <CartesianGrid {...gridProps} />
+          <XAxis {...xAxis("date", long, every)} />
           <YAxis {...yAxis} domain={["auto", "auto"]} />
           {gapAreas(gaps)}
           <RTooltip
@@ -334,13 +338,14 @@ export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
   const per = bucketNoun(audience.bucket_days);
   const long = spanDays(data[0]?.start, data[data.length - 1]?.end) > 300;
   const gaps = useMemo(() => findGaps(data, (b) => b.gained != null, (b) => b.start), [data]);
+  const every = useTickInterval(data.length);
   return (
     <>
       <div className="h-72 min-w-0 px-4">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} stackOffset="sign" barCategoryGap="20%" margin={MARGIN}>
-            <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-            <XAxis {...xAxis("start", long)} />
+            <CartesianGrid {...gridProps} />
+            <XAxis {...xAxis("start", long, every)} />
             <YAxis {...yAxis} tickFormatter={(v: number) => yTick(Math.abs(v))} />
             {gapAreas(gaps)}
             <RTooltip
@@ -389,10 +394,11 @@ function GapNote() {
   );
 }
 
-/* ── Profile views per day or week ─────────────────────────────────────────── */
+/* ── Profile views per day or week: an area, like the other trends ──────────── */
 
 export function ProfileViewBars({ views, bucketDays }: { views: Insights["profile_views"]; bucketDays: number }) {
-  const data = useMemo(
+  const id = useId().replace(/:/g, "");
+  const rows = useMemo(
     () =>
       fromFirstRecorded(
         bucketDays > 1 && views.buckets.length
@@ -402,22 +408,30 @@ export function ProfileViewBars({ views, bucketDays }: { views: Insights["profil
       ),
     [views, bucketDays],
   );
-  const gaps = useMemo(() => findGaps(data, (b) => b.views != null, (b) => b.start), [data]);
-  const long = spanDays(data[0]?.start, data[data.length - 1]?.end) > 300;
+  const gaps = useMemo(() => findGaps(rows, (b) => b.views != null, (b) => b.start), [rows]);
+  const data = useMemo(() => withBridges(rows, gaps, "views", (b) => b.start), [rows, gaps]);
+  const long = spanDays(rows[0]?.start, rows[rows.length - 1]?.end) > 300;
+  const every = useTickInterval(data.length);
   return (
     <>
       <div className="h-64 min-w-0 px-4">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} barCategoryGap="20%" margin={MARGIN}>
-            <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-            <XAxis {...xAxis("start", long)} />
+          <ComposedChart data={data} margin={MARGIN}>
+            <defs>
+              <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={ACCENT} stopOpacity={0.14} />
+                <stop offset="100%" stopColor={ACCENT} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid {...gridProps} />
+            <XAxis {...xAxis("start", long, every)} />
             <YAxis {...yAxis} />
             {gapAreas(gaps)}
             <RTooltip
-              cursor={{ fill: "rgba(255,255,255,0.035)" }}
+              cursor={{ stroke: CHART_INK.axis, strokeDasharray: "3 3" }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
-                const b = payload[0].payload as (typeof data)[number];
+                const b = payload[0].payload as (typeof rows)[number];
                 return (
                   <TipBox
                     title={bucketRange(b.start, b.end)}
@@ -430,8 +444,33 @@ export function ProfileViewBars({ views, bucketDays }: { views: Insights["profil
                 );
               }}
             />
-            <Bar dataKey="views" fill={ACCENT} radius={[4, 4, 0, 0]} maxBarSize={18} />
-          </BarChart>
+            <Area
+              type="monotone"
+              dataKey="views"
+              stroke={ACCENT}
+              strokeWidth={2}
+              fill={`url(#${id}-fill)`}
+              connectNulls={false}
+              dot={data.length <= 14 ? { r: 3, fill: ACCENT, stroke: SURFACE, strokeWidth: 1.5 } : false}
+              activeDot={{ r: 4, fill: ACCENT, stroke: SURFACE, strokeWidth: 2 }}
+              animationDuration={700}
+            />
+            {gaps.map((g) => (
+              <Line
+                key={g.key}
+                dataKey={g.key}
+                stroke={ACCENT}
+                strokeOpacity={0.55}
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
+                connectNulls
+                dot={false}
+                activeDot={false}
+                isAnimationActive={false}
+                legendType="none"
+              />
+            ))}
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
       {gaps.length > 0 && <GapNote />}
@@ -449,7 +488,7 @@ export function WeekdayBars({ avg, busiest }: { avg: number[]; busiest: number |
     <div className="h-56 min-w-0">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} barCategoryGap="24%" margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
+          <CartesianGrid {...gridProps} />
           <XAxis dataKey="day" {...axisProps} tickMargin={10} />
           <YAxis {...axisProps} width={36} tickCount={4} />
           <RTooltip
@@ -474,12 +513,13 @@ export function WeekdayBars({ avg, busiest }: { avg: number[]; busiest: number |
 /* ── Commits per week, last 52 weeks (repository page) ─────────────────────── */
 
 export function CommitWeekBars({ weeks }: { weeks: { week: string; total: number }[] }) {
+  const every = useTickInterval(weeks.length);
   return (
     <div className="h-60 min-w-0 px-4">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={weeks} barCategoryGap="18%" margin={MARGIN}>
-          <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-          <XAxis {...xAxis("week", true)} />
+          <CartesianGrid {...gridProps} />
+          <XAxis {...xAxis("week", true, every)} />
           <YAxis {...yAxis} />
           <RTooltip
             cursor={{ fill: "rgba(255,255,255,0.035)" }}

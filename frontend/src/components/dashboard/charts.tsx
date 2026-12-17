@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -23,6 +23,38 @@ import type { ContributionYearSummary, StarPoint } from "@/lib/types";
 export const SURFACE = "#0B0F14";
 
 /* ── Shared chrome ─────────────────────────────────────────────────────────── */
+
+/**
+ * How many category ticks to skip between labels, for about `target` labels.
+ *
+ * Left to itself (minTickGap / "preserveEnd"), Recharts measures every tick label
+ * in the DOM to see which fit, and each measurement forces a page layout. On a
+ * daily axis that is hundreds of layouts per chart, twice (axis and grid): about
+ * 7 seconds of a frozen page on the Overview. A fixed interval skips measuring.
+ */
+export function useTickInterval(count: number, target = 7) {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia("(max-width: 640px)");
+    const on = () => setNarrow(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  const want = narrow ? Math.min(4, target) : target;
+  return Math.max(0, Math.ceil(count / want) - 1);
+}
+
+/**
+ * Grid props: horizontal lines only. Recharts works out the vertical lines'
+ * positions even when they're off, re-measuring every x label (seconds on daily
+ * data): an empty generator skips that.
+ */
+export const gridProps = {
+  stroke: CHART_INK.grid,
+  vertical: false,
+  verticalCoordinatesGenerator: () => [],
+} as const;
 
 export const axisProps = {
   stroke: CHART_INK.axis,
@@ -349,7 +381,7 @@ function StarHistoryChart({ points }: { points: StarPoint[] }) {
               <stop offset="100%" stopColor={ACCENT} stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
+          <CartesianGrid {...gridProps} />
           <XAxis
             dataKey="t"
             type="number"
