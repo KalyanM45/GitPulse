@@ -225,7 +225,7 @@ function NotablePanel({
             : "No followers yet."}
         </p>
       ) : (
-        <ol className="grid border-t border-hairline sm:grid-cols-2">
+        <ol className="grid grid-cols-1 border-t border-hairline sm:grid-cols-2">
           {rows.map((f, i) => {
             const name = safeDisplayName(f.name);
             const meta = [f.company?.replace(/^@/, ""), f.location].filter(Boolean).join(" · ");
@@ -233,7 +233,7 @@ function NotablePanel({
               <li
                 key={f.login}
                 className={cn(
-                  "border-hairline",
+                  "min-w-0 border-hairline",
                   i > 0 && "border-t",
                   i === 1 && "sm:border-t-0",
                   i % 2 === 1 && "sm:border-l",
@@ -243,7 +243,7 @@ function NotablePanel({
                   href={f.html_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex min-w-0 items-center gap-3 px-6 py-3 transition-colors hover:bg-white/[0.025]"
+                  className="flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-white/[0.025] sm:px-6"
                 >
                   <span className="figure w-4 shrink-0 text-right text-[12px] text-ink-3">{i + 1}</span>
                   <Image
@@ -354,7 +354,7 @@ export default function AudiencePage() {
     },
     ...repeatColumns,
     ...(view === "followers"
-      ? [{ id: "about", header: "About", minWidth: 220, cell: (row: AudienceRow) => <AboutCell row={row} /> }]
+      ? [{ id: "about", header: "About", minWidth: 220, mobile: false, cell: (row: AudienceRow) => <AboutCell row={row} /> }]
       : []),
     // No status column: the tab already says what these rows are. Repeating
     // "Follower" on all 1,217 rows of the Followers tab is pure noise.
@@ -362,6 +362,7 @@ export default function AudiencePage() {
       id: "when",
       header: view === "unfollowed" ? "Unfollowed" : view === "repeat" ? "Last change" : "Followed",
       width: 150,
+      mobileWidth: 92,
       cell: (row) => {
         if (isRepeat(row))
           return (
@@ -388,6 +389,7 @@ export default function AudiencePage() {
       id: "actions",
       header: "",
       width: 56,
+      mobile: false,
       align: "right",
       cell: (row) => (
         <Button size="icon" variant="ghost" asChild className="size-8">

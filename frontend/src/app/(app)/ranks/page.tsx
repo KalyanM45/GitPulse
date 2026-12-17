@@ -323,7 +323,7 @@ function BoardRow({ u, lead }: { u: RankBoardRow; lead: number }) {
         className="group min-w-0 flex-1 truncate text-[13px]"
       >
         <span className="text-ink group-hover:underline">{u.name || u.login}</span>
-        {u.name && u.name !== u.login && <span className="ml-1.5 text-ink-3">@{u.login}</span>}
+        {u.name && u.name !== u.login && <span className="ml-1.5 hidden text-ink-3 sm:inline">@{u.login}</span>}
         {u.you && (
           <span className="ml-2 rounded-full bg-indigo-lift/15 px-1.5 py-px text-[11px] font-medium text-indigo-lift">
             You
@@ -571,7 +571,7 @@ function RepoRanks({ r }: { r: Ranks }) {
             const moved = was != null && first?.day !== r.history.at(-1)?.day ? was - repo.world : null;
             return (
               <li key={repo.name} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-6 py-3.5 text-[13px]">
-                <span className="min-w-0 flex-1 truncate font-medium text-ink">{repo.name}</span>
+                <span className="min-w-0 basis-full truncate font-medium text-ink sm:basis-0 sm:flex-1">{repo.name}</span>
                 <span className="tnum flex items-center gap-1 text-ink-3">
                   <Star className="size-3.5" />
                   {comma(repo.stars)}
@@ -593,7 +593,7 @@ function RepoRanks({ r }: { r: Ranks }) {
                     {moved > 0 ? "▲" : "▼"} {comma(Math.abs(moved))} since {dayLabel(first!.day)}
                   </span>
                 ) : (
-                  <span className="w-36" />
+                  <span className="hidden w-36 sm:block" />
                 )}
               </li>
             );

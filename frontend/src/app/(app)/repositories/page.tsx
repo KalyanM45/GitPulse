@@ -86,6 +86,7 @@ export default function RepositoriesPage() {
       id: "analysis",
       header: "Analysis report",
       width: 150,
+      mobile: false,
       cell: (r) => (
         <Tooltip content="AI analysis report for this repository: coming soon (Pro: 5 repositories, Pro Max: all)">
           {/* Deliberately inert: present in the UI so the column exists, but it
@@ -115,6 +116,7 @@ export default function RepositoriesPage() {
       id: "language",
       header: "Language",
       width: 140,
+      mobile: false,
       cell: (r) =>
         r.language ? (
           <span className="flex items-center gap-2 text-[12.5px] text-ink-2">
@@ -142,6 +144,7 @@ export default function RepositoriesPage() {
         />
       ),
       width: 110,
+      mobileWidth: 72,
       align: "right",
       cell: (r) => (
         <span className="tnum inline-flex items-center gap-1.5 text-[12.5px] text-ink-2">
@@ -164,6 +167,7 @@ export default function RepositoriesPage() {
       ),
       width: 110,
       align: "right",
+      mobile: false,
       /**
        * `views_all_time`, not `traffic_views_total`. The latter is GitHub's rolling
        * 14-day window, which is all GitHub itself will ever tell you — so the column
@@ -203,6 +207,7 @@ export default function RepositoriesPage() {
       ),
       width: 150,
       align: "right",
+      mobile: false,
       // pushed_at, not updated_at: updated_at moves whenever any metadata changes
       // (a description edit, someone starring it), which is not "last updated"
       // in the sense anyone reading this column means.
@@ -218,6 +223,7 @@ export default function RepositoriesPage() {
       id: "link",
       header: "",
       width: 56,
+      mobile: false,
       align: "right",
       cell: (r) => (
         <Button size="icon" variant="ghost" asChild className="size-8">
