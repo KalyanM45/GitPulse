@@ -394,19 +394,19 @@ function GapNote() {
   );
 }
 
-/* ── Profile views per day or week: an area, like the other trends ──────────── */
+/* ── Profile views per day: an area, like the other trends ─────────────────── */
 
-export function ProfileViewBars({ views, bucketDays }: { views: Insights["profile_views"]; bucketDays: number }) {
+export function ProfileViewBars({ views }: { views: Insights["profile_views"] }) {
   const id = useId().replace(/:/g, "");
+  // One point per day at every range: profile views are few enough that weekly
+  // sums hide the shape.
   const rows = useMemo(
     () =>
       fromFirstRecorded(
-        bucketDays > 1 && views.buckets.length
-          ? views.buckets
-          : views.series.map((d) => ({ start: d.date, end: d.date, views: d.views })),
+        views.series.map((d) => ({ start: d.date, end: d.date, views: d.views })),
         (b) => b.views != null,
       ),
-    [views, bucketDays],
+    [views],
   );
   const gaps = useMemo(() => findGaps(rows, (b) => b.views != null, (b) => b.start), [rows]);
   const data = useMemo(() => withBridges(rows, gaps, "views", (b) => b.start), [rows, gaps]);

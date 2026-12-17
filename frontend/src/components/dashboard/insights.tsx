@@ -771,7 +771,7 @@ function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; load
           />
           {knownDays ? (
             <div className="pt-5">
-              <ProfileBars views={p} bucketDays={data!.range.bucket_days} />
+              <ProfileBars views={p} />
             </div>
           ) : (
             <Empty>
