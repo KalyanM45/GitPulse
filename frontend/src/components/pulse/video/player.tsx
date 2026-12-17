@@ -11,6 +11,7 @@ import { avatarDataUrl, shareText } from "../share-card";
 import { drawFrame, type Assets } from "./draw";
 import { renderVideo, type VideoFile } from "./render";
 import { renderScore } from "./score";
+import { SocialRow, type Social } from "./socials";
 import { buildPlan, H, W } from "./timeline";
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -31,6 +32,7 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
   const [exporting, setExporting] = useState<number | null>(null);
   const [file, setFile] = useState<VideoFile | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ name: string; url: string } | null>(null);
 
   const ac = useRef<AudioContext | null>(null);
   const src = useRef<AudioBufferSourceNode | null>(null);
@@ -217,28 +219,60 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
 
   const name = (f: VideoFile) => `year-in-pulse-${recap.year}.${f.ext}`;
 
-  const download = async () => {
-    const f = await make();
-    if (!f) return;
+  const save = (f: VideoFile) => {
     const url = URL.createObjectURL(f.blob);
     const a = Object.assign(document.createElement("a"), { href: url, download: name(f) });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    setStatus("Saved. Post it to LinkedIn, X, Instagram or TikTok.");
+  };
+
+  const download = async () => {
+    const f = await make();
+    if (!f) return;
+    save(f);
+    setPending(null);
+    setStatus("Saved. Post it anywhere from the buttons below.");
+  };
+
+  /** The system share sheet with the video attached; false where it can't take files. */
+  const nativeShare = async (f: VideoFile) => {
+    const data: ShareData = { files: [new File([f.blob], name(f), { type: f.blob.type })], text: shareText(recap) };
+    if (!navigator.canShare?.(data)) return false;
+    try {
+      await navigator.share(data);
+    } catch {}
+    return true;
   };
 
   const share = async () => {
     const f = await make();
+    if (f && !(await nativeShare(f))) await download();
+  };
+
+  // Sites can't take a video through a link, so on phones the share sheet hands
+  // the file to the app; on a computer the video is saved, the caption copied
+  // and the site's composer opened.
+  const post = async (s: Social) => {
+    const f = await make();
     if (!f) return;
-    const shareFile = new File([f.blob], name(f), { type: f.blob.type });
-    const data: ShareData = { files: [shareFile], text: shareText(recap) };
-    if (navigator.canShare?.(data)) {
-      try {
-        await navigator.share(data);
-      } catch {}
-    } else {
-      await download();
-    }
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    if (touch && (await nativeShare(f))) return;
+    const text = shareText(recap);
+    const link = `${PROD_URL}?utm_source=pulse_${s.key}`;
+    save(f);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(`${text} ${link}`);
+      copied = true;
+    } catch {}
+    const url = s.url(text, link);
+    // No "noopener" feature here: with it window.open returns null even when the tab opens.
+    const tab = window.open(url, "_blank");
+    if (tab) tab.opener = null;
+    const tip = `Video saved${copied ? " and caption copied" : ""}. Attach the video in your ${s.name} post.`;
+    setStatus(tip);
+    // Opening a tab after a long export can be blocked: offer the link instead.
+    setPending(tab ? null : { name: s.name, url });
   };
 
   const ready = !!audio && !!assets;
@@ -322,7 +356,20 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
           <Share2 className="size-4" /> Share video
         </button>
       </div>
-      {status && <p className="px-1 text-center text-[12.5px] text-ink-3">{status}</p>}
+      <SocialRow onPick={(s) => void post(s)} disabled={!ready || busy} />
+      {status && (
+        <p className="px-1 text-center text-[12.5px] text-ink-3" aria-live="polite">
+          {status}
+          {pending && (
+            <>
+              {" "}
+              <a href={pending.url} target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline underline-offset-2">
+                Open {pending.name}
+              </a>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }
