@@ -12,7 +12,6 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { AttentionPanel, HygienePanel, OpenWorkStrip } from "@/components/dashboard/health";
-import { StandingStrip } from "@/components/dashboard/standing";
 import { ContributionHeatmap } from "@/components/dashboard/heatmap";
 import {
   HighlightsPanel,
@@ -37,7 +36,6 @@ import { LockedSection } from "@/components/shared/sign-in-prompt";
 import type { InsightRange } from "@/lib/types";
 import {
   useAttention,
-  usePulse,
   useContributionYear,
   useContributions,
   useInsights,
@@ -61,8 +59,6 @@ export default function DashboardPage() {
   const base = useBasePath();
   const repos = useReposOverview();
   const attention = useAttention();
-  // Ranks and account age, gathered by the sync for Year in Pulse.
-  const pulse = usePulse(undefined);
   const contrib = useContributions();
   // One range for the whole page: every figure and chart that can follow it does.
   // (Referrers and popular pages can't: GitHub keeps only 14 days of them.)
@@ -258,11 +254,6 @@ export default function DashboardPage() {
         </QueryGate>
       </Section>
 
-      <Section title="Standing" description="Where you rank on GitHub. Ranks are counted with GitHub search, so close, not exact">
-        <QueryGate queries={[pulse]} what="your ranks" compact>
-          <StandingStrip recap={pulse.data} loading={pulse.isLoading} />
-        </QueryGate>
-      </Section>
 
       <Section title="Needs attention" description="What is waiting on you, and what could use a tidy-up">
         <QueryGate queries={[attention]} what="what needs your attention">

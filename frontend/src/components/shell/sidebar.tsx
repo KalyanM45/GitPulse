@@ -10,6 +10,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Trophy,
   Users,
   X,
 } from "lucide-react";
@@ -242,6 +243,7 @@ function Panel({ onNavigate, onClose }: { onNavigate?: () => void; onClose?: () 
       icon: BookMarked,
       meta: <Figure value={repos.data?.total_repos} title="Repositories" />,
     },
+    { href: "/ranks", label: "Ranks", icon: Trophy },
   ].map((i) => ({ ...i, href: `${base}${i.href}` }));
 
   // Account pages: signed-in users only, never in the demo or on a shared page.

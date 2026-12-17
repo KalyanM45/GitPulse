@@ -18,9 +18,9 @@ export function waitLabel(queue: SyncQueue | null | undefined, now = Date.now())
 
 /** Share of a sync's time each step takes, measured on real syncs: the repositories
  * (several GitHub calls per repository) are most of it; follower details ~20 s,
- * followers and following ~15 s, contributions a few seconds. Unknown steps count as 1. */
+ * followers and following ~15 s, contributions a few seconds, ranks ~20 s once a day. Unknown steps count as 1. */
 const STEP_WEIGHT: Record<string, number> = {
-  profile: 1, followers: 4, following: 1, repos: 75, health: 6, cards: 12, contributions: 4,
+  profile: 1, followers: 4, following: 1, repos: 75, health: 6, cards: 12, contributions: 4, ranks: 6,
 };
 
 /** Where a running sync is: the step (of how many), how far into it, and the share

@@ -109,6 +109,8 @@ def ensure_indexes() -> None:
     db["contribution_repos"].create_index([O, ("kind", 1)], unique=True)
     db["pulse_extras"].create_index([O, ("year", 1)], unique=True)
     db["pulse_jobs"].create_index([O, ("year", 1)], unique=True)
+    db["ranks"].create_index([O, ("kind", 1)], unique=True)
+    db["rank_history"].create_index([O, ("day", 1)], unique=True)
     db["profile_views"].create_index([O, ("date", 1)], unique=True)
     db["attention_items"].create_index([O, ("waiting_since", 1)])
 

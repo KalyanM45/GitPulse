@@ -99,6 +99,9 @@ export const useInsights = (days: InsightRange) =>
 
 /** Year in Pulse for `year` (undefined = the latest year). `enabled: false`
  * until Generate is pressed on the Year in Pulse page. */
+export const useRanks = () =>
+  useQuery({ queryKey: ["ranks"] as const, queryFn: ({ signal }) => api.ranks(signal), staleTime: 5 * 60_000 });
+
 export const usePulse = (year: number | undefined, enabled = true) =>
   useQuery({
     queryKey: keys.pulse(year),
