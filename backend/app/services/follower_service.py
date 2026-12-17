@@ -1,6 +1,7 @@
 import logging
 import re
 from datetime import datetime, timedelta, timezone
+from typing import Callable
 from pymongo.collection import Collection
 from ..tenant import tenant_db as get_db
 from ..models.follower import make_follower_snapshot, make_follower_event
@@ -528,8 +529,10 @@ def get_stats() -> dict:
 # The follower list carries only logins, so a follower's own reach (followers,
 # company, location) is read separately and kept on their follower record. It
 # changes slowly: each record is refreshed at most once every _CARD_MAX_AGE, and a
-# sync refreshes at most _CARD_BATCH of them (21 GitHub requests, about 80 s),
-# oldest first, so a large audience is covered over a few syncs.
+# sync refreshes at most _CARD_BATCH of them (21 GitHub requests, about 20 s with
+# batches asked side by side), newest followers first: they lead the Followers
+# list. Both the full sync and the followers check between them do this, so a
+# large audience is covered within a day.
 
 _CARD_MAX_AGE = timedelta(days=30)
 _CARD_BATCH = 250
@@ -538,18 +541,19 @@ _CARD_BATCH = 250
 _CARD_VERSION = 2
 
 
-def refresh_follower_cards(now: datetime | None = None, limit: int = _CARD_BATCH) -> dict:
+def refresh_follower_cards(now: datetime | None = None, limit: int = _CARD_BATCH,
+                           on_batch: Callable[[int, int, str], None] | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     col = _snapshots_col()
     stale = list(col.find(
         {"$or": [{"card_at": {"$exists": False}}, {"card_at": {"$lt": now - _CARD_MAX_AGE}},
                  {"card_v": {"$ne": _CARD_VERSION}}]},
         {"_id": 0, "login": 1},
-    ).sort("card_at", 1).limit(limit))
+    ).sort([("captured_at", -1), ("login", 1)]).limit(limit))
     logins = [d["login"] for d in stale if d.get("login")]
     if not logins:
         return {"follower_cards": 0}
-    cards = fetch_user_cards(logins)
+    cards = fetch_user_cards(logins, on_batch=on_batch)
     updates = []
     for login in logins:
         if login.lower() not in cards:

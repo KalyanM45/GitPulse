@@ -1,4 +1,5 @@
 import type {
+  PulseGenerate,
   PulseRecap,
   Attention,
   ContributionsByRepo,
@@ -211,6 +212,31 @@ export const api = {
 
   pulse: (year: number | undefined, signal?: AbortSignal) =>
     get<PulseRecap>(`/pulse${query({ year })}`, signal),
+
+  /** Where the year's Generate stands, and the years there are. Reads no recap. */
+  pulseGenerateStatus: (year: number | undefined, signal?: AbortSignal) =>
+    get<PulseGenerate>(`/pulse/generate${query({ year })}`, signal),
+
+  /**
+   * Generate: gather the figures only GitHub search gives (ranks, commit hours,
+   * busiest repository) and wait for them. A minute at most; nothing to gather
+   * when done in the last day. The demo and shared pages are read-only: they use
+   * what is stored.
+   */
+  pulseGenerate: async (year: number): Promise<PulseGenerate> => {
+    if (isDemo() || isShared()) return get<PulseGenerate>(`/pulse/generate${query({ year })}`);
+    const res = await authFetch(`${apiRoot()}/pulse/generate${query({ year })}`, { method: "POST" });
+    if (!res.ok) throw await apiError(res);
+    let st = (await res.json()) as PulseGenerate;
+    const started = Date.now();
+    while (st.status === "running") {
+      if (Date.now() - started > 6 * 60_000) throw new ApiError("Gathering your year is taking unusually long.", 504);
+      await new Promise((r) => setTimeout(r, 2500));
+      st = await get<PulseGenerate>(`/pulse/generate${query({ year })}`);
+    }
+    if (st.status === "failed") throw new ApiError(st.error || "Couldn't gather your year.", 502);
+    return st;
+  },
 
   syncStatus: (signal?: AbortSignal) => get<SyncStatus>("/sync-status", signal),
 

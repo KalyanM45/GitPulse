@@ -37,9 +37,11 @@ STEPS = [
     ("following", "Following"),
     ("repos", "Repositories & traffic"),
     ("health", "Issues, pull requests & releases"),
+    ("cards", "Follower details"),
     ("contributions", "Contributions"),
-    ("pulse", "Year in Pulse"),
 ]
+# Year in Pulse is not part of a sync: its GitHub searches run only when someone
+# presses Generate on its page (start_pulse).
 
 # A running job reports progress on every step and every GitHub request (written
 # at most every _HEARTBEAT_EVERY). One that has reported nothing for _NO_PROGRESS_LIMIT
@@ -110,6 +112,9 @@ def run_audience_check() -> dict:
     try:
         followers = follower_service.sync_followers()
         following = following_service.sync_following()
+        # Follower details too, so new followers' emails and counts show within
+        # hours rather than at the next full sync.
+        followers |= _optional(follower_service.refresh_follower_cards)
     except requests.HTTPError as e:
         if is_unauthorized(e) and not mark_token_revoked(current(), e):
             raise GitHubHiccup("GitHub refused one request but still accepts the token.") from e
@@ -136,14 +141,11 @@ def _run_full_sync(progress: Callable[..., None]) -> dict:
     extras = _optional(repo_health_service.sync_health) | _optional(star_service.backfill_star_history)
     if not current().public_only:  # owner-only: not for a tracked profile
         extras |= _optional(profile_views_service.sync_profile_views)
-    extras |= _optional(follower_service.refresh_follower_cards)
+    progress("cards")
+    extras |= _optional(lambda: follower_service.refresh_follower_cards(
+        on_batch=lambda done, total, item: progress("cards", {"done": done, "total": total, "item": item})))
     progress("contributions")
     contrib = contributions_service.sync_contributions()
-    # Year in Pulse search figures take a minute of rate-limited searches, so the
-    # first sync skips them: the dashboard comes first, the next sync fills them in.
-    if sync_state.last_synced_at():
-        progress("pulse")
-        extras |= _optional(pulse_extras_service.sync_pulse_extras)
 
     # Stamped last, so it only moves when every step above actually finished.
     synced_at = sync_state.mark_synced(full=True)
@@ -418,6 +420,36 @@ def _invoke_worker(tenant: Tenant) -> None:
         InvocationType="Event",
         Payload=json.dumps(payload).encode(),
     )
+
+
+# ── Year in Pulse: Generate ─────────────────────────────────────────────────
+
+def start_pulse(tenant: Tenant, year: int) -> None:
+    """Gather the year's Year in Pulse figures in the background (the job was
+    claimed with pulse_extras_service.claim): the worker Lambda, or a thread."""
+    if SYNC_WORKER_FUNCTION:
+        import boto3
+
+        payload = {"task": "pulse_generate", "user_id": str(tenant.user_id), "year": year}
+        if tenant.token_owner:
+            payload["token_owner"] = str(tenant.token_owner)
+        boto3.client("lambda").invoke(FunctionName=SYNC_WORKER_FUNCTION, InvocationType="Event",
+                                      Payload=json.dumps(payload).encode())
+    else:
+        threading.Thread(target=run_pulse, args=(tenant.user_id, year, tenant.token_owner),
+                         name=f"pulse-{tenant.github_login}", daemon=True).start()
+
+
+def run_pulse(account, year: int, prefer=None) -> None:
+    """Worker entry point for Generate: the account's first usable token."""
+    from ..github_account import tenants_for_account
+
+    tenants = sorted(tenants_for_account(account), key=lambda t: t.token_owner != prefer)
+    if not tenants:
+        log.error("Year in Pulse: no usable token for %s.", account)
+        return
+    with use(tenants[0]):
+        pulse_extras_service.run_generate(year)
 
 
 def run_job(account, prefer=None) -> None:

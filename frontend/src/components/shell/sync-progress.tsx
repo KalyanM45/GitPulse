@@ -17,10 +17,10 @@ export function waitLabel(queue: SyncQueue | null | undefined, now = Date.now())
 }
 
 /** Share of a sync's time each step takes, measured on real syncs: the repositories
- * (several GitHub calls per repository) are nearly all of it; followers and following
- * take ~20 s, contributions a few seconds. Unknown steps count as 1. */
+ * (several GitHub calls per repository) are most of it; follower details ~20 s,
+ * followers and following ~15 s, contributions a few seconds. Unknown steps count as 1. */
 const STEP_WEIGHT: Record<string, number> = {
-  profile: 1, followers: 4, following: 1, repos: 90, health: 6, contributions: 4,
+  profile: 1, followers: 4, following: 1, repos: 75, health: 6, cards: 12, contributions: 4,
 };
 
 /** Where a running sync is: the step (of how many), how far into it, and the share
@@ -35,7 +35,8 @@ export function progressOf(job: SyncJob | null | undefined) {
   const w = (id: string) => STEP_WEIGHT[id] ?? 1;
   const total = steps.reduce((sum, s) => sum + w(s.id), 0);
   const before = steps.slice(0, Math.max(stepIndex, 0)).reduce((sum, s) => sum + w(s.id), 0);
-  const overall = total && stepIndex >= 0 ? (before + within * w(steps[stepIndex].id)) / total : 0;
+  // Never 100% while running: that is only for a sync that has finished.
+  const overall = total && stepIndex >= 0 ? Math.min((before + within * w(steps[stepIndex].id)) / total, 0.99) : 0;
   return { steps, stepIndex, step: stepIndex >= 0 ? steps[stepIndex] : undefined, detail, overall };
 }
 

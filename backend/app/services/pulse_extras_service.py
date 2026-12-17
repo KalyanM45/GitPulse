@@ -1,7 +1,8 @@
 """Year in Pulse extras: the figures only GitHub search can give.
 
 The recap itself (pulse_service) never calls GitHub. What it cannot work out from
-stored data is gathered here once a day during a sync and kept per year:
+stored data is gathered here, only when someone presses Generate on the Year in
+Pulse page (never during a sync), and kept per year:
 
 - account: the account's id and the newest id on GitHub, for "you were user #N".
 - ranks: places by followers (world, country, region) and the top repository's
@@ -10,7 +11,9 @@ stored data is gathered here once a day during a sync and kept per year:
   search. A finished month is stored and never searched again.
 - busiest_repo: the public repository with the most commits in the year.
 
-Search allows 30 requests a minute, so github_service spaces the requests out.
+Search allows 30 requests a minute, so github_service spaces the requests out,
+and gathering takes about a minute: longer than a web request may wait. So Generate
+starts a background job (sync_runner.start_pulse) and the page polls its status.
 """
 
 import logging
@@ -28,9 +31,11 @@ log = logging.getLogger(__name__)
 REFRESH = timedelta(hours=20)
 NEWEST_TTL = timedelta(days=7)
 PAGES_PER_MONTH = 2  # 200 commits a month is plenty to see the hours someone keeps
-# Commit search also has a stricter, unannounced limit on bursts, so a sync looks
-# at a few months at most and the rest follow in the next syncs.
-MONTHS_PER_SYNC = 6
+# Commit search also has a stricter, unannounced limit on bursts: a refused search
+# stops there and keeps the months already fetched; the next Generate goes on.
+MONTHS_PER_RUN = 12
+# A Generate job that has made no GitHub request for this long has died.
+_STALL = timedelta(minutes=5)
 MIN_REPO_STARS = 10  # below this a repository rank says little
 TOP_SHARE = 0.1      # country and region ranks are only worked out for the top tenth
 
@@ -123,7 +128,7 @@ def _month_end(year: int, m: int) -> date:
 
 
 def _hours(login: str, year: int, months: dict, today: date) -> dict:
-    """Fill in commits per hour for months not stored as finished, a few per sync.
+    """Fill in commits per hour for months not stored as finished.
     A refused search stops here and keeps the months already fetched."""
     searched = 0
     for m in range(1, 13):
@@ -133,7 +138,7 @@ def _hours(login: str, year: int, months: dict, today: date) -> dict:
         key = f"{m:02d}"
         if (months.get(key) or {}).get("complete"):
             continue
-        if searched >= MONTHS_PER_SYNC:
+        if searched >= MONTHS_PER_RUN:
             break
         end = min(_month_end(year, m), today)
         searched += 1
@@ -200,23 +205,76 @@ def _unauthorized(e: Exception) -> bool:
     return getattr(resp, "status_code", None) == 401
 
 
-def sync_pulse_extras() -> dict:
-    """Refresh this year's extras at most once a day, and gather last year's once."""
+def needs_refresh(year: int) -> bool:
+    """Whether Generate has anything to gather for the year: this year's figures
+    once they're a day old, a past year's until every month is in."""
     db = get_db()
-    today = ins._today()
-    done = []
-    for year in (today.year, today.year - 1):
-        doc = db["pulse_extras"].find_one({"year": year}) or {}
+    if not db["contributions"].find_one({"year": year}, {"_id": 1}):
+        return False  # no activity stored for that year
+    doc = db["pulse_extras"].find_one({"year": year}) or {}
+    if year < ins._today().year:
         months = doc.get("months") or {}
-        if year < today.year and doc and len(months) == 12 and all(m.get("complete") for m in months.values()):
-            continue  # a finished year, gathered in full
-        if year == today.year and _fresh(doc.get("fetched_at"), REFRESH):
-            continue
-        if not db["contributions"].find_one({"year": year}, {"_id": 1}):
-            continue  # no activity stored for that year
-        _refresh(db, year, doc, today)
-        done.append(year)
-    return {"pulse_extras": done} if done else {}
+        return not (doc and len(months) == 12 and all(m.get("complete") for m in months.values()))
+    return not _fresh(doc.get("fetched_at"), REFRESH)
+
+
+def _iso(dt):
+    dt = _utc(dt)
+    return dt.isoformat() if isinstance(dt, datetime) else None
+
+
+def generate_status(year: int) -> dict:
+    """The year's Generate job: "running", "failed", or "done" when there is
+    nothing (more) to gather. "idle" means Generate would search GitHub."""
+    db = get_db()
+    job = db["pulse_jobs"].find_one({"year": year}) or {}
+    doc = db["pulse_extras"].find_one({"year": year}, {"fetched_at": 1}) or {}
+    status, error = job.get("status"), job.get("error")
+    if status == "running" and not _fresh(job.get("progress_at") or job.get("started_at"), _STALL):
+        status, error = "failed", "Gathering stopped. Press Generate to try again."
+    if status != "running" and status != "failed":
+        status = "idle" if needs_refresh(year) else "done"
+    return {"year": year, "status": status, "error": error if status == "failed" else None,
+            "generated_at": _iso(doc.get("fetched_at"))}
+
+
+def claim(year: int) -> bool:
+    """Mark the year's job running; False when there's nothing to gather or a
+    job is already running (both: the page just polls)."""
+    if generate_status(year)["status"] in ("running", "done"):
+        return False
+    now = datetime.now(timezone.utc)
+    get_db()["pulse_jobs"].update_one(
+        {"year": year},
+        {"$set": {"status": "running", "started_at": now, "progress_at": now, "finished_at": None, "error": None}},
+        upsert=True)
+    return True
+
+
+def run_generate(year: int) -> None:
+    """The background job: gather the year's figures, recording how it went."""
+    jobs = get_db()["pulse_jobs"]
+    last = [datetime.now(timezone.utc)]
+
+    def beat() -> None:
+        now = datetime.now(timezone.utc)
+        if now - last[0] >= timedelta(seconds=15):
+            last[0] = now
+            jobs.update_one({"year": year}, {"$set": {"progress_at": now}})
+
+    hook = gh.on_request.set(beat)
+    try:
+        doc = get_db()["pulse_extras"].find_one({"year": year}) or {}
+        _refresh(get_db(), year, doc, ins._today())
+        jobs.update_one({"year": year}, {"$set": {"status": "done", "finished_at": datetime.now(timezone.utc)}})
+    except Exception as e:
+        log.exception("Year in Pulse: Generate failed for %s.", year)
+        message = ("GitHub no longer accepts GitPulse's access. Reconnect your GitHub account."
+                   if _unauthorized(e) else "Couldn't gather your year from GitHub. Please try again.")
+        jobs.update_one({"year": year}, {"$set": {"status": "failed", "error": message,
+                                                  "finished_at": datetime.now(timezone.utc)}})
+    finally:
+        gh.on_request.reset(hook)
 
 
 # ── Reading, for the recap ─────────────────────────────────────────────────

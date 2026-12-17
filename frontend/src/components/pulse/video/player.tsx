@@ -17,6 +17,8 @@ import { buildPlan, H, W } from "./timeline";
 // Videos already made this visit, by account and year: leaving the page and
 // coming back, or pressing another button, never renders it again.
 const made = new Map<string, VideoFile>();
+// Soundtracks composed this visit, the same way: composed once, after Generate.
+const scores = new Map<string, AudioBuffer>();
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -83,10 +85,14 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
   // The soundtrack, composed for this recap.
   useEffect(() => {
     let live = true;
-    setAudio(null);
+    setAudio(scores.get(cacheKey) ?? null);
     setFile(made.get(cacheKey) ?? null);
+    if (scores.has(cacheKey)) return;
     renderScore(plan)
-      .then((b) => live && setAudio(b))
+      .then((b) => {
+        scores.set(cacheKey, b);
+        if (live) setAudio(b);
+      })
       .catch(() => live && setStatus("Couldn't make the soundtrack in this browser."));
     return () => {
       live = false;
