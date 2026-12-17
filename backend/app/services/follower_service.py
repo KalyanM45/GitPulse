@@ -533,13 +533,17 @@ def get_stats() -> dict:
 
 _CARD_MAX_AGE = timedelta(days=30)
 _CARD_BATCH = 250
+# Raised when a card gains fields, so records read before then are read again
+# (oldest first, a batch a sync) instead of waiting out the month.
+_CARD_VERSION = 2
 
 
 def refresh_follower_cards(now: datetime | None = None, limit: int = _CARD_BATCH) -> dict:
     now = now or datetime.now(timezone.utc)
     col = _snapshots_col()
     stale = list(col.find(
-        {"$or": [{"card_at": {"$exists": False}}, {"card_at": {"$lt": now - _CARD_MAX_AGE}}]},
+        {"$or": [{"card_at": {"$exists": False}}, {"card_at": {"$lt": now - _CARD_MAX_AGE}},
+                 {"card_v": {"$ne": _CARD_VERSION}}]},
         {"_id": 0, "login": 1},
     ).sort("card_at", 1).limit(limit))
     logins = [d["login"] for d in stale if d.get("login")]
@@ -552,7 +556,7 @@ def refresh_follower_cards(now: datetime | None = None, limit: int = _CARD_BATCH
             continue  # GitHub didn't answer for them this time: asked again next sync.
         card = cards[login.lower()]
         # A missing account still gets a date, so it isn't asked about every sync.
-        updates.append(({"login": login}, {"$set": {**(card or {"followers_count": None, "commits_year": None}), "card_at": now}}))
+        updates.append(({"login": login}, {"$set": {**(card or {"followers_count": None, "commits_year": None}), "card_at": now, "card_v": _CARD_VERSION}}))
     col.bulk_update(updates)
     return {"follower_cards": len(updates)}
 

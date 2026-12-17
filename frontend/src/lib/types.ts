@@ -45,6 +45,16 @@ export interface GitHubUser {
   you_follow?: boolean;
   /** On following rows: they follow you back. */
   follows_you?: boolean;
+  /** On followers rows, read from their public profile during syncs (may be missing). */
+  followers_count?: number | null;
+  /** Public commits in the last 12 months. */
+  commits_year?: number | null;
+  company?: string | null;
+  location?: string | null;
+  /** Only when they made it public on their GitHub profile. */
+  email?: string | null;
+  following_count?: number | null;
+  public_repos?: number | null;
 }
 
 /** A follower with the most followers of their own. */

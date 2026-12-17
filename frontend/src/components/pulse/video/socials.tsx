@@ -30,9 +30,9 @@ export const SOCIALS: Social[] = [
   { key: "whatsapp", name: "WhatsApp", path: siWhatsapp.path, url: (t, l) => `https://wa.me/?text=${e(`${t} ${l}`)}` },
 ];
 
-export function SocialRow({ onPick, disabled }: { onPick: (s: Social) => void; disabled?: boolean }) {
+export function SocialRow({ onPick, disabled, className }: { onPick: (s: Social) => void; disabled?: boolean; className?: string }) {
   return (
-    <div className="flex flex-wrap justify-center gap-2">
+    <div className={cn("flex flex-wrap justify-center gap-2", className)}>
       {SOCIALS.map((s) => (
         <button
           key={s.key}

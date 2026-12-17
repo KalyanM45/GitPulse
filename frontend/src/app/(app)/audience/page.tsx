@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, ExternalLink, PartyPopper, SearchX, UserRound, Users } from "lucide-react";
+import { ArrowLeftRight, ExternalLink, Mail, PartyPopper, SearchX, UserRound, Users } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { HistoryDrawer } from "@/components/audience/history-drawer";
@@ -58,6 +58,47 @@ const EXPLAIN: Record<AudienceView, string> = {
   repeat: "People who followed and unfollowed you more than once. Most changes first.",
   unfollowed: "People who unfollowed you and haven't come back.",
 };
+
+/** The middle of a follower row: their public email, then small chips for
+ * followers, following and repositories, from the public profile GitPulse reads
+ * during syncs. Empty until it's been read. */
+function AboutCell({ row }: { row: AudienceRow }) {
+  if (isEvent(row) || isRepeat(row)) return null;
+  const chips = (
+    [
+      [row.followers_count, "follower", "followers"],
+      [row.following_count, "following", "following"],
+      [row.public_repos, "repo", "repos"],
+    ] as const
+  ).filter(([n]) => typeof n === "number");
+  if (!row.email && !chips.length) return <span className="text-[12.5px] text-ink-3/60">—</span>;
+  return (
+    <div className="min-w-0 space-y-1.5">
+      {row.email && (
+        <a
+          href={`mailto:${row.email}`}
+          onClick={(e) => e.stopPropagation()}
+          className="flex w-fit max-w-full items-center gap-1.5 truncate text-[12.5px] text-ink-2 hover:text-ink hover:underline"
+        >
+          <Mail className="size-3 shrink-0 text-ink-3" />
+          <span className="truncate">{row.email}</span>
+        </a>
+      )}
+      {chips.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {chips.map(([n, one, many]) => (
+            <span
+              key={many}
+              className="rounded-[4px] border border-hairline bg-white/[0.03] px-1.5 py-px text-[11px] leading-[16px] text-ink-3"
+            >
+              <span className="tabular-nums text-ink-2">{comma(n!)}</span> {n === 1 ? one : many}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function times(n: number) {
   return n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
@@ -262,7 +303,7 @@ export default function AudiencePage() {
   const stats = useFollowerStats();
   const statsFailed = stats.isError && !stats.data;
   // Growth follows its own range; the lists below are always "now".
-  const [range, setRange] = useState<InsightRange>(90);
+  const [range, setRange] = useState<InsightRange>(0);
   const insights = useInsights(range);
   const [notableBy, setNotableBy] = useState<NotableBy>("followers");
   const notable = useNotableFollowers(notableBy);
@@ -312,6 +353,9 @@ export default function AudiencePage() {
       cell: (row) => <UserCell row={row} />,
     },
     ...repeatColumns,
+    ...(view === "followers"
+      ? [{ id: "about", header: "About", minWidth: 220, cell: (row: AudienceRow) => <AboutCell row={row} /> }]
+      : []),
     // No status column: the tab already says what these rows are. Repeating
     // "Follower" on all 1,217 rows of the Followers tab is pure noise.
     {

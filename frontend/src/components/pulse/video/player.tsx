@@ -14,6 +14,10 @@ import { renderScore } from "./score";
 import { SocialRow, type Social } from "./socials";
 import { buildPlan, H, W } from "./timeline";
 
+// Videos already made this visit, by account and year: leaving the page and
+// coming back, or pressing another button, never renders it again.
+const made = new Map<string, VideoFile>();
+
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 /**
@@ -22,6 +26,7 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
  */
 export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Profile }) {
   const plan = useMemo(() => buildPlan(recap), [recap]);
+  const cacheKey = `${recap.login}:${recap.year}:${recap.through}`;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [assets, setAssets] = useState<Assets | null>(null);
   const [audio, setAudio] = useState<AudioBuffer | null>(null);
@@ -30,7 +35,7 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
   const [started, setStarted] = useState(false);
   const [muted, setMuted] = useState(false);
   const [exporting, setExporting] = useState<number | null>(null);
-  const [file, setFile] = useState<VideoFile | null>(null);
+  const [file, setFile] = useState<VideoFile | null>(() => made.get(cacheKey) ?? null);
   const [status, setStatus] = useState<string | null>(null);
   const [pending, setPending] = useState<{ name: string; url: string } | null>(null);
 
@@ -79,14 +84,14 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
   useEffect(() => {
     let live = true;
     setAudio(null);
-    setFile(null);
+    setFile(made.get(cacheKey) ?? null);
     renderScore(plan)
       .then((b) => live && setAudio(b))
       .catch(() => live && setStatus("Couldn't make the soundtrack in this browser."));
     return () => {
       live = false;
     };
-  }, [plan]);
+  }, [plan, cacheKey]);
 
   // Paint one frame at a lower resolution for the screen.
   const paint = useCallback(
@@ -206,6 +211,7 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
     setStatus(null);
     try {
       const f = await renderVideo(plan, assets, audio, setExporting, ctl.signal);
+      made.set(cacheKey, f);
       setFile(f);
       return f;
     } catch (e) {
@@ -249,14 +255,14 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
     if (f && !(await nativeShare(f))) await download();
   };
 
-  // Sites can't take a video through a link, so on phones the share sheet hands
-  // the file to the app; on a computer the video is saved, the caption copied
-  // and the site's composer opened.
+  // Sites can't take a video through a link. Where the browser can share files
+  // (phones, and Chrome, Edge and Safari on computers) the share sheet hands the
+  // video itself to the app; elsewhere the video is saved, the caption copied and
+  // the site's composer opened.
   const post = async (s: Social) => {
     const f = await make();
     if (!f) return;
-    const touch = window.matchMedia("(pointer: coarse)").matches;
-    if (touch && (await nativeShare(f))) return;
+    if (await nativeShare(f)) return;
     const text = shareText(recap);
     const link = `${PROD_URL}?utm_source=pulse_${s.key}`;
     save(f);
@@ -279,7 +285,8 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
   const busy = exporting !== null;
 
   return (
-    <div className="mx-auto w-full max-w-[380px] space-y-3">
+    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
+    <div className="mx-auto w-full max-w-[400px] space-y-3">
       <div className="relative overflow-hidden rounded-[28px] border border-hairline bg-black shadow-2xl shadow-indigo-950/40">
         <canvas
           ref={canvas}
@@ -340,7 +347,18 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+    </div>
+
+    <div className="space-y-6 rounded-panel border border-hairline bg-surface p-6 lg:sticky lg:top-20">
+      <div className="space-y-1.5">
+        <h2 className="text-lg font-semibold tracking-tight text-ink">Share your year</h2>
+        <p className="text-[13.5px] leading-relaxed text-ink-3">
+          A {fmt(plan.duration)} vertical video with its own soundtrack, sized for Reels, Shorts, TikTok, LinkedIn and X.
+          It&apos;s made once on your device; nothing is uploaded.
+        </p>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
         <button
           onClick={download}
           disabled={!ready || busy}
@@ -356,20 +374,29 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
           <Share2 className="size-4" /> Share video
         </button>
       </div>
-      <SocialRow onPick={(s) => void post(s)} disabled={!ready || busy} />
-      {status && (
-        <p className="px-1 text-center text-[12.5px] text-ink-3" aria-live="polite">
-          {status}
-          {pending && (
-            <>
-              {" "}
-              <a href={pending.url} target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline underline-offset-2">
-                Open {pending.name}
-              </a>
-            </>
-          )}
-        </p>
-      )}
+
+      <div className="space-y-3 border-t border-hairline pt-5">
+        <div className="space-y-0.5">
+          <p className="text-[12.5px] font-medium text-ink-2">Share it on your socials</p>
+          <p className="text-[12px] text-ink-3">Pick a network and post your video there.</p>
+        </div>
+        <SocialRow onPick={(s) => void post(s)} disabled={!ready || busy} className="justify-start" />
+      </div>
+
+      <p className="min-h-4 text-[12.5px] text-ink-3" aria-live="polite">
+        {busy
+          ? `Making your video… ${Math.round(exporting! * 100)}%`
+          : status ?? (file ? "Your video is ready: downloads and shares are instant." : "The video is made the first time you download or share it, in about a minute.")}
+        {pending && !busy && (
+          <>
+            {" "}
+            <a href={pending.url} target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline underline-offset-2">
+              Open {pending.name}
+            </a>
+          </>
+        )}
+      </p>
+    </div>
     </div>
   );
 }

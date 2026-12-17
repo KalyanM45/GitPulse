@@ -232,8 +232,10 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
             {user ? (
               <Tooltip content={`Signed in as ${user.email}. Sign out`}>
-                <Button variant="ghost" size="icon" onClick={() => signOut()} aria-label="Sign out">
-                  <LogOut className="size-4" />
+                <Button variant="ghost" size="sm" onClick={() => signOut()} className="gap-2">
+                  <LogOut className="size-3.5" />
+                  <span className="hidden sm:inline">Sign out</span>
+                  <span className="sr-only sm:hidden">Sign out</span>
                 </Button>
               </Tooltip>
             ) : (

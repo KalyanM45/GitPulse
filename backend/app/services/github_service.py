@@ -383,7 +383,8 @@ def fetch_user_profiles(logins: list[str]) -> dict[str, str]:
 
 def _user_cards_batch(chunk: list[str], token: str | None) -> dict[str, dict | None]:
     fields = " ".join(
-        f"u{n}: user(login: {json.dumps(login)}) {{ login company location followers {{ totalCount }}"
+        f"u{n}: user(login: {json.dumps(login)}) {{ login company location email followers {{ totalCount }}"
+        f" following {{ totalCount }} repositories(ownerAffiliations: OWNER, privacy: PUBLIC) {{ totalCount }}"
         f" contributionsCollection {{ totalCommitContributions }} }}"
         for n, login in enumerate(chunk)
     )
@@ -409,6 +410,10 @@ def _user_cards_batch(chunk: list[str], token: str | None) -> dict[str, dict | N
                 "commits_year": ((v.get("contributionsCollection") or {}).get("totalCommitContributions")) or 0,
                 "company": (v.get("company") or "").strip(),
                 "location": (v.get("location") or "").strip(),
+                # Only the email they made public on their profile; empty otherwise.
+                "email": (v.get("email") or "").strip(),
+                "following_count": ((v.get("following") or {}).get("totalCount")) or 0,
+                "public_repos": ((v.get("repositories") or {}).get("totalCount")) or 0,
             }
         elif f"u{n}" in missing:
             cards[login.lower()] = None
@@ -417,7 +422,8 @@ def _user_cards_batch(chunk: list[str], token: str | None) -> dict[str, dict | N
 
 def fetch_user_cards(logins: list[str], token: str | None = None) -> dict[str, dict | None]:
     """Public profile figures for many users at once (GraphQL aliases): follower
-    count, company, location and public commits in the last 12 months. Keyed by
+    and following counts, public repositories, company, location, public email and
+    public commits in the last 12 months. Keyed by
     the login asked for, lower-cased; None for an account that no longer exists.
     A user GitHub couldn't answer for this time is left out, to be asked again.
 

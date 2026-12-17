@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { AttentionPanel, HygienePanel, OpenWorkStrip } from "@/components/dashboard/health";
+import { StandingStrip } from "@/components/dashboard/standing";
 import { ContributionHeatmap } from "@/components/dashboard/heatmap";
 import {
   HighlightsPanel,
@@ -35,6 +36,7 @@ import { useBasePath } from "@/lib/paths";
 import type { InsightRange } from "@/lib/types";
 import {
   useAttention,
+  usePulse,
   useContributionYear,
   useContributions,
   useInsights,
@@ -58,6 +60,8 @@ export default function DashboardPage() {
   const base = useBasePath();
   const repos = useReposOverview();
   const attention = useAttention();
+  // Ranks and account age, gathered by the sync for Year in Pulse.
+  const pulse = usePulse(undefined);
   const contrib = useContributions();
   // One range for the whole page: every figure and chart that can follow it does.
   // (Referrers and popular pages can't: GitHub keeps only 14 days of them.)
@@ -86,7 +90,7 @@ export default function DashboardPage() {
   // Counter readings with a day's gain behind them; the first read is only a baseline.
   const pvDays = pv?.series.filter((d) => d.views != null).length ?? 0;
   // Only headline reach for the chosen range. Day-to-day checks (replies, open
-  // PRs, upkeep) live in "Needs attention", just below.
+  // PRs, upkeep) live in "Needs attention", at the bottom.
   // Recorded points only: a gap is not a zero, so it isn't drawn as one.
   const nums = (xs: (number | null | undefined)[] | undefined) =>
     (xs ?? []).filter((v): v is number => typeof v === "number");
@@ -178,20 +182,6 @@ export default function DashboardPage() {
         </QueryGate>
       </div>
 
-      <Section title="Needs attention" description="What is waiting on you, and what could use a tidy-up">
-        <QueryGate queries={[attention]} what="what needs your attention">
-          <OpenWorkStrip data={attention.data} loading={attention.isLoading} />
-        </QueryGate>
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-          <QueryGate queries={[attention]} what="issues and pull requests waiting on you" compact>
-            <AttentionPanel data={attention.data} loading={attention.isLoading} />
-          </QueryGate>
-          <QueryGate queries={[repos]} what="repository upkeep" compact>
-            <HygienePanel data={repos.data?.hygiene} loading={repos.isLoading} />
-          </QueryGate>
-        </div>
-      </Section>
-
       <Section title="Trends" description={`How things moved ${within}`}>
         <QueryGate queries={[insights]} what="your trends">
           <TrendsPanels
@@ -258,6 +248,26 @@ export default function DashboardPage() {
         <QueryGate queries={[insights]} what="your contribution rhythm" compact>
           <RhythmPanel data={insights.data} loading={insights.isLoading} />
         </QueryGate>
+      </Section>
+
+      <Section title="Standing" description="Where you rank on GitHub. Ranks are counted with GitHub search, so close, not exact">
+        <QueryGate queries={[pulse]} what="your ranks" compact>
+          <StandingStrip recap={pulse.data} loading={pulse.isLoading} />
+        </QueryGate>
+      </Section>
+
+      <Section title="Needs attention" description="What is waiting on you, and what could use a tidy-up">
+        <QueryGate queries={[attention]} what="what needs your attention">
+          <OpenWorkStrip data={attention.data} loading={attention.isLoading} />
+        </QueryGate>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <QueryGate queries={[attention]} what="issues and pull requests waiting on you" compact>
+            <AttentionPanel data={attention.data} loading={attention.isLoading} />
+          </QueryGate>
+          <QueryGate queries={[repos]} what="repository upkeep" compact>
+            <HygienePanel data={repos.data?.hygiene} loading={repos.isLoading} />
+          </QueryGate>
+        </div>
       </Section>
 
     </div>

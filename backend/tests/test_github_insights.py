@@ -231,7 +231,7 @@ def test_notable_followers_refresh_in_batches_and_rank_by_reach(monkeypatch, acc
     for gid, login in [(1, "Big"), (2, "small"), (3, "gone"), (4, "fresh"), (5, "busy")]:
         db["follower_snapshots"].insert_one({"github_id": gid, "login": login, "captured_at": NOW})
     # Read 3 days ago: not due again for a month.
-    db["follower_snapshots"].update_one({"login": "fresh"}, {"$set": {"followers_count": 9, "card_at": NOW - timedelta(days=3)}})
+    db["follower_snapshots"].update_one({"login": "fresh"}, {"$set": {"followers_count": 9, "card_at": NOW - timedelta(days=3), "card_v": follower_service._CARD_VERSION}})
     asked = []
 
     def fake(logins):
@@ -245,6 +245,7 @@ def test_notable_followers_refresh_in_batches_and_rank_by_reach(monkeypatch, acc
     assert follower_service.refresh_follower_cards(NOW) == {"follower_cards": 3}
     assert sorted(asked) == ["Big", "busy", "gone", "small"]
     assert "card_at" not in db["follower_snapshots"].find_one({"login": "busy"})
+    assert db["follower_snapshots"].find_one({"login": "Big"})["card_v"] == follower_service._CARD_VERSION
     # A deleted account is dated too, so it isn't asked about on every sync.
     assert db["follower_snapshots"].find_one({"login": "gone"})["card_at"] is not None
 

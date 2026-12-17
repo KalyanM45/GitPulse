@@ -258,12 +258,16 @@ function Panel({ onNavigate, onClose }: { onNavigate?: () => void; onClose?: () 
 
   return (
     <>
-      <div className="flex h-14 shrink-0 items-center justify-between pr-3">
-        <Link href="/" className="flex items-center gap-2.5 px-5" aria-label="GitPulse home">
+      {/* Left-aligned with the profile and nav below; the DEV mark sits at the far
+          end so the wordmark reads cleanly. */}
+      <div className="flex h-14 shrink-0 items-center gap-2 pr-3">
+        <Link href="/" className="flex items-center gap-2.5 pl-[22px]" aria-label="GitPulse home">
           <LogoMark />
           <span className="text-[14px] font-semibold text-ink">GitPulse</span>
-          <DevBadge />
         </Link>
+        <span className="ml-auto">
+          <DevBadge />
+        </span>
         {onClose && (
           <button
             onClick={onClose}
