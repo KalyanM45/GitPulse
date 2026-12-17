@@ -167,6 +167,9 @@ function PulseCard({ onNavigate }: { onNavigate?: () => void }) {
   const month = now.getMonth();
   const recap = month === 11 || month === 0;
   const year = month === 0 ? now.getFullYear() - 1 : now.getFullYear();
+  // Someone else's dashboard (demo, shared page): the recap is theirs, so invite
+  // the visitor to make their own.
+  const visitor = base !== "";
 
   return (
     <Link
@@ -187,10 +190,14 @@ function PulseCard({ onNavigate }: { onNavigate?: () => void }) {
         <span className="ml-auto font-mono text-[10.5px] text-ink-3">{year}</span>
       </div>
       <p className="mt-1.5 text-[11.5px] leading-snug text-ink-3">
-        {recap ? `Your ${year} recap is ready: a one-minute video to share.` : `Your ${year} so far, as a video to share.`}
+        {visitor
+          ? `Sign in to make your own ${year} recap: a one-minute video to share.`
+          : recap
+            ? `Your ${year} recap is ready: a one-minute video to share.`
+            : `Your ${year} so far, as a video to share.`}
       </p>
       <span className="mt-2 inline-flex items-center gap-1 text-[11.5px] font-medium text-indigo-lift">
-        {recap ? "Watch it" : "Open"}
+        {visitor ? "Make yours" : recap ? "Watch it" : "Open"}
         <ArrowUpRight className="size-3 transition-transform group-hover:translate-x-px group-hover:-translate-y-px" />
       </span>
     </Link>

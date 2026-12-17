@@ -152,3 +152,11 @@ def test_demo_insights_leave_out_private_repos(client):
     assert out["sources"]["referrers"] == []
     assert client.get("/demo/api/insights?days=13").status_code == 422
     assert owner
+
+
+def test_year_in_pulse_is_not_served_on_the_demo(client):
+    """The recap is the owner's own: the demo neither shows it nor generates it."""
+    for path in ("/demo/api/pulse", "/demo/api/pulse?year=2026", "/demo/api/pulse/generate"):
+        assert client.get(path).status_code == 404, path
+        assert client.get(path, headers={}).status_code == 404, path  # anonymous too
+    assert client.post("/demo/api/pulse/generate").status_code in (403, 404, 405)
