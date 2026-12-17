@@ -7,7 +7,7 @@
  */
 
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
-import { TipBox, axisProps } from "@/components/dashboard/charts";
+import { TipBox, axisProps, gridProps, useTickInterval } from "@/components/dashboard/charts";
 import type { AdminInsights, AdminMetrics } from "@/lib/auth";
 import { ACCENT, CHART_INK } from "@/lib/chart-palette";
 import { comma, dayLabel, minutesLabel, monthLabel } from "@/lib/format";
@@ -25,12 +25,13 @@ function fmt(metric: DailyMetric, v: number) {
 }
 
 export function DailyChart({ data, metric }: { data: AdminInsights["daily"]; metric: DailyMetric }) {
+  const every = useTickInterval(data.length);
   return (
     <div className="h-60 min-w-0 px-4 pb-4">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} barCategoryGap="22%" margin={{ top: 12, right: 16, left: 4, bottom: 0 }}>
-          <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
-          <XAxis dataKey="day" {...axisProps} tickFormatter={(v: string) => dayLabel(v)} minTickGap={48} tickMargin={10} />
+          <CartesianGrid {...gridProps} />
+          <XAxis dataKey="day" {...axisProps} tickFormatter={(v: string) => dayLabel(v)} interval={every} tickMargin={10} />
           <YAxis
             {...axisProps}
             width={44}
@@ -73,7 +74,7 @@ export function MonthlyChart({ data, metric }: { data: AdminMetrics["monthly"]; 
     <div className="h-60 min-w-0 px-4 pb-4">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} barCategoryGap="22%" margin={{ top: 12, right: 16, left: 4, bottom: 0 }}>
-          <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
+          <CartesianGrid {...gridProps} />
           <XAxis dataKey="month" {...axisProps} tickFormatter={(v: string) => monthLabel(v)} tickMargin={10} />
           <YAxis {...axisProps} width={44} tickMargin={6} allowDecimals={false} tickCount={4} tickFormatter={show} />
           <RTooltip
@@ -110,7 +111,7 @@ export function HoursChart({ data }: { data: AdminInsights["hours"] }) {
     <div className="h-60 min-w-0 px-4 pb-4">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} barCategoryGap="18%" margin={{ top: 12, right: 12, left: 4, bottom: 0 }}>
-          <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
+          <CartesianGrid {...gridProps} />
           <XAxis dataKey="hour" {...axisProps} tickFormatter={hourLabel} interval={5} tickMargin={10} />
           <YAxis {...axisProps} width={44} tickMargin={6} allowDecimals={false} tickCount={4} tickFormatter={minutesLabel} />
           <RTooltip

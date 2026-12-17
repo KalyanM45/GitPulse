@@ -1,6 +1,7 @@
 import type {
   PulseGenerate,
   PulseRecap,
+  Ranks,
   Attention,
   ContributionsByRepo,
   ContributionsSummary,
@@ -209,6 +210,8 @@ export const api = {
 
   insights: (days: InsightRange, signal?: AbortSignal) =>
     get<Insights>(`/insights?days=${days}`, signal),
+
+  ranks: (signal?: AbortSignal) => get<Ranks>("/ranks", signal),
 
   pulse: (year: number | undefined, signal?: AbortSignal) =>
     get<PulseRecap>(`/pulse${query({ year })}`, signal),

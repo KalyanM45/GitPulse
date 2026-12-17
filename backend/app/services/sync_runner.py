@@ -26,7 +26,7 @@ from .. import database, metrics
 from ..config import SYNC_WORKER_FUNCTION
 from ..tenant import Tenant, current, use
 from . import contributions_service, follower_service, following_service, github_service
-from . import profile_service, profile_views_service, pulse_extras_service, repo_health_service, repo_service, star_service, sync_state
+from . import profile_service, profile_views_service, pulse_extras_service, rank_service, repo_health_service, repo_service, star_service, sync_state
 from . import sync_log
 
 log = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ STEPS = [
     ("health", "Issues, pull requests & releases"),
     ("cards", "Follower details"),
     ("contributions", "Contributions"),
+    ("ranks", "Ranks"),
 ]
 # Year in Pulse is not part of a sync: its GitHub searches run only when someone
 # presses Generate on its page (start_pulse).
@@ -146,6 +147,9 @@ def _run_full_sync(progress: Callable[..., None]) -> dict:
         on_batch=lambda done, total, item: progress("cards", {"done": done, "total": total, "item": item})))
     progress("contributions")
     contrib = contributions_service.sync_contributions()
+    # GitHub search, once a day (skipped when done in the last 20 hours).
+    progress("ranks")
+    extras |= _optional(rank_service.sync_ranks)
 
     # Stamped last, so it only moves when every step above actually finished.
     synced_at = sync_state.mark_synced(full=True)

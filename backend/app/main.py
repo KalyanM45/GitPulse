@@ -20,6 +20,7 @@ from .routes.settings import router as settings_router
 from .routes.contributions import router as contributions_router
 from .routes.insights import router as insights_router
 from .routes.pulse import router as pulse_router
+from .routes.ranks import router as ranks_router
 from .routes.followers import router as followers_router
 from .routes.repos import router as repos_router
 from .routes.tracked import router as tracked_router
@@ -114,18 +115,19 @@ app.include_router(repos_router, dependencies=_protected)
 app.include_router(contributions_router, dependencies=_protected)
 app.include_router(insights_router, dependencies=_protected)
 app.include_router(pulse_router, dependencies=_protected)
+app.include_router(ranks_router, dependencies=_protected)
 
 # Public read-only demo: the same read endpoints again under /demo/api/*, scoped
 # to the demo account and limited to GET (see demo.py).
 _demo = [Depends(require_demo_tenant)]
-for _router in (followers_router, repos_router, contributions_router, insights_router, pulse_router):
+for _router in (followers_router, repos_router, contributions_router, insights_router, pulse_router, ranks_router):
     app.include_router(_router, prefix="/demo", dependencies=_demo)
 
 
 # Shared pages of tracked profiles: the same read endpoints under /shared/api/*,
 # scoped by the link's token and access code (see tracked.py).
 _shared = [Depends(require_share_tenant)]
-for _router in (followers_router, repos_router, contributions_router, insights_router, pulse_router):
+for _router in (followers_router, repos_router, contributions_router, insights_router, pulse_router, ranks_router):
     app.include_router(_router, prefix="/shared", dependencies=_shared)
 
 

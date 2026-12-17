@@ -508,7 +508,8 @@ export interface Insights {
     total: number | null;
     gained: number;
     previous_gained: number | null;
-    series: { date: string; views: number | null }[];
+    /** views: gained that day; count: the counter after that day's read (older APIs leave it out). */
+    series: { date: string; views: number | null; count?: number | null }[];
     buckets: { start: string; end: string; views: number | null }[];
     tracking_since: string | null;
   };
@@ -613,4 +614,38 @@ export interface PulseRecap {
   } | null;
   repositories: { created: number; languages: { name: string; share: number }[] };
   archetype: { key: PulseArchetype; reason: string };
+}
+
+/** Places on GitHub (1 = first), from GitHub search counts: close, not exact. */
+export interface RankPlace {
+  name: string;
+  rank: number;
+  /** Accounts in that place, for a share */
+  users?: number;
+}
+
+export interface Ranks {
+  /** When the sync last gathered them (once a day), or null before the first time */
+  fetched_at: string | null;
+  followers: {
+    count: number;
+    world: number;
+    users: number;
+    country: RankPlace | null;
+    region: RankPlace | null;
+  } | null;
+  /** Up to three public repositories with enough stars, most starred first */
+  repos: { name: string; stars: number; world: number; language: RankPlace | null }[];
+  account: { id: number; created_at: string; newest_id: number } | null;
+  /** One row a day, oldest first */
+  history: {
+    day: string;
+    followers: number | null;
+    world: number | null;
+    users: number | null;
+    country: number | null;
+    region: number | null;
+    repos: Record<string, number>;
+  }[];
+  min_repo_stars: number;
 }
