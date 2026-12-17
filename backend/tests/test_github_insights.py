@@ -234,7 +234,7 @@ def test_notable_followers_refresh_in_batches_and_rank_by_reach(monkeypatch, acc
     db["follower_snapshots"].update_one({"login": "fresh"}, {"$set": {"followers_count": 9, "card_at": NOW - timedelta(days=3), "card_v": follower_service._CARD_VERSION}})
     asked = []
 
-    def fake(logins):
+    def fake(logins, on_batch=None):
         asked.extend(logins)
         # "busy" got no answer this time (GitHub's resource limit): asked again later.
         return {"big": {"followers_count": 5000, "commits_year": 40, "company": "@acme", "location": "Pune"},

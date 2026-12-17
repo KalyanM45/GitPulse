@@ -7,6 +7,9 @@ The worker takes one of these events:
 
     {"task": "sync_user", "user_id": "<id>"}   sent by the API (sync_runner.start_job);
                                                user_id is the GitHub account's data id
+    {"task": "pulse_generate", "user_id": "<id>", "year": 2026}
+                                               Year in Pulse's Generate button
+                                               (sync_runner.start_pulse)
     {"task": "sync_all"}                       EventBridge, every 5 minutes: start the
                                                full syncs that are due, then run the
                                                due followers & following checks
@@ -46,6 +49,14 @@ def worker(event: dict, context) -> dict:
             log.error("sync_user event without a valid user_id: %s", event)
             return {"ok": False}
         sync_runner.run_job(user_id, to_object_id(event.get("token_owner")))
+        return {"ok": True}
+
+    if task == "pulse_generate":
+        user_id = to_object_id(event.get("user_id"))
+        if user_id is None or not isinstance(event.get("year"), int):
+            log.error("pulse_generate event without a valid user_id or year: %s", event)
+            return {"ok": False}
+        sync_runner.run_pulse(user_id, event["year"], to_object_id(event.get("token_owner")))
         return {"ok": True}
 
     if task == "sync_all":

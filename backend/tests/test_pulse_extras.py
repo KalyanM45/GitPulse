@@ -1,7 +1,8 @@
 """Year in Pulse extras: ranks, commit hours and the account's place, gathered with
-GitHub search during a sync, stored per year, and read by the recap."""
+GitHub search when Generate is pressed (never by a sync), stored per year, and read
+by the recap."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import mongomock
 import pytest
@@ -77,6 +78,14 @@ def github(monkeypatch):
     return calls
 
 
+def gen(year: int = 2026) -> bool:
+    """Press Generate and run its job here: True when it had something to gather."""
+    if not px.claim(year):
+        return False
+    px.run_generate(year)
+    return True
+
+
 def test_places_from_free_text_locations():
     assert px._places("Pune, Maharashtra, India") == ("India", "Pune")
     assert px._places("Germany") == ("Germany", None)
@@ -91,7 +100,9 @@ def test_a_sync_stores_ranks_hours_and_the_busiest_public_repo(db, github):
         {"name": "hidden", "stars": 800, "is_private": True},
     ])
     contributions(db, 2026, {"2026-01-05": 3})
-    assert px.sync_pulse_extras() == {"pulse_extras": [2026]}
+    assert px.generate_status(2026)["status"] == "idle"
+    assert gen()
+    assert px.generate_status(2026)["status"] == "done"
 
     out = px.get_extras(2026)
     assert out["account"] == {"id": 1234, "created_at": "2020-05-01T10:00:00Z", "newest_id": 5000}
@@ -103,19 +114,20 @@ def test_a_sync_stores_ranks_hours_and_the_busiest_public_repo(db, github):
     assert out["hours"][23] == 3 and out["hours"][9] == 3 and sum(out["hours"]) == 6
     # Private repositories never name the busiest repo.
     assert out["busiest_repo"] == {"name": "acme/lib", "commits": 40}
-    # Last year had no activity stored, so it was skipped.
+    # Last year had no activity stored: nothing to gather.
+    assert not px.needs_refresh(2025) and not gen(2025)
     assert db["pulse_extras"].count_documents({}) == 1
 
 
 def test_finished_months_are_not_searched_again_and_a_fresh_doc_waits_a_day(db, github, monkeypatch):
     contributions(db, 2026, {"2026-01-05": 3})
-    px.sync_pulse_extras()
+    gen()
     assert github["commits"] == ["2026-01", "2026-02", "2026-03"]
-    assert px.sync_pulse_extras() == {}  # fetched under a day ago
+    assert not gen()  # fetched under a day ago
 
     db["pulse_extras"].update_one({"year": 2026}, {"$set": {"fetched_at": None}})
     github["commits"].clear()
-    px.sync_pulse_extras()
+    gen()
     assert github["commits"] == ["2026-03"]  # only the month still running
 
 
@@ -130,13 +142,13 @@ def test_country_ranks_only_for_the_top_tenth(db, github, monkeypatch):
 
 def test_a_failing_part_keeps_what_was_stored(db, github, monkeypatch):
     contributions(db, 2026, {"2026-01-05": 3})
-    px.sync_pulse_extras()
+    gen()
 
     def boom(*a, **k):
         raise RuntimeError("search down")
     monkeypatch.setattr(gh, "search_count", boom)
     db["pulse_extras"].update_one({"year": 2026}, {"$set": {"fetched_at": None}})
-    px.sync_pulse_extras()
+    gen()
     assert px.get_extras(2026)["ranks"]["followers"]["world"] == 10
 
 
@@ -150,7 +162,7 @@ def test_the_newest_account_id_is_shared_and_cached(db, github, monkeypatch):
 def test_the_recap_carries_habits_hours_ranks_and_place(db, github):
     # Weekends: Jan 3 and 4 2026 are a Saturday and Sunday.
     contributions(db, 2026, {"2026-01-03": 3, "2026-01-04": 1, "2026-01-05": 4, "2026-02-20": 2})
-    px.sync_pulse_extras()
+    gen()
     out = pulse.get_pulse(2026)
     assert out["habits"]["weekend_share"] == 40
     assert out["habits"]["longest_break"] == {"days": 45, "from": "2026-01-06", "to": "2026-02-19"}
@@ -196,16 +208,44 @@ def test_newest_user_id_by_binary_search(monkeypatch):
     assert len(asked) < 30
 
 
-def test_a_long_backfill_spreads_over_syncs_and_hours_wait_for_every_month(db, github, monkeypatch):
+def test_one_generate_fetches_every_month_and_hours_wait_for_every_month(db, github, monkeypatch):
     monkeypatch.setattr(ins, "_today", lambda: date(2026, 12, 8))
     contributions(db, 2026, {"2026-01-05": 3})
-    px.sync_pulse_extras()
-    assert github["commits"] == [f"2026-{m:02d}" for m in range(1, 7)]
-    assert px.get_extras(2026)["hours"] is None  # half a year is not shown
+    real = gh.search_commits
 
+    def refuse_june(login, start, end, max_pages):
+        if start.startswith("2026-06"):
+            raise RuntimeError("secondary rate limit")
+        return real(login, start, end, max_pages)
+    monkeypatch.setattr(gh, "search_commits", refuse_june)
+    gen()
+    assert px.get_extras(2026)["hours"] is None  # part of a year is not shown
+
+    monkeypatch.setattr(gh, "search_commits", real)
     db["pulse_extras"].update_one({"year": 2026}, {"$set": {"fetched_at": None}})
-    px.sync_pulse_extras()
+    gen()
+    assert github["commits"][-7:] == [f"2026-{m:02d}" for m in range(6, 13)]
     assert sum(px.get_extras(2026)["hours"]) == 24
+
+
+def test_a_failed_or_stalled_job_can_be_generated_again(db, github, monkeypatch):
+    contributions(db, 2026, {"2026-01-05": 3})
+    monkeypatch.setattr(px, "_refresh", lambda *a: (_ for _ in ()).throw(RuntimeError("down")))
+    assert gen()
+    st = px.generate_status(2026)
+    assert st["status"] == "failed" and st["error"]
+    # A job still marked running but silent for minutes has died.
+    db["pulse_jobs"].update_one({"year": 2026}, {"$set": {"status": "running", "started_at": None,
+                                                          "progress_at": datetime(2026, 1, 1, tzinfo=timezone.utc)}})
+    assert px.generate_status(2026)["status"] == "failed"
+    assert px.claim(2026) is True
+    assert px.claim(2026) is False  # now running: a second press just polls
+
+
+def test_a_sync_never_gathers_year_in_pulse(monkeypatch):
+    from app.services import sync_runner
+    assert "pulse" not in [s for s, _ in sync_runner.STEPS]
+    assert "pulse_extras_service.run_generate" not in open(sync_runner.__file__, encoding="utf-8").read().split("def start_pulse")[0]
 
 
 def test_a_refused_search_keeps_the_months_already_fetched(db, github, monkeypatch):
@@ -217,6 +257,6 @@ def test_a_refused_search_keeps_the_months_already_fetched(db, github, monkeypat
             raise RuntimeError("secondary rate limit")
         return real(login, start, end, max_pages)
     monkeypatch.setattr(gh, "search_commits", flaky)
-    px.sync_pulse_extras()
+    gen()
     months = db["pulse_extras"].find_one({"year": 2026})["months"]
     assert list(months) == ["01"]

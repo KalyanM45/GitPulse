@@ -528,6 +528,16 @@ export type PulseArchetype =
   | "builder"
   | "spark";
 
+/** Year in Pulse's Generate job for a year. "idle": Generate would search GitHub;
+ * "done": nothing more to gather (gathered in the last day, or a finished year). */
+export interface PulseGenerate {
+  year: number;
+  years: number[];
+  status: "idle" | "running" | "done" | "failed";
+  error: string | null;
+  generated_at: string | null;
+}
+
 export interface PulseRecap {
   year: number;
   years: number[];

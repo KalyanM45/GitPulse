@@ -97,13 +97,23 @@ export const useInsights = (days: InsightRange) =>
     placeholderData: keepPreviousData,
   });
 
-/** Year in Pulse for `year` (undefined = the latest year). */
-export const usePulse = (year: number | undefined) =>
+/** Year in Pulse for `year` (undefined = the latest year). `enabled: false`
+ * until Generate is pressed on the Year in Pulse page. */
+export const usePulse = (year: number | undefined, enabled = true) =>
   useQuery({
     queryKey: keys.pulse(year),
     queryFn: ({ signal }) => api.pulse(year, signal),
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
+    enabled,
+  });
+
+/** Where Year in Pulse's Generate stands for `year`, and the years there are. */
+export const usePulseGenerate = (year: number | undefined) =>
+  useQuery({
+    queryKey: ["pulse-generate", year ?? "latest"] as const,
+    queryFn: ({ signal }) => api.pulseGenerateStatus(year, signal),
+    placeholderData: keepPreviousData,
   });
 
 export const useContributions = () => {

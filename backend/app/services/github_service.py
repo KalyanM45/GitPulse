@@ -1,7 +1,9 @@
+import contextvars
 import json
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import ContextVar
 from typing import Callable
 
@@ -420,7 +422,13 @@ def _user_cards_batch(chunk: list[str], token: str | None) -> dict[str, dict | N
     return cards
 
 
-def fetch_user_cards(logins: list[str], token: str | None = None) -> dict[str, dict | None]:
+# Follower-detail batches asked at once: four keep a sync's 21 requests to about
+# 20 s, well inside GitHub's limits on concurrent requests.
+CARD_PARALLEL = 4
+
+
+def fetch_user_cards(logins: list[str], token: str | None = None,
+                     on_batch: Callable[[int, int, str], None] | None = None) -> dict[str, dict | None]:
     """Public profile figures for many users at once (GraphQL aliases): follower
     and following counts, public repositories, company, location, public email and
     public commits in the last 12 months. Keyed by
@@ -431,25 +439,35 @@ def fetch_user_cards(logins: list[str], token: str | None = None) -> dict[str, d
     refuses part of the query ("Resource limits for this query exceeded"), and 25
     often times out (502 after about 11 s), while 12 answers in about 4 s. A batch
     that still times out is split in half and asked again, and what still fails
-    waits for the next sync. Each request costs 1 GraphQL point of 5,000 an hour."""
+    waits for the next sync. Each request costs 1 GraphQL point of 5,000 an hour.
+
+    CARD_PARALLEL batches are asked at once (each thread in a copy of this
+    context, so it uses this sync's token). on_batch(done, total, login) reports
+    users answered so far, as batches finish."""
     cards: dict[str, dict | None] = {}
 
-    def ask(chunk: list[str]) -> None:
+    def ask(chunk: list[str]) -> dict[str, dict | None]:
         try:
-            cards.update(_user_cards_batch(chunk, token))
+            return _user_cards_batch(chunk, token)
         except (requests.HTTPError, requests.Timeout, requests.ConnectionError) as e:
             status = getattr(getattr(e, "response", None), "status_code", None)
             if status is not None and status < 500:
                 raise  # 401 and the like: the token is the problem, not the load.
             if len(chunk) > 1:
                 half = len(chunk) // 2
-                ask(chunk[:half])
-                ask(chunk[half:])
-            else:
-                log.warning("GitHub couldn't answer for %d users; asking again next sync.", len(chunk))
+                return {**ask(chunk[:half]), **ask(chunk[half:])}
+            log.warning("GitHub couldn't answer for %d users; asking again next sync.", len(chunk))
+            return {}
 
-    for i in range(0, len(logins), 12):
-        ask(logins[i : i + 12])
+    chunks = [logins[i : i + 12] for i in range(0, len(logins), 12)]
+    done = 0
+    with ThreadPoolExecutor(max_workers=CARD_PARALLEL, thread_name_prefix="cards") as pool:
+        futures = {pool.submit(contextvars.copy_context().run, ask, c): c for c in chunks}
+        for fut in as_completed(futures):
+            cards.update(fut.result())
+            done += len(futures[fut])
+            if on_batch:
+                on_batch(done, len(logins), futures[fut][0])
     return cards
 
 
