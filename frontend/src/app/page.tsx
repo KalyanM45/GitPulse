@@ -4,7 +4,9 @@ import { LandingNav } from "@/components/landing/nav";
 
 export default function LandingPage() {
   return (
-    <div className="relative min-h-dvh overflow-x-clip">
+    // data-app-shell: the landing page wears the same theme as the app (warm greys,
+    // one orange accent, IBM Plex), so the first screen and the product match.
+    <div data-app-shell className="relative min-h-dvh overflow-x-clip bg-base">
       <Ambient />
       <LandingNav />
 
