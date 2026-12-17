@@ -195,10 +195,11 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             )}
               </>
             )}
-            <div className="h-6 w-px bg-hairline" aria-hidden />
+            {/* On desktop the sidebar shows whose account this is and holds Sign out. */}
+            <div className={cn("h-6 w-px bg-hairline", user && !isDemo && "lg:hidden")} aria-hidden />
 
             {isLoading ? (
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 lg:hidden">
                 <Skeleton className="size-7 rounded-full" />
                 <Skeleton className="h-3.5 w-24" />
               </div>
@@ -207,7 +208,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                 href={profile.html_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group flex items-center gap-2.5 rounded-[6px] py-1 pr-2 pl-1 transition hover:bg-white/[0.05]"
+                className="group flex items-center gap-2.5 rounded-[6px] py-1 pr-2 pl-1 transition hover:bg-white/[0.05] lg:hidden"
               >
                 <Image
                   src={sizedAvatar(profile.avatar_url, 32)}
@@ -231,7 +232,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
             {user ? (
               <Tooltip content={`Signed in as ${user.email}. Sign out`}>
-                <Button variant="ghost" size="icon" onClick={() => signOut()} aria-label="Sign out">
+                <Button variant="ghost" size="icon" onClick={() => signOut()} aria-label="Sign out" className={cn(!isDemo && "lg:hidden")}>
                   <LogOut className="size-4" />
                 </Button>
               </Tooltip>
