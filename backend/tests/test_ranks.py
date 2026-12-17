@@ -26,6 +26,7 @@ COUNTS = {
     "stars:>120": 400,
     'language:"Python" stars:>120': 30,
     "stars:>15": 9000,
+    "stars:>0": 1_000_000,
 }
 
 
@@ -80,7 +81,8 @@ def test_a_sync_stores_places_and_a_day_of_history(db, searches):
     assert out["repos"][1]["language"] is None
     assert out["account"] == {"id": 1234, "created_at": "2020-05-01T10:00:00Z", "newest_id": 5000}
     assert out["history"] == [{"day": "2026-03-15", "followers": 50, "world": 10, "users": 1000,
-                               "country": 3, "region": 1, "repos": {"top": 401, "small": 9001}}]
+                               "country": 3, "region": 1, "repos": {"top": 401, "small": 9001},
+                               "score": out["score"]["total"]}]
     assert out["fetched_at"]
 
 
@@ -111,10 +113,39 @@ def test_ranks_are_per_account(db, searches):
     other = tenant.Tenant(ObjectId(), 2, "bob", "tok")
     with tenant.use(other):
         assert rk.get_ranks() == {"fetched_at": None, "followers": None, "repos": [], "account": None,
-                                  "history": [], "min_repo_stars": rk.MIN_REPO_STARS}
+                                  "score": None, "history": [], "min_repo_stars": rk.MIN_REPO_STARS}
         assert rk.due()
 
 
 def test_the_sync_has_a_ranks_step():
     from app.services import sync_runner
     assert ("ranks", "Ranks") in sync_runner.STEPS
+
+
+def test_the_score_adds_up_three_parts(db, searches):
+    repos(db)
+    rk.sync_ranks()
+    sc = rk.get_ranks()["score"]
+    pts = {p["key"]: p["points"] for p in sc["parts"]}
+    # Followers: #10 of 1,000 is 2 tenfolds of 6, a third of 50.
+    assert pts["followers"] == pytest.approx(16.7, abs=0.05)
+    # Top repository: #401 of 1,000,000 is log10(2494) / 6 of 35.
+    assert pts["repo"] == pytest.approx(19.8, abs=0.05)
+    # Account 1234 of 5000: joined before 75.3% of accounts, of 15.
+    assert pts["age"] == pytest.approx(11.3, abs=0.05)
+    assert sc["total"] == round(sum(pts.values()))
+    assert [p["max"] for p in sc["parts"]] == [50, 35, 15]
+
+
+def test_the_score_is_capped_and_needs_the_repository_count(db):
+    one_in_a_billion = {"followers": {"world": 1, "users": 10**9}, "repos": [], "repos_total": 10,
+                        "account": {"id": 1, "newest_id": 1}}
+    sc = rk.score(one_in_a_billion)
+    assert [p["points"] for p in sc["parts"]] == [50, 0, 0]  # full marks, no repo, newest account
+    assert rk.score({"followers": {"world": 1, "users": 9}}) is None
+
+
+def test_ranks_stored_before_the_score_refresh_at_the_next_sync(db, searches):
+    rk.sync_ranks()
+    db["ranks"].update_one({"kind": "latest"}, {"$unset": {"repos_total": ""}})
+    assert rk.due()

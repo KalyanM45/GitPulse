@@ -130,6 +130,7 @@ function Content({ r }: { r: Ranks }) {
 
   return (
     <div className="space-y-6">
+      <ScoreCard r={r} />
       <Tiles tiles={tiles} />
       {!f?.country && f && (
         <p className="-mt-3 text-[12.5px] text-ink-3">
@@ -143,6 +144,84 @@ function Content({ r }: { r: Ranks }) {
       </div>
       <RepoRanks r={r} />
     </div>
+  );
+}
+
+const BANDS: [number, string][] = [
+  [80, "Exceptional"],
+  [60, "Standout"],
+  [40, "Established"],
+  [20, "Rising"],
+  [0, "Getting started"],
+];
+
+const PART_HINT: Record<string, string> = {
+  followers: "Your world rank by followers. Top 10% earns a sixth of the points, top 1% two sixths, and so on: one in a million gets all 50.",
+  repo: "Your most starred repository's rank among every repository with a star, counted the same way. It needs a repository with 10+ stars.",
+  age: "The share of GitHub accounts that joined after you.",
+};
+
+/** One number from the real places: followers 50, top repository 35, account age 15. */
+function ScoreCard({ r }: { r: Ranks }) {
+  const sc = r.score;
+  if (!sc) {
+    return (
+      <Panel className="px-6 py-5">
+        <p className="text-[13px] text-ink-3">
+          Your <span className="font-medium text-ink">GitPulse score</span> arrives with the next sync.
+        </p>
+      </Panel>
+    );
+  }
+  const band = BANDS.find(([min]) => sc.total >= min)![1];
+  const old = (() => {
+    const row = before(r.history.filter((h) => h.score != null), 7);
+    return row?.score ?? null;
+  })();
+  const moved = old != null ? sc.total - old : null;
+  return (
+    <Panel className="grid gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:items-center">
+      <div>
+        <p className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
+          <Trophy className="size-3.5 text-indigo-lift" />
+          GitPulse score
+        </p>
+        <p className="mt-2 flex items-baseline gap-1.5">
+          <span className="figure text-[44px] leading-none font-medium text-ink">{sc.total}</span>
+          <span className="text-[14px] text-ink-3">/ 100</span>
+        </p>
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[12.5px] text-ink-2">
+          <span className="font-medium text-ink">{band}</span>
+          {moved != null && (
+            <span className={cn("tnum", moved > 0 ? "text-positive" : moved < 0 ? "text-negative" : "text-ink-3")}>
+              {moved > 0 ? `+${moved}` : moved < 0 ? `−${Math.abs(moved)}` : "No change"} since last week
+            </span>
+          )}
+        </p>
+        <p className="mt-3 max-w-xs text-[12px] leading-relaxed text-ink-3">
+          From where you stand among all of GitHub, not among GitPulse users.
+        </p>
+      </div>
+      <ul className="space-y-3.5">
+        {sc.parts.map((p) => (
+          <li key={p.key}>
+            <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
+              <Tooltip content={PART_HINT[p.key]}>
+                <span className="cursor-default text-ink-2 underline decoration-hairline-strong decoration-dotted underline-offset-4">
+                  {p.label}
+                </span>
+              </Tooltip>
+              <span className="tnum text-ink">
+                {p.points.toFixed(1).replace(/\.0$/, "")} <span className="text-ink-3">/ {p.max}</span>
+              </span>
+            </div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-hairline">
+              <div className="h-full rounded-full bg-indigo-lift" style={{ width: `${(p.points / p.max) * 100}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 

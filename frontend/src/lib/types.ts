@@ -636,6 +636,8 @@ export interface Ranks {
   /** Up to three public repositories with enough stars, most starred first */
   repos: { name: string; stars: number; world: number; language: RankPlace | null }[];
   account: { id: number; created_at: string; newest_id: number } | null;
+  /** GitPulse score, 0-100: followers 50, top repository 35, account age 15. Null until a sync stores it. */
+  score: { total: number; parts: { key: "followers" | "repo" | "age"; label: string; max: number; points: number }[] } | null;
   /** One row a day, oldest first */
   history: {
     day: string;
@@ -645,6 +647,7 @@ export interface Ranks {
     country: number | null;
     region: number | null;
     repos: Record<string, number>;
+    score?: number | null;
   }[];
   min_repo_stars: number;
 }
