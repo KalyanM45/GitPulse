@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/KalyanM45/GitPulse/discussions
+    about: Ask a question or discuss an idea in GitHub Discussions
+  - name: Documentation
+    url: https://github.com/KalyanM45/GitPulse/tree/main/docs
+    about: Guides on how GitPulse works
+  - name: Security vulnerability
+    url: https://github.com/KalyanM45/GitPulse/security/advisories/new
+    about: Please report security issues privately, not as a public issue

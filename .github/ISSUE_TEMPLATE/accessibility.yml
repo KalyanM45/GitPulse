@@ -1,0 +1,26 @@
+name: Accessibility issue
+description: Report something that is hard or impossible to use
+labels: ["accessibility"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the issue
+      description: What were you trying to do, and what got in the way?
+    validations:
+      required: true
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      placeholder: /dashboard
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Firefox on Windows 11
+  - type: input
+    id: assistive
+    attributes:
+      label: Assistive technology
+      placeholder: NVDA 2024.4, keyboard only, VoiceOver, ...

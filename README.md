@@ -51,6 +51,7 @@
 - [Documentation](#documentation)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
+- [Accessibility](#accessibility)
 - [Support the project](#support-the-project)
 - [Security](#security)
 - [License](#license)
@@ -217,6 +218,12 @@ full list, with the reasoning behind each item, is in
 Contributions are welcome: bug reports, ideas, docs and code. Read the
 [contributing guide](CONTRIBUTING.md) to get set up and learn how changes are
 reviewed. For anything large, open an issue first so the approach can be agreed.
+Please follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Accessibility
+
+GitPulse aims to meet WCAG 2.2 AA. See [ACCESSIBILITY.md](ACCESSIBILITY.md) for
+what works today, known gaps, and how to report a problem.
 
 ## Support the project
 
@@ -228,10 +235,9 @@ GitPulse is free and open source. If it's useful to you:
 
 ## Security
 
-Please don't report security issues in public issues. Use GitHub's
-[private vulnerability reporting](https://github.com/KalyanM45/GitPulse/security/advisories/new)
-instead. How GitPulse protects data is described in the
-[security design](docs/architecture/system-design/security.md).
+Please report security problems privately, as described in the
+[security policy](SECURITY.md), not in a public issue. How GitPulse protects
+data is described in the [security design](docs/architecture/system-design/security.md).
 
 ## License
 

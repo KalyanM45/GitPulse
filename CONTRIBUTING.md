@@ -6,20 +6,22 @@ are reviewed.
 
 ## Ways to contribute
 
-- **Report a bug:** [open an issue](https://github.com/KalyanM45/GitPulse/issues/new)
+- **Report a bug:** [open a bug report](https://github.com/KalyanM45/GitPulse/issues/new?template=bug_report.yml)
   with what you did, what you expected and what happened. Screenshots and the
   browser console output help a lot.
-- **Suggest a feature:** open an issue describing the problem it solves. Check the
-  [roadmap](docs/product/future-scope.md) first; it may already be planned.
+- **Suggest a feature:** [open a feature request](https://github.com/KalyanM45/GitPulse/issues/new?template=feature_request.yml)
+  describing the problem it solves. Check the [roadmap](docs/product/future-scope.md)
+  first; it may already be planned. Questions and rough ideas can go to
+  [Discussions](https://github.com/KalyanM45/GitPulse/discussions).
+- **Report an accessibility problem:** [open an accessibility issue](https://github.com/KalyanM45/GitPulse/issues/new?template=accessibility.yml).
 - **Improve the docs:** typos, unclear explanations and missing details are all
   worth a pull request.
 - **Write code:** pick an open issue, or something from the roadmap. For anything
   large, comment on the issue or open one first so the approach can be agreed
   before you spend time on it.
 
-Security issues are the exception: please report them privately through
-[GitHub's vulnerability reporting](https://github.com/KalyanM45/GitPulse/security/advisories/new),
-not in a public issue.
+Security issues are the exception: please report them privately as described
+in the [security policy](SECURITY.md), not in a public issue.
 
 ## Development setup
 
@@ -92,14 +94,14 @@ Then make sure:
    window between the two syncs instead of a single time.
    ```
 
-3. Open a pull request describing the change, how you tested it and, for UI
-   changes, a screenshot.
+3. Open a pull request and fill in the template: the change, how you tested it
+   and, for UI changes, a screenshot.
 4. A maintainer will review it. Small, focused pull requests are reviewed fastest.
 
 ## Code of conduct
 
-Be kind and constructive. Assume good intent, keep discussion about the work, and
-help newcomers. Harassment or personal attacks aren't tolerated.
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). Report
+unacceptable behaviour to mhemakalyan@gmail.com.
 
 ## License
 
