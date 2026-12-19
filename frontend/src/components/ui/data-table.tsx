@@ -20,6 +20,10 @@ export interface Column<T> {
   /** Width on phones, when narrower than `width`. */
   mobileWidth?: number;
   cell: (row: T, index: number) => ReactNode;
+  /** The column's sort state, for screen readers (aria-sort on the header). */
+  sort?: "ascending" | "descending" | "none";
+  /** Read out for a header with no visible text (an icon-only column). */
+  srLabel?: string;
 }
 
 /**
@@ -117,12 +121,14 @@ export function DataTable<T>({
             <div
               key={col.id}
               role="columnheader"
+              aria-sort={col.sort}
               className={cn(
                 "relative flex items-center",
                 col.align === "right" && "justify-end",
               )}
             >
               <span className="truncate">{col.header}</span>
+              {col.srLabel && <span className="sr-only">{col.srLabel}</span>}
               {i < columns.length - 1 && !narrow && (
                 <span
                   onPointerDown={(e) => onPointerDown(e, col)}
@@ -146,6 +152,7 @@ export function DataTable<T>({
             Array.from({ length: skeletonRows }).map((_, i) => (
               <div
                 key={i}
+                aria-hidden
                 className="grid items-center gap-4 px-3 py-3"
                 style={{ gridTemplateColumns: template }}
               >
@@ -155,7 +162,10 @@ export function DataTable<T>({
               </div>
             ))
           ) : rows.length === 0 ? (
-            empty
+            // Inside a table, a message still has to sit in a row and cell.
+            <div role="row">
+              <div role="cell">{empty}</div>
+            </div>
           ) : (
             <AnimatePresence initial={false} mode="popLayout">
               {rows.map((row, i) => (
@@ -254,7 +264,6 @@ export function SortHeader<S extends string>({
       type="button"
       onClick={() => onSort(field, next)}
       aria-label={`Sort by ${label}, ${next}ending`}
-      aria-sort={isActive ? (order === "asc" ? "ascending" : "descending") : "none"}
       className={cn(
         "group/sort -mx-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5",
         "text-[11px] font-medium tracking-wider uppercase",
@@ -302,11 +311,14 @@ export function Pagination({
   perPage,
   total,
   onPage,
+  label = "Pagination",
 }: {
   page: number;
   perPage: number;
   total: number;
   onPage: (p: number) => void;
+  /** Names this page list apart from others on the same page. */
+  label?: string;
 }) {
   const pages = Math.max(1, Math.ceil(total / perPage));
   if (total === 0) return null;
@@ -320,7 +332,7 @@ export function Pagination({
 
   return (
     <nav
-      aria-label="Pagination"
+      aria-label={label}
       className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline px-5 py-4"
     >
       <p className="tnum text-[13px] text-ink-3">

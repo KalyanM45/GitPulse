@@ -24,6 +24,7 @@ import { FormAlert } from "@/components/auth/auth-ui";
 import { KpiGrid } from "@/components/dashboard/kpi";
 import { usePaged } from "@/components/ui/data-table";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { Switch, Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, EmptyState, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
@@ -417,6 +418,7 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
     setNotice(msg);
     qc.invalidateQueries({ queryKey: ["admin"] });
   };
+  const [confirm, confirmDialog] = useConfirm();
   const endOne = useMutation({
     mutationFn: (s: Session) => adminApi.endSession(s.id),
     onSuccess: (_, s) =>
@@ -432,15 +434,23 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
     onError: (e) => setError(authMessage(e)),
   });
 
-  const confirmEnd = (s: Session) => {
-    const msg = s.current
-      ? "This is your own session on this device. End it and sign out?"
-      : `End ${s.email}'s session on ${s.browser} (${s.os})? They'll have to sign in again on that device.`;
-    if (window.confirm(msg)) endOne.mutate(s);
+  const confirmEnd = async (s: Session) => {
+    const ok = await confirm(
+      s.current
+        ? { title: "Sign yourself out?", body: "This is your own session on this device.", confirm: "Sign out", danger: true }
+        : {
+            title: "End this session?",
+            body: `${s.email} will be signed out on ${s.browser} (${s.os}) and has to sign in again there.`,
+            confirm: "End session",
+            danger: true,
+          },
+    );
+    if (ok) endOne.mutate(s);
   };
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <FormAlert>{error}</FormAlert>
       {notice && <FormAlert tone="info">{notice}</FormAlert>}
 
@@ -468,10 +478,14 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
               size="sm"
               className="gap-1.5"
               loading={endAll.isPending}
-              onClick={() => {
-                if (window.confirm(`Sign ${person} out on every device, including ones not listed here?`)) {
-                  endAll.mutate(person);
-                }
+              onClick={async () => {
+                const ok = await confirm({
+                  title: "Sign out everywhere?",
+                  body: `${person} will be signed out on every device, including ones not listed here.`,
+                  confirm: "Sign out everywhere",
+                  danger: true,
+                });
+                if (ok) endAll.mutate(person);
               }}
             >
               {!endAll.isPending && <LogOut className="size-3.5" />} Sign {person} out everywhere

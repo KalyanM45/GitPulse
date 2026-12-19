@@ -100,7 +100,7 @@ export const DialogContent = forwardRef<
           </div>
           <DialogPrimitive.Close
             aria-label="Close"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-3 transition hover:bg-glass hover:text-ink"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-3 transition hover:bg-glass hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift"
           >
             <X className="size-4" />
           </DialogPrimitive.Close>
@@ -144,7 +144,7 @@ export const DrawerContent = forwardRef<
           </div>
           <DialogPrimitive.Close
             aria-label="Close"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-3 transition hover:bg-glass hover:text-ink"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-3 transition hover:bg-glass hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift"
           >
             <X className="size-4" />
           </DialogPrimitive.Close>
@@ -241,14 +241,20 @@ export function TabsTrigger({
   value,
   children,
   count,
+  panel = false,
 }: {
   value: string;
   children: ReactNode;
   count?: number;
+  /** true when a TabsContent goes with this tab. Most tabs here only switch the
+   *  data a chart shows, with no panel of their own: pointing aria-controls at a
+   *  panel that doesn't exist would mislead screen readers. */
+  panel?: boolean;
 }) {
   return (
     <TabsPrimitive.Trigger
       value={value}
+      {...(panel ? {} : { "aria-controls": undefined })}
       className={cn(
         "relative flex shrink-0 items-center gap-2 rounded-[5px] px-2.5 py-1 text-[12.5px] font-medium whitespace-nowrap",
         "text-ink-3 transition-colors duration-200 outline-none",
@@ -260,7 +266,7 @@ export function TabsTrigger({
     >
       {children}
       {count !== undefined && (
-        <span className="tnum rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-ink-3">
+        <span className="tnum rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-ink-2">
           {count}
         </span>
       )}

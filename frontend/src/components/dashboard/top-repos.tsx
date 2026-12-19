@@ -67,18 +67,20 @@ export function TopRepos({
         <div role="rowgroup">
           {rows.map((r) => (
             /* Rows open the repository's own page. */
-            <Link
+            <div
               key={r.name}
               role="row"
-              href={`${base}/repositories/${encodeURIComponent(r.name)}`}
               className={cn(
                 GRID,
-                "group border-b border-hairline px-3 py-2.5 transition-colors last:border-b-0 hover:bg-white/[0.025]",
+                "group relative border-b border-hairline px-3 py-2.5 transition-colors last:border-b-0 hover:bg-white/[0.025]",
+                "has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-[-2px] has-[a:focus-visible]:outline-indigo-lift",
               )}
             >
-              <div className="min-w-0">
+              <div role="cell" className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate text-[13px] font-medium text-ink">{r.name}</span>
+                  <Link href={`${base}/repositories/${encodeURIComponent(r.name)}`} className="flex min-w-0 outline-none after:absolute after:inset-0 after:content-['']">
+                    <span className="truncate text-[13px] font-medium text-ink">{r.name}</span>
+                  </Link>
                   {r.is_private && <Badge tone="warning">Private</Badge>}
                   <ChevronRight className="size-3.5 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
                 </div>
@@ -90,14 +92,15 @@ export function TopRepos({
                 )}
               </div>
 
-              <span className="tnum text-right text-[12.5px] text-ink-2">{comma(r.stars)}</span>
-              <span className="tnum hidden text-right text-[12.5px] text-ink-3 sm:block">{comma(r.watchers)}</span>
+              <span role="cell" className="tnum text-right text-[12.5px] text-ink-2">{comma(r.stars)}</span>
+              <span role="cell" className="tnum hidden text-right text-[12.5px] text-ink-3 sm:block">{comma(r.watchers)}</span>
               {/* All-time commits. commits_last_year is only the last 52 weeks —
                   showing it here made a 52-commit repo read as "9". */}
               <Tooltip content={`${comma(r.commits_last_year)} in the last year`}>
-                <span className="tnum hidden cursor-default text-right text-[12.5px] text-ink-3 sm:block">{comma(r.commits_total)}</span>
+                {/* Above the row's link, so its tooltip still opens on hover. */}
+                <span role="cell" className="tnum relative z-10 hidden cursor-default text-right text-[12.5px] text-ink-3 sm:block">{comma(r.commits_total)}</span>
               </Tooltip>
-            </Link>
+            </div>
           ))}
         </div>
       </div>

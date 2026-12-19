@@ -35,8 +35,8 @@ export default function SettingsPage() {
       <PageHeading title="Settings" description="How GitPulse shows your data, and when it syncs." />
       <Tabs value={section} onValueChange={pick}>
         <TabsList>
-          <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="syncs">Data syncs</TabsTrigger>
+          <TabsTrigger value="general" panel>General</TabsTrigger>
+          <TabsTrigger value="syncs" panel>Data syncs</TabsTrigger>
         </TabsList>
         <TabsContent value="general" className="mt-6 space-y-6">
           <General />

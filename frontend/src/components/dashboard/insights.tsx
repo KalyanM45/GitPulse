@@ -134,17 +134,19 @@ export function StatStrip({ items, loading }: { items: StatItem[]; loading?: boo
           )}
         >
           <dt className="truncate text-[12px] text-ink-3">{s.label}</dt>
-          <dd className="mt-1.5 flex min-h-7 flex-wrap items-center gap-2">
-            {loading ? (
-              <Skeleton className="h-6 w-16" />
-            ) : (
-              <>
-                <span className="figure truncate text-[19px] leading-none font-medium text-ink">{s.value}</span>
-                {s.extra}
-              </>
-            )}
+          <dd className="mt-1.5">
+            <div className="flex min-h-7 flex-wrap items-center gap-2">
+              {loading ? (
+                <Skeleton className="h-6 w-16" />
+              ) : (
+                <>
+                  <span className="figure truncate text-[19px] leading-none font-medium text-ink">{s.value}</span>
+                  {s.extra}
+                </>
+              )}
+            </div>
+            {!loading && s.sub && <p className="mt-1 truncate text-[11.5px] text-ink-3">{s.sub}</p>}
           </dd>
-          {!loading && s.sub && <p className="mt-1 truncate text-[11.5px] text-ink-3">{s.sub}</p>}
         </div>
       ))}
     </dl>
@@ -168,7 +170,7 @@ function WithSide({ chart, side }: { chart: ReactNode; side: ReactNode }) {
   return (
     <div className="grid lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 pt-5 pb-1">{chart}</div>
-      <aside className="border-t border-hairline px-6 py-5 lg:border-t-0 lg:border-l">{side}</aside>
+      <div className="border-t border-hairline px-6 py-5 lg:border-t-0 lg:border-l">{side}</div>
     </div>
   );
 }
@@ -493,17 +495,19 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
             </div>
             <div role="rowgroup">
               {rows.map((r, i) => (
-                <Link
+                /* The name link stretches over the row, so the whole row opens the repo. */
+                <div
                   key={r.name}
                   role="row"
-                  href={`${base}/repositories/${encodeURIComponent(r.name)}`}
-                  className={cn(TGRID, "group relative border-b border-hairline px-3 py-3 transition-colors last:border-b-0 hover:bg-white/[0.025]")}
+                  className={cn(TGRID, "group relative border-b border-hairline px-3 py-3 transition-colors last:border-b-0 hover:bg-white/[0.025]", "has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-[-2px] has-[a:focus-visible]:outline-indigo-lift")}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
+                  <div role="cell" className="flex min-w-0 items-center gap-3">
                     <span className="w-5 shrink-0 text-right text-[12px] text-ink-3 tnum">{i + 1}</span>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate text-[13.5px] font-medium text-ink">{r.name}</span>
+                        <Link href={`${base}/repositories/${encodeURIComponent(r.name)}`} className="flex min-w-0 outline-none after:absolute after:inset-0 after:content-['']">
+                          <span className="truncate text-[13.5px] font-medium text-ink">{r.name}</span>
+                        </Link>
                         {r.is_private && <Badge tone="warning">Private</Badge>}
                         <ChevronRight className="size-3.5 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
                       </div>
@@ -515,14 +519,14 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
                       )}
                     </div>
                   </div>
-                  <Sparkline values={r.spark} />
-                  <span className="text-right text-[13px] text-ink-2 tnum">{comma(r.views)}</span>
-                  <span className="text-right text-[13px] text-ink-3 tnum">{comma(r.clones)}</span>
-                  <span className={cn("text-right text-[13px] tnum", r.stars_gained > 0 ? "text-ink-2" : "text-ink-3")}>
+                  <div role="cell"><Sparkline values={r.spark} /></div>
+                  <span role="cell" className="text-right text-[13px] text-ink-2 tnum">{comma(r.views)}</span>
+                  <span role="cell" className="text-right text-[13px] text-ink-3 tnum">{comma(r.clones)}</span>
+                  <span role="cell" className={cn("text-right text-[13px] tnum", r.stars_gained > 0 ? "text-ink-2" : "text-ink-3")}>
                     {r.stars_gained > 0 ? `+${comma(r.stars_gained)}` : "0"}
                   </span>
-                  <span className="text-right text-[13px] text-ink-3 tnum">{comma(r.stars)}</span>
-                </Link>
+                  <span role="cell" className="text-right text-[13px] text-ink-3 tnum">{comma(r.stars)}</span>
+                </div>
               ))}
             </div>
           </div>
@@ -557,15 +561,15 @@ export function RailList({
   if (!rows.length) return <Empty>{empty}</Empty>;
   const max = Math.max(...rows.map((r) => r.count), 1);
   return (
-    <ul className="px-4 pb-4">
-      <li className="grid grid-cols-[minmax(0,1fr)_64px_64px] gap-3 border-b border-hairline px-3 pb-3">
+    <div role="table" className="px-4 pb-4">
+      <div role="row" className="grid grid-cols-[minmax(0,1fr)_64px_64px] gap-3 border-b border-hairline px-3 pb-3">
         <Head>{first}</Head>
         <Head right>Views</Head>
         <Head right>Unique</Head>
-      </li>
+      </div>
       {rows.slice(0, 8).map((r) => (
-        <li key={r.key} className="grid grid-cols-[minmax(0,1fr)_64px_64px] items-center gap-3 border-b border-hairline px-3 py-2.5 last:border-b-0">
-          <div className="min-w-0">
+        <div role="row" key={r.key} className="grid grid-cols-[minmax(0,1fr)_64px_64px] items-center gap-3 border-b border-hairline px-3 py-2.5 last:border-b-0">
+          <div role="cell" className="min-w-0">
             <p className="truncate text-[13px] font-medium text-ink">{r.title}</p>
             {r.meta && <p className="truncate text-[11.5px] text-ink-3">{r.meta}</p>}
             {/* Share of the top row: the bar compares, the number confirms. */}
@@ -573,11 +577,11 @@ export function RailList({
               <div className="h-full rounded-full bg-ink-3/60" style={{ width: `${Math.max((r.count / max) * 100, 1.5)}%` }} />
             </div>
           </div>
-          <span className="text-right text-[13px] text-ink-2 tnum">{comma(r.count)}</span>
-          <span className="text-right text-[13px] text-ink-3 tnum">{comma(r.uniques)}</span>
-        </li>
+          <span role="cell" className="text-right text-[13px] text-ink-2 tnum">{comma(r.count)}</span>
+          <span role="cell" className="text-right text-[13px] text-ink-3 tnum">{comma(r.uniques)}</span>
+        </div>
       ))}
-    </ul>
+    </div>
   );
 }
 
