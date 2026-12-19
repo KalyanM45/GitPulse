@@ -16,10 +16,10 @@ export function ReportIssue() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
-  const bugBody = `**What happened?**\n\n\n**What did you expect?**\n\n\n---\nPage: \`${pathname}\``;
+  // Opens the bug report form with the page field filled in.
   const links = [
     {
-      href: `${REPO}/issues/new?body=${encodeURIComponent(bugBody)}`,
+      href: `${REPO}/issues/new?template=bug_report.yml&page=${encodeURIComponent(pathname)}`,
       icon: Bug,
       title: "Report a bug",
       text: "Something broken or wrong? Open an issue on GitHub.",
