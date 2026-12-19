@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import {
   Dialog,
@@ -228,6 +229,7 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
     onError: (e) => setError(authMessage(e)),
   });
 
+  const [confirm, confirmDialog] = useConfirm();
   const signOutAll = useMutation({
     mutationFn: () => adminApi.signOutEverywhere(selected.email),
     onSuccess: (r) => {
@@ -242,6 +244,7 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
 
   return (
     <DialogContent title={name || selected.email} description={name ? selected.email : undefined}>
+      {confirmDialog}
       <div className="max-h-[70vh] space-y-5 overflow-y-auto px-6 py-5">
         <div className="flex items-center gap-3">
           {m && <Avatar m={m} size={44} />}
@@ -315,8 +318,14 @@ function Profile({ selected, onClose }: { selected: NonNullable<Selected>; onClo
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => {
-                  if (window.confirm(`Sign ${m.email} out on every device?`)) signOutAll.mutate();
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: "Sign out everywhere?",
+                    body: `${m.email} will be signed out on every device and has to sign in again.`,
+                    confirm: "Sign out everywhere",
+                    danger: true,
+                  });
+                  if (ok) signOutAll.mutate();
                 }}
                 loading={signOutAll.isPending}
                 className="gap-1.5"

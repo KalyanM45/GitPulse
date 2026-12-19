@@ -217,6 +217,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
                 href={profile.html_url}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-label={`@${profile.login} on GitHub`}
                 className="group flex items-center gap-2.5 rounded-[6px] py-1 pr-2 pl-1 transition hover:bg-white/[0.05] lg:hidden"
               >
                 <Image

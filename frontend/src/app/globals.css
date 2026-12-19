@@ -440,10 +440,11 @@ html:has([data-app-shell]) {
   --color-hairline: #232327;
   --color-hairline-strong: #313136;
 
-  /* Text, against #0c0c0d: 16.6:1 · 7.6:1 · 4.9:1 */
+  /* Text, against #0c0c0d: 16.6:1 · 7.6:1 · 5.7:1. ink-3 also stays at 4.5:1
+     or more on every panel and hover fill (#1a1a1c 5.1, #232327 4.6). */
   --color-ink: #ececee;
   --color-ink-2: #a3a3ab;
-  --color-ink-3: #7f7f88;
+  --color-ink-3: #8a8a93;
 
   /* The accent. The old brand names now point at it, so every existing
      indigo-* class follows without a rename. */

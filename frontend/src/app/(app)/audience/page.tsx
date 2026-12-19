@@ -388,6 +388,7 @@ export default function AudiencePage() {
     {
       id: "actions",
       header: "",
+      srLabel: "Open on GitHub",
       width: 56,
       mobile: false,
       align: "right",

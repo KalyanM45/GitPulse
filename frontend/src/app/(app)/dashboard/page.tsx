@@ -165,8 +165,12 @@ export default function DashboardPage() {
         description={
           <>
             {r ? `${dayLabel(r.start)} – ${dayLabel(r.end)}` : "Your reach and what needs you"}
-            <span className="mx-2 text-ink-3">·</span>
-            <LastSynced at={repos.data?.synced_at} />
+            {repos.data?.synced_at && (
+              <>
+                <span className="mx-2 text-ink-3">·</span>
+                <LastSynced at={repos.data.synced_at} />
+              </>
+            )}
           </>
         }
         action={<RangeTabs value={range} onChange={setRange} />}

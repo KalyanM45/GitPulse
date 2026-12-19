@@ -58,13 +58,17 @@ export function describeError(err: unknown, what = "this"): ErrorInfo {
       detail: reason || `Your account doesn't have access to ${what}.`,
       retry: false,
     };
-  if (status === 404)
+  if (status === 404) {
+    // The server's own reason ("The demo isn't available right now") is not the
+    // same as "no data yet", so the title must not say that it is.
+    const said = reason && reason !== "Not found" ? reason : "";
     return {
       kind: "missing",
-      title: "Nothing here yet",
-      detail: reason && reason !== "Not found" ? reason : `There's no ${what} yet. It appears after your first sync.`,
+      title: said ? "Not available right now" : "Nothing here yet",
+      detail: said || `There's no ${what} yet. It appears after your first sync.`,
       retry: true,
     };
+  }
   if (status === 429)
     return {
       kind: "busy",

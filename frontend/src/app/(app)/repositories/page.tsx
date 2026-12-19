@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { BookMarked, ExternalLink, SearchX, Sparkles, Star } from "lucide-react";
+import { BookMarked, ExternalLink, SearchX, Star } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Panel } from "@/components/ui/card";
@@ -22,6 +22,7 @@ export default function RepositoriesPage() {
   const [search, setSearch] = useState("");
   const router = useRouter();
   const base = useBasePath();
+  const demo = base === "/demo";
 
   const [sort, setSort] = useState<RepoSort>("stars");
   const [order, setOrder] = useState<SortOrder>("desc");
@@ -55,6 +56,9 @@ export default function RepositoriesPage() {
   const rows = q.data?.data ?? [];
   const total = q.data?.total ?? 0;
 
+  const ariaSort = (field: RepoSort) =>
+    sort === field ? (order === "asc" ? "ascending" : "descending") : "none";
+
   const columns: Column<Repo>[] = [
     {
       id: "name",
@@ -67,6 +71,7 @@ export default function RepositoriesPage() {
           onSort={onSort}
         />
       ),
+      sort: ariaSort("name"),
       minWidth: 220,
       cell: (r) => (
         <div className="min-w-0">
@@ -80,36 +85,6 @@ export default function RepositoriesPage() {
             <p className="mt-0.5 truncate text-[12px] text-ink-3">{r.description}</p>
           )}
         </div>
-      ),
-    },
-    {
-      id: "analysis",
-      header: "Analysis report",
-      width: 150,
-      mobile: false,
-      cell: (r) => (
-        <Tooltip content="AI analysis report for this repository: coming soon (Pro: 5 repositories, Pro Max: all)">
-          {/* Deliberately inert: present in the UI so the column exists, but it
-              does nothing yet. aria-disabled + disabled keeps it out of the tab
-              order and announces it correctly rather than faking a live control. */}
-          <span className="inline-flex">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled
-              aria-disabled
-              aria-label={`Analysis report for ${r.name} — coming soon`}
-              onClick={(e) => e.stopPropagation()}
-              className="gap-1.5 text-ink-3"
-            >
-              <Sparkles className="size-3.5" />
-              Analyse
-              <span className="rounded-full border border-hairline px-1.5 py-px text-[9.5px] font-medium tracking-wide uppercase">
-                Soon
-              </span>
-            </Button>
-          </span>
-        </Tooltip>
       ),
     },
     {
@@ -143,6 +118,7 @@ export default function RepositoriesPage() {
           align="right"
         />
       ),
+      sort: ariaSort("stars"),
       width: 110,
       mobileWidth: 72,
       align: "right",
@@ -165,6 +141,7 @@ export default function RepositoriesPage() {
           align="right"
         />
       ),
+      sort: ariaSort("views_all_time"),
       width: 110,
       align: "right",
       mobile: false,
@@ -205,6 +182,7 @@ export default function RepositoriesPage() {
           align="right"
         />
       ),
+      sort: ariaSort("pushed_at"),
       width: 150,
       align: "right",
       mobile: false,
@@ -222,6 +200,7 @@ export default function RepositoriesPage() {
     {
       id: "link",
       header: "",
+      srLabel: "Open on GitHub",
       width: 56,
       mobile: false,
       align: "right",
@@ -260,9 +239,12 @@ export default function RepositoriesPage() {
               <TabsTrigger value="public" count={overview.data?.public_repos}>
                 Public
               </TabsTrigger>
-              <TabsTrigger value="private" count={overview.data?.private_repos}>
-                Private
-              </TabsTrigger>
+              {/* The demo hides its private repositories, so the tab would always be empty. */}
+              {!demo && (
+                <TabsTrigger value="private" count={overview.data?.private_repos}>
+                  Private
+                </TabsTrigger>
+              )}
             </TabsList>
           </Tabs>
 

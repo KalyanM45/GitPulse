@@ -281,7 +281,7 @@ function Leaderboard({ r }: { r: Ranks }) {
           <BoardRow key={u.login} u={u} lead={rows[0].followers} />
         ))}
       </ol>
-      <Pagination page={page} perPage={BOARD_PAGE} total={rows.length} onPage={setPage} />
+      <Pagination page={page} perPage={BOARD_PAGE} label="Leaderboard pages" total={rows.length} onPage={setPage} />
     </Panel>
   );
 }
@@ -538,7 +538,7 @@ function Insights({ r }: { r: Ranks }) {
         ))}
       </ul>
       {items.length > INSIGHTS_PAGE && (
-        <Pagination page={page} perPage={INSIGHTS_PAGE} total={items.length} onPage={setPage} />
+        <Pagination page={page} perPage={INSIGHTS_PAGE} label="Insights pages" total={items.length} onPage={setPage} />
       )}
     </Panel>
   );
@@ -600,7 +600,7 @@ function RepoRanks({ r }: { r: Ranks }) {
           })}
         </ul>
         {r.repos.length > REPOS_PAGE && (
-          <Pagination page={page} perPage={REPOS_PAGE} total={r.repos.length} onPage={setPage} />
+          <Pagination page={page} perPage={REPOS_PAGE} label="Repository pages" total={r.repos.length} onPage={setPage} />
         )}
         </>
       )}

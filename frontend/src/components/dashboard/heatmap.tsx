@@ -80,7 +80,13 @@ export function ContributionHeatmap({
       {/* Cells size to the panel: the year fills the width at any screen size instead
           of sitting at a fixed 12px in the left half. Below ~13px a cell the grid
           stops shrinking and scrolls sideways instead. */}
-      <div className="overflow-x-auto pb-1">
+      {/* Focusable, so the calendar can be scrolled sideways from the keyboard. */}
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Contribution calendar"
+        className="overflow-x-auto rounded-md pb-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift"
+      >
         <div style={{ minWidth: LABEL_W + 3 + n * 13 }}>
           {/* Month ruler, aligned to the week columns */}
           <div className="relative mb-1.5 h-4" style={{ marginLeft: LABEL_W + 3 }}>
@@ -125,8 +131,8 @@ export function ContributionHeatmap({
                     }
                   >
                     <motion.span
-                      tabIndex={0}
-                      aria-label={`${day.contributionCount} contributions on ${day.date}`}
+                      role="img"
+                      aria-label={`${day.contributionCount} ${day.contributionCount === 1 ? "contribution" : "contributions"} on ${dayLabel(day.date)}`}
                       className={cn(
                         "aspect-square w-full rounded-[3px] outline-none",
                         "transition-[transform,box-shadow] duration-150",

@@ -56,5 +56,5 @@ export const ACCENT = "#FF8B3E";
 /** Recessive chrome — grid and axes must never compete with the data. */
 export const CHART_INK = {
   grid: "rgba(255,255,255,0.06)",
-  axis: "#7f7f88",
+  axis: "#8a8a93",
 } as const;
