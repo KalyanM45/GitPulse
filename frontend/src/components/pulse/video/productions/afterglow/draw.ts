@@ -12,17 +12,19 @@
  */
 
 import { comma } from "@/lib/format";
-import { ARCHETYPES, MONTHS, MONTHS_LONG, WEEKDAYS } from "../archetypes";
-import { cardStats } from "../share-card";
+import { ARCHETYPES, MONTHS, MONTHS_LONG, WEEKDAYS } from "../../../archetypes";
+import { cardStats } from "../../../share-card";
 import {
   FALL, H, W, beginLit, factList, factTime, hourLabel, hourTime, peakHour, placeInLine, rankSteps,
   rankTime, rnd, sceneAt, streakBlocks, streakTimes, topRepo,
   type Plan, type Scene, type SceneKey,
-} from "./timeline";
+} from "../../timeline";
 
 export interface Assets {
   font: string;
   mono: string;
+  /** A display face for the title, with heavy weights; falls back to `font`. */
+  display?: string;
   avatar: CanvasImageSource | null;
   name: string;
   login: string;
@@ -45,6 +47,8 @@ const HAIRLINE_STRONG = "rgba(255,255,255,0.28)";
 const ACCENT = "#ff6b1a";
 const LIFT = "#ffb347";
 const GOLD = "#ffd166";
+/** What the video is called: the first words a viewer sees, and the label at the top of every scene. */
+const TITLE = "GitHub Unwrapped";
 /** Calendar levels, dim to bright. */
 const LEVELS = ["rgba(255,255,255,0.13)", "rgba(255,179,71,0.5)", "#ff8a3d", "#ffb347", "#ffe08a"];
 
@@ -456,7 +460,7 @@ function chrome(ctx: Ctx, plan: Plan, a: Assets, s: Scene, t: number) {
       ctx.fillRect(x, 96, w * f, 4);
     }
   });
-  text(ctx, a, `YEAR IN PULSE · ${plan.recap.year}`, L, 156, 24, { mono: true, color: INK3, spacing: 2, align: "left" });
+  text(ctx, a, `${TITLE.toUpperCase()} · ${plan.recap.year}`, L, 156, 24, { mono: true, color: INK3, spacing: 2, align: "left" });
   text(ctx, a, `@${a.login}`, W - L, 156, 24, { mono: true, color: INK3, align: "right" });
   ctx.restore();
 }
@@ -468,7 +472,7 @@ type Draw = (ctx: Ctx, plan: Plan, a: Assets, s: Scene, lt: number) => void;
 // Opening: a flat line, two heartbeats, and the spark that becomes you.
 const ECG_Y = 1000;
 const openPen = (plan: Plan, lt: number) => lerp(-40, W / 2, clamp(lt / plan.bar));
-const AV = { x: W / 2, y: 700, r: 150 };
+const AV = { x: W / 2, y: 730, r: 140 };
 
 function ecg(x: number, plan: Plan) {
   // Blips where the pen was on the two heartbeats (beats 1.5 and 3.5 of the first bar).
@@ -487,8 +491,115 @@ function ecg(x: number, plan: Plan) {
   return ECG_Y + y * (x > 0 ? 1 : 0);
 }
 
+/**
+ * The title: "GitHub" typed like a command, then "Unwrapped" in a heavy face,
+ * letter by letter, in the pulse's orange-to-gold with a shine across it. A gold
+ * ribbon pulls out under it and the handle sits on it in a chip.
+ */
+function titleCard(ctx: Ctx, a: Assets, lt: number) {
+  const [first, ...rest] = TITLE.split(" ");
+  const second = rest.join(" ");
+  // Line one: typed, with a block cursor.
+  const tsz = 58;
+  const typed = Math.floor(clamp((lt - 0.1) / 0.4) * first.length);
+  const fullW = measure(ctx, a, first, tsz, 500, 4, true);
+  const x0 = W / 2 - (fullW + 40) / 2;
+  if (typed > 0) text(ctx, a, first.slice(0, typed), x0, 236, tsz, { mono: true, weight: 500, spacing: 4, align: "left", color: INK2 });
+  const blink = typed < first.length || Math.floor((lt - 0.5) * 2.4) % 2 === 0;
+  if (lt > 0.05 && blink) {
+    const cx = x0 + (typed ? measure(ctx, a, first.slice(0, typed), tsz, 500, 4, true) : 0) + 8;
+    ctx.fillStyle = LIFT;
+    ctx.globalAlpha = 0.9;
+    ctx.fillRect(cx, 236 - 44, 26, 52);
+    ctx.globalAlpha = 1;
+  }
+
+  // Line two: each letter springs up into place.
+  const face = a.display || a.font;
+  let size = 164;
+  const font = (sz: number) => `800 ${sz}px ${face}`;
+  ctx.save();
+  ctx.font = font(size);
+  if ("letterSpacing" in ctx) (ctx as Ctx & { letterSpacing: string }).letterSpacing = "-5px";
+  while (size > 90 && ctx.measureText(second).width > W - 140) {
+    size -= 4;
+    ctx.font = font(size);
+  }
+  const ww = ctx.measureText(second).width;
+  const left = W / 2 - ww / 2;
+  const base = 408;
+  const fill = ctx.createLinearGradient(left, 0, left + ww, 0);
+  fill.addColorStop(0, ACCENT);
+  fill.addColorStop(0.55, LIFT);
+  fill.addColorStop(1, GOLD);
+  const shineAt = (lt - 1.5) / 0.9;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  for (let i = 0; i < second.length; i++) {
+    const p = (lt - (0.5 + i * 0.06)) / 0.5;
+    if (p <= 0) continue;
+    const k = spring(p * 1.6);
+    const lx = left + ctx.measureText(second.slice(0, i)).width;
+    const cw = ctx.measureText(second[i]).width;
+    ctx.save();
+    ctx.globalAlpha = clamp(p * 3);
+    ctx.translate(lx + cw / 2, base + (1 - k) * 70);
+    ctx.rotate((1 - k) * (i % 2 ? 0.18 : -0.18));
+    ctx.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k);
+    ctx.translate(-(lx + cw / 2), -base);
+    ctx.fillStyle = fill;
+    ctx.fillText(second[i], lx, base);
+    if (shineAt > 0 && shineAt < 1) {
+      const sx = lerp(left - 200, left + ww + 200, shineAt);
+      const sh = ctx.createLinearGradient(sx - 120, 0, sx + 120, 0);
+      sh.addColorStop(0, "rgba(255,255,255,0)");
+      sh.addColorStop(0.5, "rgba(255,255,255,0.85)");
+      sh.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = sh;
+      ctx.fillText(second[i], lx, base);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+  // The glow it gives off once it has landed.
+  glow(ctx, W / 2, base - 50, ww * 0.6, 0.16 * clamp((lt - 1.1) / 0.6));
+
+  // The ribbon pulls out from the middle; the handle sits on it.
+  const rb = outCubic((lt - 1.1) / 0.5);
+  if (rb > 0) {
+    const half = (ww / 2) * rb;
+    const g = ctx.createLinearGradient(W / 2 - half, 0, W / 2 + half, 0);
+    g.addColorStop(0, "rgba(255,209,102,0)");
+    g.addColorStop(0.5, GOLD);
+    g.addColorStop(1, "rgba(255,209,102,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(W / 2 - half, 470, half * 2, 4);
+  }
+  const cp = (lt - 1.3) / 0.5;
+  if (cp > 0) {
+    const label = `@${a.login}`;
+    let csz = 34;
+    while (csz > 20 && measure(ctx, a, label, csz, 500, 0, true) > W - 260) csz -= 2;
+    const cw = measure(ctx, a, label, csz, 500, 0, true) + 56;
+    const k = spring(cp * 1.6);
+    ctx.save();
+    ctx.globalAlpha = clamp(cp * 2.5);
+    ctx.translate(W / 2, 472 + (1 - k) * 20);
+    rrect(ctx, -cw / 2, -32, cw, 64, 32);
+    ctx.fillStyle = "#1a0d38";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,209,102,0.7)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+    text(ctx, a, label, W / 2, 472 + (1 - k) * 20 + csz * 0.36, csz, { mono: true, weight: 500, color: GOLD, alpha: clamp(cp * 2.5) });
+  }
+}
+
 const open: Draw = (ctx, plan, a, _s, lt) => {
   const { bar, beat } = plan;
+  // What this is and whose it is, from the first frame.
+  titleCard(ctx, a, lt);
   // The trace.
   const fade = 1 - clamp((lt - bar * 1.1) / (beat * 2));
   if (fade > 0) {
@@ -517,8 +628,8 @@ const open: Draw = (ctx, plan, a, _s, lt) => {
     glow(ctx, AV.x, AV.y, AV.r * 2.4, 0.22 * clamp(ap * 2));
     avatar(ctx, a, AV.x, AV.y, AV.r * spring(ap * 1.6), ACCENT);
   }
-  pop(ctx, a, a.name || a.login, W / 2, AV.y + 250, 64, (lt - bar - beat * 2) / 0.6, { weight: 600, maxW: W - 140 });
-  pop(ctx, a, `@${a.login}`, W / 2, AV.y + 310, 34, (lt - bar - beat * 2.5) / 0.6, { mono: true, color: INK3, maxW: W - 140 });
+  // The handle is already in the title: under the avatar only a real name adds anything.
+  if (a.name && a.name !== a.login) pop(ctx, a, a.name, W / 2, AV.y + 232, 64, (lt - bar - beat * 2) / 0.6, { weight: 600, maxW: W - 140 });
   // The year drops in, a digit a beat.
   const year = String(plan.recap.year);
   const size = 300;
@@ -530,12 +641,13 @@ const open: Draw = (ctx, plan, a, _s, lt) => {
     const land = bar * 2 + beat * d;
     const u = lt - (land - 0.32);
     if (u > 0) {
-      const fallY = u < 0.32 ? lerp(-300, 0, (u / 0.32) ** 2) : -bump((u - 0.32) / 0.4) * 40;
-      text(ctx, a, ch, x + cw / 2, 1360 + fallY, size, { weight: 600, color: d === year.length - 1 ? LIFT : INK, spacing: -8 });
+      // A short drop that fades in, so a digit never passes over the name above it.
+      const fallY = u < 0.32 ? lerp(-140, 0, (u / 0.32) ** 2) : -bump((u - 0.32) / 0.4) * 40;
+      text(ctx, a, ch, x + cw / 2, 1360 + fallY, size, { weight: 600, color: d === year.length - 1 ? LIFT : INK, spacing: -8, alpha: clamp(u / 0.2) });
     }
     x += cw;
   }
-  pop(ctx, a, plan.recap.complete ? "Your year on GitHub." : "Your year on GitHub, so far.", W / 2, 1470, 44, (lt - bar * 2 - beat * 3.2) / 0.6, { weight: 400, color: INK2 });
+  pop(ctx, a, plan.recap.complete ? "Your year on GitHub." : "Your year on GitHub, so far.", W / 2, 1470, 44, (lt - bar * 2 - beat * 2.5) / 0.6, { weight: 400, color: INK2 });
 };
 
 const openSpark: SparkFn = (plan, _s, lt) => {
@@ -558,10 +670,15 @@ const openSpark: SparkFn = (plan, _s, lt) => {
 function rich(ctx: Ctx, a: Assets, parts: [string, string][], y: number, size: number, p: number, weight = 400) {
   if (p <= 0) return;
   const k = spring(p * 1.6);
-  const widths = parts.map(([t]) => measure(ctx, a, t, size, weight));
+  const weightOf = (color: string) => (color === INK ? weight : 600);
+  // A long name shrinks the whole line until it fits, never below 60%.
+  const fit = (sz: number) => parts.reduce((w, [t, color]) => w + measure(ctx, a, t, sz, weightOf(color)), 0);
+  const full = fit(size);
+  if (full > W - 140) size = Math.max(size * 0.6, Math.floor((size * (W - 140)) / full));
+  const widths = parts.map(([t, color]) => measure(ctx, a, t, size, weightOf(color)));
   let x = W / 2 - widths.reduce((s, w) => s + w, 0) / 2;
   parts.forEach(([t, color], i) => {
-    text(ctx, a, t, x, y + (1 - k) * 30, size, { align: "left", color, weight: color === INK ? weight : 600, alpha: clamp(p * 2.5) });
+    text(ctx, a, t, x, y + (1 - k) * 30, size, { align: "left", color, weight: weightOf(color), alpha: clamp(p * 2.5) });
     x += widths[i];
   });
 }
@@ -735,8 +852,8 @@ const hours: Draw = (ctx, plan, a, s, lt) => {
     moon(ctx, DIAL.x, DIAL.y - 34, 38 * k, night);
     text(ctx, a, pk.part.toUpperCase(), DIAL.x, DIAL.y + 52, 24, { mono: true, color: INK, spacing: 2, alpha: clamp(vp * 2), maxW: DIAL.inner * 1.7 });
   }
-  rich(ctx, a, [[`${pk.share}%`, GOLD], [` of your commits landed ${pk.when}`, INK]], 1650, 40, (lt - bar * 2 - beat) / 0.6);
-  text(ctx, a, `${comma(pk.total)} commits, in your own time zone`, W / 2, 1730, 28, { mono: true, color: INK3, alpha: clamp((lt - bar * 2 - beat * 2) / 0.5) });
+  rich(ctx, a, [[`${pk.share}%`, GOLD], [` of your commits landed ${pk.when}`, INK]], 1650, 40, (lt - bar * 2 - beat * 0.5) / 0.6);
+  text(ctx, a, `${comma(pk.total)} commits, in your own time zone`, W / 2, 1730, 28, { mono: true, color: INK3, alpha: clamp((lt - bar * 2 - beat) / 0.5) });
 };
 
 const hoursSpark: SparkFn = (plan, _s, lt) => {
@@ -821,7 +938,7 @@ const rank: Draw = (ctx, plan, a, s, lt) => {
     const k = spring((lt - t0 - 0.1) / 0.45);
     if (k > 0) crown(ctx, RANK.x, RANK.y - 118 - (1 - k) * 40, 34 * k);
   }
-  const fin = rankTime(n - 1, n, beat) + beat * 1.25;
+  const fin = rankTime(n - 1, n, beat) + beat * 0.5;
   rich(ctx, a, [["Top ", INK], [fmtPct((f.world / f.users) * 100), GOLD], [" of everyone on GitHub", INK]], 1660, 42, (lt - fin) / 0.6);
   text(ctx, a, `${comma(f.count)} FOLLOWERS · RANKED WITH GITHUB SEARCH`, W / 2, 1730, 22, { mono: true, color: INK3, spacing: 2, alpha: clamp((lt - fin - beat * 0.5) / 0.5) });
 };
@@ -909,7 +1026,7 @@ const contributions: Draw = (ctx, plan, a, s, lt) => {
   const totalW = plan.days.reduce((x, d) => x + d.level, 0) || 1;
   const landedW = plan.days.reduce((x, d) => x + (lt >= d.land ? d.level : 0), 0);
   hero(ctx, a, comma(Math.round((c.total * landedW) / totalW)), lt, 0.1);
-  sub(ctx, a, `contributions on ${comma(c.active_days)} days`, lt, 0.3);
+  sub(ctx, a, `${c.total === 1 ? "contribution" : "contributions"} on ${comma(c.active_days)} ${c.active_days === 1 ? "day" : "days"}`, lt, 0.3);
 
   const morphAt = bar * 2.5;
   const { idx, pitch, colW } = monthStacks(plan);
@@ -1088,22 +1205,20 @@ const streakSpark: SparkFn = (plan, _s, lt) => {
   return { x, y: L.top + row * (L.size + 40) + L.size / 2, r: 12 };
 };
 
-// Rhythm: one ball a weekday, bouncing on every beat; the busiest bounces highest.
+// Rhythm: the week as seven rows of contribution squares, one row a weekday,
+// as long as that day's average; the busiest one lights up gold.
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
-const FLOOR = 1500;
-function ball(plan: Plan, k: number, lt: number) {
-  const c = plan.recap.contributions!;
-  const max = Math.max(...c.weekday_avg, 0.01);
-  const v = c.weekday_avg[ORDER[k]] / max;
-  const r = 30 + 26 * v;
-  const x = 120 + k * ((W - 240) / 6);
-  const enterAt = plan.beat * 0.25 + k * 0.06;
-  const ph = (lt - enterAt) / plan.beat;
-  if (ph < 0) return { x, y: -100, r, v, on: false };
-  const hgt = 60 + 520 * v;
-  const yy = FLOOR - r - Math.abs(Math.sin(Math.PI * (ph + 0.5))) * hgt;
-  return { x, y: ph < 0.5 ? lerp(-100, yy, outCubic(ph * 2)) : yy, r, v, on: true };
+const WEEK = { top: 720, pitch: 112, cell: 56, gap: 10, left: 240, cells: 10, label: 110, value: W - 100 };
+const weekY = (k: number) => WEEK.top + k * WEEK.pitch;
+const weekRowAt = (plan: Plan, k: number) => plan.beat * 0.5 + k * plan.beat * 0.5;
+const weekLight = (plan: Plan) => plan.beat * 4.5;
+function weekCells(plan: Plan, k: number) {
+  const avg = plan.recap.contributions!.weekday_avg;
+  const v = avg[ORDER[k]];
+  const max = Math.max(...avg, 0.01);
+  return { v, n: v > 0 ? Math.max(1, Math.round((v / max) * WEEK.cells)) : 0, level: v > 0 ? 1 + Math.round((v / max) * 3) : 0 };
 }
+const fmtAvg = (v: number) => (v >= 10 ? comma(Math.round(v)) : v.toFixed(1));
 
 const rhythm: Draw = (ctx, plan, a, s, lt) => {
   const c = plan.recap.contributions!;
@@ -1111,40 +1226,75 @@ const rhythm: Draw = (ctx, plan, a, s, lt) => {
   heading(ctx, a, s, plan, "RHYTHM", lt);
   hero(ctx, a, `${WEEKDAYS[busiest]}s`, lt, 0.1);
   sub(ctx, a, "were your busiest day of the week", lt, 0.3);
-  ctx.fillStyle = HAIRLINE_STRONG;
-  ctx.fillRect(80, FLOOR, W - 160, 3);
+  const hl = clamp((lt - weekLight(plan)) / 0.4);
+  const step = WEEK.cell + WEEK.gap;
   for (let k = 0; k < 7; k++) {
-    const b = ball(plan, k, lt);
+    const y = weekY(k);
     const top = ORDER[k] === busiest;
-    if (!b.on) continue;
-    const air = clamp((FLOOR - b.r - b.y) / 600);
-    ctx.save();
-    ctx.globalAlpha = 0.5 * (1 - air);
-    ctx.fillStyle = "#12051f";
-    ctx.beginPath();
-    ctx.ellipse(b.x, FLOOR + 4, b.r * (1 - air * 0.5), 10 * (1 - air * 0.5), 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    // Squash a little on the floor.
-    const squash = 1 - clamp(1 - (FLOOR - b.r - b.y) / 40) * 0.18;
-    ctx.save();
-    ctx.translate(b.x, b.y + b.r * (1 - squash));
-    ctx.scale(2 - squash, squash);
-    if (top) glow(ctx, 0, 0, b.r * 3, 0.4, "255,209,102");
-    circle(ctx, 0, 0, b.r, top ? GOLD : "rgba(255,255,255,0.32)");
-    circle(ctx, -b.r * 0.3, -b.r * 0.3, b.r * 0.28, top ? "#fff4cf" : "rgba(255,255,255,0.5)", 0.7);
-    ctx.restore();
-    text(ctx, a, WEEKDAYS[ORDER[k]].slice(0, 3), b.x, FLOOR + 62, 30, { mono: true, color: top ? GOLD : INK3, weight: top ? 600 : 400 });
+    const t0 = weekRowAt(plan, k);
+    const show = clamp((lt - t0 + 0.25) / 0.3);
+    if (show <= 0) continue;
+    const { v, n, level } = weekCells(plan, k);
+    const dim = hl > 0 && !top ? 1 - hl * 0.45 : 1;
+    if (top && hl > 0) {
+      ctx.save();
+      ctx.globalAlpha = hl;
+      rrect(ctx, WEEK.label - 40, y - 16, WEEK.value - WEEK.label + 80, WEEK.cell + 32, 22);
+      ctx.fillStyle = "rgba(255,209,102,0.1)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,209,102,0.55)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    text(ctx, a, WEEKDAYS[ORDER[k]].slice(0, 3), WEEK.label, y + WEEK.cell * 0.72, 32, {
+      mono: true, align: "left", alpha: show * dim, color: top && hl > 0 ? GOLD : INK2, weight: top ? 600 : 400,
+    });
+    for (let j = 0; j < WEEK.cells; j++) {
+      const x = WEEK.left + j * step;
+      ctx.globalAlpha = show * dim;
+      ctx.fillStyle = LEVELS[0];
+      rrect(ctx, x, y, WEEK.cell, WEEK.cell, 9);
+      ctx.fill();
+      const at = t0 + j * 0.04;
+      if (j < n && lt >= at) {
+        const kk = Math.min(1.08, spring((lt - at) / 0.35));
+        const sz = WEEK.cell * kk;
+        ctx.fillStyle = top && hl > 0 ? GOLD : LEVELS[level];
+        rrect(ctx, x + (WEEK.cell - sz) / 2, y + (WEEK.cell - sz) / 2, sz, sz, 9);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (top && hl > 0) glow(ctx, WEEK.left + n * step, y + WEEK.cell / 2, 120, 0.4 * hl, "255,209,102");
+    text(ctx, a, fmtAvg(v), WEEK.value, y + WEEK.cell * 0.72, 32, {
+      mono: true, align: "right", alpha: clamp((lt - t0 - 0.3) / 0.3) * dim, color: top && hl > 0 ? GOLD : INK3, weight: top ? 600 : 400,
+    });
   }
+  text(ctx, a, "AVERAGE CONTRIBUTIONS A DAY", W / 2, weekY(7) + 10, 24, { mono: true, color: INK3, spacing: 2, alpha: clamp((lt - weekRowAt(plan, 6)) / 0.5) });
   const bd = c.best_day;
-  if (bd) text(ctx, a, `Biggest day: ${fmtDate(bd.date, true)}, ${comma(bd.count)} contributions`, W / 2, 1720, 30, { mono: true, color: INK3, alpha: clamp((lt - plan.bar) / 0.5) });
+  if (bd) rich(ctx, a, [["Biggest day: ", INK], [fmtDate(bd.date, true), GOLD], [`, ${comma(bd.count)} ${bd.count === 1 ? "contribution" : "contributions"}`, INK]], 1640, 36, (lt - weekLight(plan) - 0.3) / 0.6);
 };
 
-const rhythmSpark: SparkFn = (plan, s, lt) => {
+const rhythmSpark: SparkFn = (plan, _s, lt) => {
   const busiest = plan.recap.contributions!.busiest_weekday ?? 0;
-  const b = ball(plan, ORDER.indexOf(busiest), lt);
-  if (!b.on || lt < plan.beat * 0.6) return { x: b.x, y: 760, r: 10 };
-  return { x: b.x, y: b.y - b.r - 26, r: 9 };
+  const step = WEEK.cell + WEEK.gap;
+  const end = (k: number) => ({ x: WEEK.left + weekCells(plan, k).n * step + 18, y: weekY(k) + WEEK.cell / 2 });
+  if (lt < weekRowAt(plan, 0)) return { x: lerp(W / 2, end(0).x, outCubic(lt / weekRowAt(plan, 0))), y: lerp(760, end(0).y, outCubic(lt / weekRowAt(plan, 0))), r: 10 };
+  if (lt < weekLight(plan)) {
+    // Runs down the rows as they fill.
+    const f = (lt - weekRowAt(plan, 0)) / (plan.beat * 0.5);
+    const k = Math.min(6, Math.floor(f));
+    const u = outCubic((f - k) * 2);
+    const A = end(k);
+    const B = end(Math.min(6, k + 1));
+    return k >= 6 ? { ...A, r: 10 } : { x: lerp(A.x, B.x, u), y: lerp(A.y, B.y, u), r: 10 };
+  }
+  // Then it jumps to the busiest day and stays there.
+  const A = end(6);
+  const B = end(ORDER.indexOf(busiest));
+  const u = outCubic((lt - weekLight(plan)) / 0.4);
+  return { x: lerp(A.x, B.x, u), y: lerp(A.y, B.y, u) - Math.sin(Math.PI * u) * 80, r: 10 };
 };
 
 // Reach: the spark broadcasts; visitors stream in from every side.
@@ -1158,7 +1308,7 @@ const reach: Draw = (ctx, plan, a, s, lt) => {
   let arrived = 0;
   for (let i = 0; i < VISITORS; i++) if (lt > visitorStart(plan, i) + 0.9) arrived++;
   hero(ctx, a, comma(countTo(r.views, arrived / VISITORS)), lt, 0.1);
-  sub(ctx, a, `repository views, from ${comma(r.visitors)} people`, lt, 0.3);
+  sub(ctx, a, `repository ${r.views === 1 ? "view" : "views"}, from ${comma(r.visitors)} ${r.visitors === 1 ? "person" : "people"}`, lt, 0.3);
 
   // Ripples on every beat.
   for (let j = 0; j < 6; j++) {
@@ -1171,9 +1321,9 @@ const reach: Draw = (ctx, plan, a, s, lt) => {
     ctx.arc(CORE.x, CORE.y, 60 + u * 380, 0, Math.PI * 2);
     ctx.stroke();
   }
-  for (let j = 6; j < 24; j++) {
+  for (let j = 6; j < 4 * 4 + 3; j++) {
     const ph = lt / beat - j;
-    if (ph < 0 || ph > 3 || lt > bar * 2.6) continue;
+    if (ph < 0 || ph > 3) continue;
     const u = ph / 3;
     ctx.strokeStyle = `rgba(247,107,21,${0.3 * (1 - u)})`;
     ctx.lineWidth = 3;
@@ -1196,30 +1346,14 @@ const reach: Draw = (ctx, plan, a, s, lt) => {
   circle(ctx, CORE.x, CORE.y, 46 + 6 * k, ACCENT);
   pulseLine(ctx, CORE.x - 26, CORE.y - 26, 52 / 24, "#ffffff", 2.6);
 
-  // What GitHub forgets: 14 days against everything GitPulse kept.
-  const m = (lt - bar * 2) / (beat * 2);
-  if (m > 0) {
-    const days = r.recorded_days;
-    const x0 = 100;
-    const w = W - 200;
-    const y = 1590;
-    const tickW = w / Math.max(days, 14);
-    const drawn = Math.floor(clamp(m) * days);
-    ctx.fillStyle = LIFT;
-    for (let i = 0; i < drawn; i++) ctx.fillRect(x0 + i * tickW, y, Math.max(1.5, tickW - 1.5), 44);
-    const gw = 14 * tickW;
-    const gx = x0 + Math.max(days, 14) * tickW - gw;
-    const gp = clamp((lt - bar * 2 - beat * 2) / 0.5);
-    ctx.save();
-    ctx.globalAlpha = gp;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
-    rrect(ctx, gx - 6, y - 10, gw + 12, 64, 8);
-    ctx.stroke();
-    ctx.restore();
-    text(ctx, a, `GitHub keeps 14 days`, gx + gw + 6, y - 30, 28, { mono: true, color: INK, alpha: gp, align: "right" });
-    pop(ctx, a, `GitPulse kept ${comma(days)}`, W / 2, y + 120, 44, (lt - bar * 2 - beat * 2.6) / 0.6, { weight: 600, color: GOLD });
-  }
+  // The repository most of them came for, once they have arrived.
+  const top = r.top_repos[0];
+  if (top) rich(ctx, a, [["Most visited: ", INK], [top.name, GOLD]], 1420, 38, (lt - bar * 1.75) / 0.6, 400);
+
+  const more: string[] = [];
+  if (r.clones) more.push(`${comma(r.clones)} ${r.clones === 1 ? "clone" : "clones"}`);
+  if (r.peak_day) more.push(`busiest day ${fmtDate(r.peak_day.date, true)}`);
+  if (more.length) text(ctx, a, more.join(" · "), W / 2, 1500, 30, { mono: true, color: INK3, alpha: clamp((lt - bar * 2) / 0.5), maxW: W - 160 });
 };
 const reachSpark: SparkFn = (_p, _s, lt) => ({ x: CORE.x, y: CORE.y, r: lt < 0.8 ? 12 : 0 });
 
@@ -1245,7 +1379,7 @@ const audience: Draw = (ctx, plan, a, s, lt) => {
   const outP = leavers.length ? leavers.filter((x) => lt >= x).length / leavers.length : 0;
   const net = Math.round(au.gained * inP - au.lost * outP);
   hero(ctx, a, `${net >= 0 ? "+" : "−"}${comma(Math.abs(net))}`, lt, 0.1);
-  sub(ctx, a, `followers. You now have ${comma(au.followers)}.`, lt, 0.3);
+  sub(ctx, a, `${au.lost ? "net new " : ""}${au.gained - au.lost === 1 ? "follower" : "followers"}. You now have ${comma(au.followers)}.`, lt, 0.3);
 
   const n = followers.length;
   // Who leaves: spread through the crowd.
@@ -1286,7 +1420,7 @@ const audience: Draw = (ctx, plan, a, s, lt) => {
       mono: true, color: INK3, alpha: clamp((lt - plan.bar * 2.2) / 0.5),
     });
   if (au.lost) {
-    const p = clamp((lt - plan.bar * 2 - plan.beat) / 0.5);
+    const p = clamp((lt - plan.bar * 2) / 0.5);
     text(ctx, a, `${comma(au.gained)} came, ${comma(au.lost)} drifted off`, W / 2, 1640, 32, { color: INK2, alpha: p });
   }
 };
@@ -1304,7 +1438,7 @@ const stars: Draw = (ctx, plan, a, s, lt) => {
   heading(ctx, a, s, plan, "STARS", lt);
   const landed = drops.filter((x) => lt >= x + FALL).length;
   hero(ctx, a, `+${comma(countTo(st.gained, landed / drops.length))}`, lt, 0.1);
-  sub(ctx, a, `stars this year. ${comma(st.total)} in total.`, lt, 0.3);
+  sub(ctx, a, `${st.gained === 1 ? "star" : "stars"} this year. ${comma(st.total)} in total.`, lt, 0.3);
 
   // The card bumps each time a star lands.
   let bumpK = 0;
@@ -1564,7 +1698,8 @@ const outro: Draw = (ctx, plan, a, _s, lt) => {
   text(ctx, a, `YOUR ${r.year}`, W / 2, 300, 28, { mono: true, color: GOLD, spacing: 4, alpha: clamp((lt - 0.15) / 0.5) });
   avatar(ctx, a, W / 2, OUT.avatar, 80 * spring(lt / 0.5), ACCENT);
   pop(ctx, a, `That was your ${r.year}.`, W / 2, OUT.title, 76, (lt - 0.3) / 0.6, { weight: 600 });
-  pop(ctx, a, `${a.name || a.login} · @${a.login}`, W / 2, OUT.name, 32, (lt - 0.5) / 0.6, { color: INK3, maxW: W - 160 });
+  const who = a.name && a.name !== a.login && measure(ctx, a, `${a.name} · @${a.login}`, 32, 500) <= W - 160 ? `${a.name} · @${a.login}` : `@${a.login}`;
+  pop(ctx, a, who, W / 2, OUT.name, 32, (lt - 0.5) / 0.6, { color: INK3, maxW: W - 160 });
   const stats = cardStats(r);
   const tw = (W - 160 - 24) / 2;
   const th = 170;

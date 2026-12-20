@@ -212,10 +212,10 @@ export function buildPlan(r: PulseRecap): Plan {
 
   const list: [SceneKey, number, Section][] = [["open", 3, "intro"]];
   const place = placeInLine(r);
-  if (place) list.push(["beginning", 3, "rise"]);
+  if (place) list.push(["beginning", 4, "rise"]);
   if (c && c.total > 0) list.push(["contributions", 4, "grooveA"]);
   if (c && c.longest_streak > 1) list.push(["streak", 2, "grooveA"]);
-  if (c && c.busiest_weekday !== null && c.active_days > 6) list.push(["rhythm", 2, "grooveA"]);
+  if (c && c.busiest_weekday !== null && c.active_days > 6) list.push(["rhythm", 3, "grooveA"]);
   const peak = peakHour(r);
   if (peak) list.push(["hours", 3, "grooveA"]);
   if (r.reach && r.reach.views > 0) list.push(["reach", 3, "grooveB"]);
@@ -228,7 +228,7 @@ export function buildPlan(r: PulseRecap): Plan {
   if (facts) list.push(["facts", 2, "grooveB"]);
   if (r.repositories.languages.length > 1) list.push(["languages", 2, "breakdown"]);
   list.push(["archetype", 3, "drop"]);
-  list.push(["outro", 4, "outro"]);
+  list.push(["outro", 5, "outro"]);
 
   let t = 0;
   let n = 0;
@@ -294,6 +294,18 @@ export function buildPlan(r: PulseRecap): Plan {
     hit(ss.start + x, "block", i % 8, 0.8);
   });
 
+  // Rhythm: a note as each weekday's row fills, pitched by how busy that day is,
+  // and a bell when the busiest one lights up (timings match the scene's draw).
+  const rs = at("rhythm");
+  if (c && rs) {
+    const max = Math.max(...c.weekday_avg, 0.01);
+    [1, 2, 3, 4, 5, 6, 0].forEach((d, k) => {
+      const v = c.weekday_avg[d];
+      if (v > 0) hit(rs.start + beat * 0.5 + k * beat * 0.5, "mallet", Math.round((v / max) * 7), 0.45 + 0.4 * (v / max));
+    });
+    hit(rs.start + beat * 4.5, "glock", 9, 1);
+  }
+
   // Your hour: the clock hand sweeps midnight to midnight, a note for every hour
   // you pushed, pitched by how busy it was.
   const hs = at("hours");
@@ -310,17 +322,19 @@ export function buildPlan(r: PulseRecap): Plan {
   const leavers: number[] = [];
   const au = at("audience");
   if (r.audience && au) {
-    const kIn = Math.min(120, Math.max(8, Math.round(Math.sqrt(r.audience.gained) * 5)));
+    const kIn = Math.min(120, r.audience.gained, Math.max(8, Math.round(Math.sqrt(r.audience.gained) * 5)));
     for (let i = 0; i < kIn; i++) followers.push(beat + (i / kIn) ** 0.85 * bar * 1.5 + rnd(i) * 0.08);
     const kOut = r.audience.lost ? Math.max(1, Math.round((kIn * r.audience.lost) / r.audience.gained)) : 0;
-    for (let i = 0; i < kOut; i++) leavers.push(bar * 2 + beat * 0.5 + i * (beat / 4));
+    // However many leave, they are all gone a beat before the scene ends.
+    const step = Math.min(beat / 4, (beat * 2) / kOut);
+    for (let i = 0; i < kOut; i++) leavers.push(bar * 2 + beat * 0.5 + i * step);
     followers.forEach((x, i) => i % 4 === 0 && hit(au.start + q(x + FALL), "pop", [0, 2, 4, 7, 9, 7][(i / 4) % 6], 0.6));
     leavers.forEach((x, i) => i < 4 && hit(au.start + x, "drop", -i, 0.5));
   }
   const stars: number[] = [];
   const st = at("stars");
   if (r.stars && st) {
-    const k = Math.min(40, Math.max(6, Math.round(Math.sqrt(r.stars.gained) * 0.9)));
+    const k = Math.min(40, r.stars.gained, Math.max(6, Math.round(Math.sqrt(r.stars.gained) * 0.9)));
     for (let i = 0; i < k; i++) stars.push(q(beat * 1.5 + (i / k) * bar * 1.25, beat / 4));
     const seen = new Set<number>();
     stars.forEach((x, i) => {

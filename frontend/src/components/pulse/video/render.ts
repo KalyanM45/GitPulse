@@ -5,8 +5,7 @@
  * Browsers without WebCodecs record the canvas in real time instead.
  */
 
-import type { Assets } from "./draw";
-import { drawFrame } from "./draw";
+import type { Assets, FrameFn } from "./kit/canvas";
 import { FPS, H, W, type Plan } from "./timeline";
 
 export interface VideoFile {
@@ -17,18 +16,19 @@ export interface VideoFile {
 export async function renderVideo(
   plan: Plan,
   assets: Assets,
+  drawFrame: FrameFn,
   audio: AudioBuffer,
   onProgress: (p: number) => void,
   signal?: AbortSignal,
 ): Promise<VideoFile> {
   if (typeof VideoEncoder !== "undefined") {
-    const file = await encode(plan, assets, audio, onProgress, signal);
+    const file = await encode(plan, assets, drawFrame, audio, onProgress, signal);
     if (file) return file;
   }
-  return record(plan, assets, audio, onProgress, signal);
+  return record(plan, assets, drawFrame, audio, onProgress, signal);
 }
 
-async function encode(plan: Plan, assets: Assets, audio: AudioBuffer, onProgress: (p: number) => void, signal?: AbortSignal) {
+async function encode(plan: Plan, assets: Assets, drawFrame: FrameFn, audio: AudioBuffer, onProgress: (p: number) => void, signal?: AbortSignal) {
   const mb = await import("mediabunny");
   const videoCodec = await mb.getFirstEncodableVideoCodec(["avc", "hevc", "vp9", "av1"], { width: W, height: H });
   const audioCodec = await mb.getFirstEncodableAudioCodec(["aac", "opus"], {
@@ -78,7 +78,7 @@ async function encode(plan: Plan, assets: Assets, audio: AudioBuffer, onProgress
 }
 
 /** Plays the video into a MediaRecorder: takes as long as the video itself. */
-async function record(plan: Plan, assets: Assets, audio: AudioBuffer, onProgress: (p: number) => void, signal?: AbortSignal): Promise<VideoFile> {
+async function record(plan: Plan, assets: Assets, drawFrame: FrameFn, audio: AudioBuffer, onProgress: (p: number) => void, signal?: AbortSignal): Promise<VideoFile> {
   if (typeof MediaRecorder === "undefined") throw new Error("This browser can't make videos. Try Chrome, Edge or Safari.");
   const canvas = document.createElement("canvas");
   canvas.width = W;
