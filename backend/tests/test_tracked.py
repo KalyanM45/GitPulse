@@ -169,6 +169,28 @@ def test_wrong_codes_lock_the_link(client):
     assert r.status_code == 429
 
 
+
+def test_parallel_wrong_codes_still_lock_the_link(client, monkeypatch):
+    """Guesses sent at once all read the profile before any failure is written:
+    each must still count."""
+    code = _add(client)["code"]
+    token = _token()
+    real = tracked._col
+    stale = real().find_one({"share_token": token})
+
+    class Stale:
+        def __getattr__(self, name):
+            return getattr(real(), name)
+
+        def find_one(self, flt, *a, **k):
+            return dict(stale) if flt == {"share_token": token} else real().find_one(flt, *a, **k)
+
+    monkeypatch.setattr(tracked, "_col", lambda: Stale())
+    for _ in range(tracked.MAX_FAILURES):
+        assert client.post("/api/share/open", json={"token": token, "code": "XXXXXXXX"}).status_code == 401
+    monkeypatch.setattr(tracked, "_col", real)
+    assert client.post("/api/share/open", json={"token": token, "code": code}).status_code == 429
+
 def test_rotate_code_and_link(client):
     body = _add(client)
     old_code, old_token = body["code"], _token()
@@ -296,3 +318,32 @@ def test_share_status_for_an_open_page(client):
     r = client.get("/api/share/status", headers=hdr)
     assert r.status_code == 200 and r.json()["login"] == "Octo"
     assert client.get("/api/share/status", headers={**hdr, "X-Share-Code": "BAD12345"}).status_code == 401
+
+
+def test_shared_visits_count_as_sessions_only_with_include_shared(client):
+    code = _add(client)["code"]
+    hdr = {"X-Share-Token": _token(), "X-Share-Code": code, "X-Device-Id": "browser-one",
+           "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537"}
+    assert client.get("/shared/api/ping", headers=hdr).status_code == 200
+    assert client.get("/shared/api/repos", headers=hdr).status_code == 200  # same block: one session
+    client.get("/shared/api/ping", headers={**hdr, "X-Device-Id": "browser-two"})
+    assert database.get_db()["share_sessions"].count_documents({}) == 2
+
+    admin = h("uid-admin", ADMIN)
+    plain = client.get("/api/admin/insights?days=7", headers=admin).json()
+    assert not any(p["email"] == "@Octo" for p in plain["people"])
+    assert plain["totals"]["sessions_shared"] == 0
+    both = client.get("/api/admin/insights?days=7&include_shared=true", headers=admin).json()
+    (octo,) = [p for p in both["people"] if p["email"] == "@Octo"]
+    assert octo["shared"] and octo["online"] and octo["sessions"] == 2 and octo["minutes"] == 2
+    assert both["totals"]["sessions_shared"] == 2
+
+    assert all(s["email"] != "@Octo" for s in client.get("/api/admin/sessions", headers=admin).json())
+    listed = client.get("/api/admin/sessions?include_shared=true&email=@octo", headers=admin).json()
+    assert len(listed) == 2 and all(s["shared"] and s["browser"] == "Chrome" for s in listed)
+
+    # Stopping tracking removes the visits too.
+    pid = database.get_db()["tracked_profiles"].find_one({})["_id"]
+    client.delete(f"/api/admin/tracked/{pid}", headers=admin)
+    assert database.get_db()["share_sessions"].count_documents({}) == 0
+    assert database.get_db()["share_activity"].count_documents({}) == 0

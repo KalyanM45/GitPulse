@@ -141,6 +141,13 @@ def ensure_indexes() -> None:
     # ── Time spent, per person per day ──
     db["activity"].create_index([("day", 1)])
     db["activity"].create_index("expires_at", expireAfterSeconds=0)
+    # Shared-page visits (share_sessions.py).
+    db["share_sessions"].create_index([("data_id", 1)])
+    db["share_sessions"].create_index([("last_seen_at", -1)])
+    db["share_sessions"].create_index("expires_at", expireAfterSeconds=0)
+    db["share_activity"].create_index([("day", 1)])
+    db["share_activity"].create_index([("data_id", 1)])
+    db["share_activity"].create_index("expires_at", expireAfterSeconds=0)
 
     log.info("Indexes ensured.")
 

@@ -29,6 +29,12 @@ CORS_ORIGINS = [
     o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()
 ]
 
+# Shared with the frontend (API_PROXY_SECRET there). The frontend sends it with
+# the visitor's IP on every call it forwards; with it set, only that IP is
+# trusted. Without it, X-Forwarded-For is used as is (anyone calling the API
+# directly can set it, so it's only good for display).
+PROXY_SECRET = os.getenv("PROXY_SECRET", "")
+
 
 # ── Authentication (Firebase) ──────────────────────────────────────────────
 

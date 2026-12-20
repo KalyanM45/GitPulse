@@ -6,7 +6,6 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.routing import APIRoute
 
 from app import access, config, database
 from app.auth import firebase_admin
@@ -20,12 +19,14 @@ ADMIN2 = "second-admin@example.com"
 
 
 def _admin_routes():
-    for r in app.routes:
-        if isinstance(r, APIRoute) and r.path.startswith("/api/admin"):
-            path = (r.path.replace("{email}", MEMBER).replace("{request_id}", "0" * 24)
-                    .replace("{sid}", "x:1"))
-            for method in r.methods - {"HEAD", "OPTIONS"}:
-                yield method, path
+    # From the OpenAPI schema: FastAPI keeps included routers nested, so
+    # app.routes doesn't list every route.
+    for raw, ops in app.openapi()["paths"].items():
+        if raw.startswith("/api/admin"):
+            path = (raw.replace("{email}", MEMBER).replace("{request_id}", "0" * 24)
+                    .replace("{sid}", "x:1").replace("{profile_id}", "0" * 24))
+            for method in ops:
+                yield method.upper(), path
 
 
 def test_every_admin_route_refuses_members_and_anonymous_callers(client):
@@ -161,3 +162,25 @@ def test_metrics_backfill_from_stored_activity_and_sessions(client):
     # Runs once: later requests don't add it again.
     m = client.get("/api/admin/metrics", headers=token(ADMIN, int(time.time()) - 10)).json()
     assert next(p for p in m["people"] if p["email"] == "old@example.com")["minutes"] == 8
+
+
+def _request(headers: dict, peer: str = "203.0.113.9"):
+    from starlette.requests import Request
+
+    return Request({"type": "http", "client": (peer, 0),
+                    "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()]})
+
+
+def test_client_ip_trusts_only_the_frontend_when_a_proxy_secret_is_set(monkeypatch):
+    monkeypatch.setattr(s, "PROXY_SECRET", "proxy-secret-value")
+    via_frontend = {"X-Proxy-Secret": "proxy-secret-value", "X-Client-IP": "198.51.100.7"}
+    assert s.client_ip(_request(via_frontend)) == "198.51.100.7"
+    # A direct caller can't pick its IP, with a forged header or a wrong secret.
+    assert s.client_ip(_request({"X-Forwarded-For": "1.2.3.4"})) == "203.0.113.9"
+    assert s.client_ip(_request({"X-Proxy-Secret": "guess", "X-Client-IP": "1.2.3.4"})) == "203.0.113.9"
+
+
+def test_client_ip_without_a_proxy_secret_reads_forwarded_for(monkeypatch):
+    monkeypatch.setattr(s, "PROXY_SECRET", "")
+    assert s.client_ip(_request({"X-Forwarded-For": "1.2.3.4, 10.0.0.1"})) == "1.2.3.4"
+    assert s.client_ip(_request({})) == "203.0.113.9"

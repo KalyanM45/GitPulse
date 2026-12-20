@@ -8,6 +8,7 @@
  */
 
 import { API_BASE } from "./base-path";
+import { deviceId } from "./device";
 import type { SyncJob } from "./auth";
 
 export interface ShareInfo {
@@ -62,7 +63,14 @@ export function clearShareSession(): void {
 
 export function shareHeaders(): Record<string, string> {
   const s = shareSession();
-  return s ? { "X-Share-Token": s.token, "X-Share-Code": s.code } : {};
+  if (!s) return {};
+  const device = deviceId();
+  return { "X-Share-Token": s.token, "X-Share-Code": s.code, ...(device ? { "X-Device-Id": device } : {}) };
+}
+
+/** The open shared page checks in while in use, so the admin console counts its time. */
+export async function pingShare(): Promise<void> {
+  await fetch(`${API_BASE}/shared/api/ping`, { headers: shareHeaders() });
 }
 
 /** Error codes that mean the link or code no longer opens the page. */

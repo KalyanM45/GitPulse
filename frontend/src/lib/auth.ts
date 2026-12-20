@@ -27,6 +27,7 @@ import {
 } from "firebase/auth";
 import { firebaseAuth, githubProvider, signInWithGitHubPopup } from "./firebase";
 
+import { deviceId } from "./device";
 import { API_BASE } from "./base-path";
 
 export type { User };
@@ -115,26 +116,6 @@ const expiredListeners = new Set<() => void>();
 export function onSessionExpired(fn: () => void): () => void {
   expiredListeners.add(fn);
   return () => expiredListeners.delete(fn);
-}
-
-const DEVICE_KEY = "gitpulse-device";
-
-/**
- * A random id for this browser, kept in localStorage. The API uses it to tell
- * "the same browser signed in again" (e.g. after the GitHub popup) from a new
- * device, so one browser shows up as one session. It identifies nothing else.
- */
-function deviceId(): string | null {
-  try {
-    let id = localStorage.getItem(DEVICE_KEY);
-    if (!id) {
-      id = crypto.randomUUID().replace(/-/g, "");
-      localStorage.setItem(DEVICE_KEY, id);
-    }
-    return id;
-  } catch {
-    return null; // storage blocked: the API falls back to one session per sign-in
-  }
 }
 
 /** fetch() for protected API routes: adds the ID token, retries once on 401. */
@@ -528,16 +509,15 @@ export const adminApi = {
     }),
   overview: () => apiCall<AdminOverview>("/api/admin/overview"),
   /** Who's online, sessions, time spent; days and hours in this browser's time zone. */
-  insights: (days: number, includeAdmins: boolean) =>
+  insights: (days: number, includeAdmins: boolean, includeShared = false) =>
     apiCall<AdminInsights>(
-      `/api/admin/insights?days=${days}&include_admins=${includeAdmins}&tz=${-new Date().getTimezoneOffset()}`,
+      `/api/admin/insights?days=${days}&include_admins=${includeAdmins}&include_shared=${includeShared}` +
+        `&tz=${-new Date().getTimezoneOffset()}`,
     ),
   /** All-time totals: accounts, people who used it, sessions and hours. */
   metrics: (includeAdmins: boolean) => apiCall<AdminMetrics>(`/api/admin/metrics?include_admins=${includeAdmins}`),
-  sessions: (status: SessionFilter, email?: string) =>
-    apiCall<Session[]>(
-      `/api/admin/sessions?status=${status}${email ? `&email=${encodeURIComponent(email)}` : ""}`,
-    ),
+  sessions: (status: SessionFilter, includeShared = false) =>
+    apiCall<Session[]>(`/api/admin/sessions?status=${status}&include_shared=${includeShared}`),
   endSession: (id: string) =>
     apiCall<{ ok: boolean }>(`/api/admin/sessions/${encodeURIComponent(id)}/end`, { method: "POST" }),
   /** End every session of a member, on every device. */
@@ -613,6 +593,8 @@ export interface Session {
   ended_by: string | null;
   /** The admin's own session, on this device. */
   current: boolean;
+  /** A visit to a tracked profile's shared page ("@login"): nobody signed in, nothing to end. */
+  shared?: boolean;
 }
 
 export interface AdminOverview {
@@ -651,6 +633,8 @@ export interface AdminOverview {
 export interface PersonUsage {
   email: string;
   admin: boolean;
+  /** Visitors of a tracked profile's shared page, as one row ("@login"). */
+  shared?: boolean;
   /** Used GitPulse in the last 5 minutes. */
   online: boolean;
   last_seen_at: string | null;
@@ -667,6 +651,7 @@ export interface PersonUsage {
 export interface AdminInsights {
   days: number;
   include_admins: boolean;
+  include_shared?: boolean;
   totals: {
     online_now: number;
     open_devices: number;
@@ -674,6 +659,8 @@ export interface AdminInsights {
     sessions: number;
     sessions_admins: number;
     sessions_members: number;
+    /** Shared-page visits (only with include_shared). */
+    sessions_shared?: number;
     minutes: number;
     avg_session_minutes: number;
     /** Average minutes per person on the days they used it. */

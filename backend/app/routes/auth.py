@@ -72,15 +72,25 @@ class UsernameSignInBody(BaseModel):
 _WRONG = {"code": "wrong_credentials", "message": "That username or password isn't right."}
 
 
+# Guesses allowed per 15 minutes: per username, per visitor IP, and in all.
+# The overall cap bounds what a spray across many usernames costs (a database
+# lookup and a Firebase check each); signing in by email is never limited here.
+_PER_LOGIN, _PER_IP, _IN_ALL = 10, 20, 300
+_WINDOW = 15 * 60
+
+
 @router.post("/api/auth/username")
-def username_sign_in(body: UsernameSignInBody):
+def username_sign_in(body: UsernameSignInBody, request: Request):
     """Sign in with a GitHub username instead of an email: finds the account's
     email and, only if the password is right for it, returns it, so the browser
     can sign in with email and password. Wrong guesses learn nothing."""
     login = body.login.strip().lstrip("@")
-    if not access.allow(f"username-signin:{login.lower()}", 10, 15 * 60):
+    if not (access.allow(f"username-signin:{login.lower()}", _PER_LOGIN, _WINDOW)
+            and access.allow(f"username-signin-ip:{sessions.client_ip(request)}", _PER_IP, _WINDOW)
+            and access.allow("username-signin-all", _IN_ALL, _WINDOW)):
         raise HTTPException(429, {"code": "too_many_attempts",
-                                  "message": "Too many attempts. Wait a few minutes and try again."})
+                                  "message": "Too many attempts. Wait a few minutes and try again, "
+                                             "or sign in with your email."})
     exact = {"$regex": f"^{re.escape(login)}$", "$options": "i"}
     found = database.get_db()["users"].find(
         {"$or": [{"github_link.login": exact}, {"github.login": exact}], "email": {"$exists": True}},

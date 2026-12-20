@@ -12,9 +12,9 @@ const IDLE_AFTER_MS = 5 * 60_000;
  * Keeps "online" and time spent accurate between page loads. While the tab is
  * visible and someone has used it in the last 5 minutes, it pings the API once
  * a minute; the API counts each 2-minute block with a request as time spent.
- * A hidden or idle tab sends nothing.
+ * A hidden or idle tab sends nothing. Shared pages pass their own ping.
  */
-export function Presence() {
+export function Presence({ ping: send = authApi.ping }: { ping?: () => Promise<unknown> } = {}) {
   useEffect(() => {
     let lastInput = Date.now();
     let lastPing = 0;
@@ -26,7 +26,7 @@ export function Presence() {
       if (document.visibilityState !== "visible" || now - lastInput > IDLE_AFTER_MS) return;
       if (now - lastPing < EVERY_MS - 5_000) return;
       lastPing = now;
-      void authApi.ping().catch(() => {});
+      void send().catch(() => {});
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -43,6 +43,6 @@ export function Presence() {
       document.removeEventListener("visibilitychange", onVisible);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [send]);
   return null;
 }

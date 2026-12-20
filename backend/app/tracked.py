@@ -287,7 +287,10 @@ def remove(profile_id: str) -> None:
     from .github_account import DATA_COLLECTIONS
 
     doc = _find(profile_id)
+    from . import share_sessions
+
     _col().delete_one({"_id": doc["_id"]})
+    share_sessions.remove(doc["data_id"])
     if _claimed(doc):
         return
     db = database.get_db()
@@ -310,6 +313,7 @@ def tenant_for_tracked(data_id, prefer: dict | None = None) -> Tenant | None:
     """The sync tenant of a tracked (unclaimed) account: the admin who added it,
     or else any admin with a working GitHub connection."""
     from . import access
+    from .config import ADMIN_EMAILS
     from .github_account import tenant_for
 
     doc = _col().find_one({"data_id": data_id})
@@ -318,7 +322,9 @@ def tenant_for_tracked(data_id, prefer: dict | None = None) -> Tenant | None:
     users = database.get_db()["users"]
     candidates = [prefer] if prefer else []
     candidates.append(users.find_one({"_id": doc["added_by"]}))
-    candidates += list(users.find({"github.token_enc": {"$exists": True},
+    # Only admins can lend their token, so only they are read (by email, which is indexed).
+    candidates += list(users.find({"email": {"$in": sorted(ADMIN_EMAILS)},
+                                   "github.token_enc": {"$exists": True},
                                    "github.token_revoked_at": {"$exists": False}}))
     for u in candidates:
         if not u or (u.get("github") or {}).get("token_revoked_at") or not access.is_admin(u.get("email", "")):
@@ -410,11 +416,11 @@ def open_share(token: str, code: str, count_view: bool = False) -> dict:
     if locked and locked > now:
         _deny(429, "share_locked", "Too many wrong codes. Try again in a few minutes.")
     if not hmac.compare_digest(_hash_code(code, doc["code_salt"]), doc["code_hash"]):
-        failures = doc.get("failures", 0) + 1
-        update = {"$set": {"failures": failures}}
-        if failures >= MAX_FAILURES:
-            update = {"$set": {"failures": 0, "locked_until": now + LOCK_FOR}}
-        _col().update_one({"_id": doc["_id"]}, update)
+        # Counted in the database ($inc), so guesses sent in parallel all count.
+        after = _col().find_one_and_update({"_id": doc["_id"]}, {"$inc": {"failures": 1}},
+                                           {"failures": 1}, return_document=ReturnDocument.AFTER)
+        if after and after.get("failures", 0) >= MAX_FAILURES:
+            _col().update_one({"_id": doc["_id"]}, {"$set": {"failures": 0, "locked_until": now + LOCK_FOR}})
         _deny(401, "share_code_wrong", "That code isn't right. Check it and try again.")
     if count_view:
         _col().update_one({"_id": doc["_id"]}, {"$set": {"failures": 0}, "$inc": {"views": 1}})
@@ -477,5 +483,8 @@ async def require_share_tenant(request: Request) -> Tenant:
         tenant = await run_in_threadpool(_cached_tenant, token, code)
     except TrackedError as e:
         raise HTTPException(e.status, {"code": e.code, "message": e.message})
+    from . import share_sessions
+
+    share_sessions.touch(tenant.user_id, tenant.github_login, request)
     set_current(tenant)
     return tenant

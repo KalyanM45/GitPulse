@@ -4,12 +4,13 @@ Members, plans and passwords live in routes/access.py.
 """
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from .. import access, database, insights, usage
+from .. import access, database, insights, share_sessions, usage
 from ..auth import firebase_admin, sessions
 from ..auth.crypto import decrypt
 from ..auth.deps import require_admin
@@ -94,11 +95,12 @@ def overview(admin: dict = Depends(require_admin)):
 def usage_insights(
     days: int = Query(30, ge=1, le=90),
     include_admins: bool = Query(True),
+    include_shared: bool = Query(False, description="add visits to shared pages of tracked profiles"),
     tz: int = Query(0, ge=-14 * 60, le=14 * 60, description="viewer's offset from UTC, in minutes east"),
     admin: dict = Depends(require_admin),
 ):
     """Who's online, last seen, sessions, time spent and what's stored."""
-    return insights.compute(days, include_admins, tz)
+    return insights.compute(days, include_admins, tz, include_shared)
 
 
 @router.get("/api/admin/metrics")
@@ -114,6 +116,7 @@ def list_sessions(
     request: Request,
     status: Literal["active", "signed_in"] = Query("signed_in"),
     email: str | None = Query(None, max_length=254),
+    include_shared: bool = Query(False),
     admin: dict = Depends(require_admin),
 ):
     now = datetime.now(timezone.utc)
@@ -126,7 +129,16 @@ def list_sessions(
         q["email"] = email.strip().lower()
     current = getattr(request.state, "session_id", None)
     docs = database.get_db()["sessions"].find(q).sort("last_seen_at", -1).limit(500)
-    return [sessions.public_session(d, current) for d in docs]
+    out = [sessions.public_session(d, current) for d in docs]
+    if include_shared:
+        # Shared-page visits: nobody signs in, so there is nothing to end.
+        sq: dict = {"last_seen_at": {"$gte": now - sessions.ACTIVE_WINDOW}} if status == "active" else {}
+        if email:
+            sq["login"] = {"$regex": f"^{re.escape(email.strip().lstrip('@'))}$", "$options": "i"}
+        visits = database.get_db()["share_sessions"].find(sq).sort("last_seen_at", -1).limit(500)
+        out += [share_sessions.public_session(d, sessions.ACTIVE_WINDOW) for d in visits]
+        out.sort(key=lambda s: s["last_seen_at"] or "", reverse=True)
+    return out
 
 
 @router.post("/api/admin/sessions/{sid}/end")
