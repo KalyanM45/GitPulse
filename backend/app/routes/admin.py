@@ -93,7 +93,7 @@ def overview(admin: dict = Depends(require_admin)):
 
 @router.get("/api/admin/insights")
 def usage_insights(
-    days: int = Query(30, ge=1, le=90),
+    days: int = Query(30, ge=0, le=3660, description="0 = all time"),
     include_admins: bool = Query(True),
     include_shared: bool = Query(False, description="add visits to shared pages of tracked profiles"),
     tz: int = Query(0, ge=-14 * 60, le=14 * 60, description="viewer's offset from UTC, in minutes east"),

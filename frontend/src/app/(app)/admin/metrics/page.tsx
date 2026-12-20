@@ -122,10 +122,9 @@ export default function MetricsPage() {
 
       <p className="text-[12.5px] leading-relaxed text-ink-3">
         Time counts the same way as on the Sessions tab: each 2-minute block in which someone used GitPulse adds 2
-        minutes, once, however many devices they had open. A session is one sign-in on one browser. These totals are
-        kept for good, even after sessions (90 days) and day-by-day activity (400 days) are cleared. Usage from before
-        totals were first counted only includes what was still stored then. The monthly chart covers the last 12
-        months.
+        minutes, once, however many devices they had open. A session is one sign-in on one browser. Sessions, day-by-day
+        activity and these totals are all kept for good. The monthly chart runs from the first month with any use
+        (at least the last 12 months).
       </p>
     </div>
   );
@@ -137,7 +136,7 @@ function Monthly({ data }: { data: AdminMetrics | undefined }) {
     <Panel>
       <PanelHeader
         title="Month by month"
-        description="The last 12 months, one measure at a time; hover a month for all three."
+        description="Every month since the first use, one measure at a time; hover a month for all three."
         action={
           <Tabs value={metric} onValueChange={(v) => setMetric(v as MonthlyMetric)}>
             <TabsList>

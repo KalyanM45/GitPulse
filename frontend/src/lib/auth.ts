@@ -649,7 +649,9 @@ export interface PersonUsage {
 }
 
 export interface AdminInsights {
+  /** Days in the period; with all_time, from the first recorded day to today. */
   days: number;
+  all_time?: boolean;
   include_admins: boolean;
   include_shared?: boolean;
   totals: {

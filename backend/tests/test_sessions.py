@@ -181,3 +181,26 @@ def test_insights_people_and_admin_filter(client):
     assert [p["email"] for p in members_only["people"]] == [MEMBER]
     assert members_only["totals"]["minutes"] == 2 and members_only["totals"]["online_now"] == 1
     assert members_only["totals"]["sessions_admins"] == 1  # the split is always shown
+
+
+def test_all_time_reaches_back_past_90_days_and_nothing_expires(client):
+    from datetime import datetime, timedelta, timezone
+
+    from app import indexes
+
+    db = database.get_db()
+    db["sessions"].create_index("expires_at", expireAfterSeconds=0)  # the old deletion index
+    indexes.ensure_indexes()
+    assert "expires_at_1" not in db["sessions"].index_information()
+
+    me = token(ADMIN, NOW - 100, device="a-ffff6666")
+    client.post("/api/auth/ping", headers=me)
+    doc = db["sessions"].find_one({"email": ADMIN})
+    assert "expires_at" not in doc
+    old = datetime.now(timezone.utc) - timedelta(days=200)
+    db["activity"].insert_one({"_id": "uid-old:x", "uid": "uid-old", "email": "old@x.com",
+                               "day": old.date().isoformat(), "slots": [1, 2]})
+    assert client.get("/api/admin/insights?days=91", headers=me).status_code == 200
+    ins = client.get("/api/admin/insights?days=0", headers=me).json()
+    assert ins["all_time"] and ins["days"] >= 200
+    assert ins["totals"]["minutes"] >= 4 and ins["totals"]["people_active"] >= 1  # the 200-day-old use counts

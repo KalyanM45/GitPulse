@@ -21,10 +21,12 @@ Time spent: while the app is open and in use, the browser checks in about once a
 minute. Each 2-minute block with a request counts as 2 active minutes, both on
 the session and in `activity` (one document per person per day).
 
-Sessions go after 90 days and activity after 400, so each person's all-time
-totals (sessions, minutes, days used) are also counted in `usage_totals`, which
-is never cleared. Minutes there come from `activity`, so two devices open at
-once count the time once.
+Sessions and activity are kept for good, so the admin console can show any
+period up to all time. Each person's all-time totals (sessions, minutes, days
+used) are also counted in `usage_totals`, so the Metrics tab doesn't have to add
+up every session. Minutes there come from `activity`, so two devices open at
+once count the time once. (Before 2026-12-20 sessions were deleted after 90
+days and activity after 400; nothing had reached those ages yet.)
 """
 
 import hmac
@@ -43,10 +45,6 @@ from ..config import PROXY_SECRET
 SLOT = timedelta(minutes=2)
 SLOT_MINUTES = 2
 SLOTS_PER_DAY = 24 * 60 // SLOT_MINUTES
-# Sessions nobody has used in this long are deleted (TTL index on expires_at).
-KEEP_FOR = timedelta(days=90)
-# Day-by-day activity is kept this long.
-ACTIVITY_KEEP_FOR = timedelta(days=400)
 # "Online": a request within this long. The browser checks in every minute while in use.
 ACTIVE_WINDOW = timedelta(minutes=5)
 _DEVICE_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -134,7 +132,7 @@ def _record_activity(uid: str, email: str, now: datetime) -> None:
             {"_id": f"{uid}:{day}", "slots": {"$ne": slot}},
             {
                 "$push": {"slots": slot},
-                "$set": {"email": email, "last_at": now, "expires_at": now + ACTIVITY_KEEP_FOR},
+                "$set": {"email": email, "last_at": now},
                 "$setOnInsert": {"uid": uid, "day": day},
             },
             upsert=True,
@@ -161,7 +159,7 @@ def touch(claims: dict, request: Request) -> bool:
             # First request in this 2-minute block: 2 more active minutes.
             _col().update_one({"_id": sid}, {
                 "$set": {
-                    "last_seen_at": now, "last_slot": slot, "expires_at": now + KEEP_FOR,
+                    "last_seen_at": now, "last_slot": slot,
                     "ip": client_ip(request), "user_agent": request.headers.get("user-agent", "")[:400],
                 },
                 "$inc": {"active_slots": 1},
@@ -183,7 +181,6 @@ def touch(claims: dict, request: Request) -> bool:
         "last_seen_at": now,
         "last_slot": slot,
         "active_slots": 1,
-        "expires_at": now + KEEP_FOR,
         "ip": client_ip(request),
         "user_agent": request.headers.get("user-agent", "")[:400],
         "ended_at": None,
