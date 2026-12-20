@@ -19,6 +19,7 @@ from ..tenant import tenant_db as get_db
 
 RANGES = (7, 30, 90, 0)  # days; 0 = everything recorded
 _TRAFFIC_WINDOW = 14  # days of traffic GitHub returns on each sync
+_REPORT_LAG = 2  # days GitHub can take to report a day's traffic
 _CHECK_GAP = 2  # days a follower change can wait for the next check on Free (30th -> 2nd)
 _MIN_COVERAGE = 0.8  # share of a period that must be recorded to compare it
 
@@ -130,22 +131,25 @@ def _traffic(db, days: list[date], prev: list[date], sync_days: list[date],
 
     # A day is recorded if we hold traffic for it, or a sync ran within GitHub's
     # window after it (GitHub leaves out days with no views, so a missing row
-    # there means 0). The window is the 14 days before the sync's own day. The
-    # sync's day itself counts only when GitHub returned figures for it (for any
-    # repository): GitHub reports a day late, so no row yet means "not known yet",
-    # not 0, and the next sync fills it in. Tracking began with the account's
-    # first stored traffic, whichever repository.
+    # there means 0). The window is the sync's own day plus the 14 before it.
+    # Tracking began with the account's first stored traffic, whichever repository.
     start = _as_date(earliest["date"]) if earliest else None
     if start and floor:
         start = max(start, floor)
     covered: set[date] = {d for d in (_as_date(k) for k in by_day) if d}
     if start:
-        in_range = [s for s in sync_days if s >= start and s >= (prev or days)[0]]
-        reported = {_as_date(r["date"]) for r in db["traffic_daily"].find(
-            {"date": {"$in": [s.isoformat() for s in in_range]}}, {"_id": 0, "date": 1})} if in_range else set()
         for s in sync_days:
-            last = s if s in reported else s - timedelta(days=1)
-            covered.update(d for d in _span(s - timedelta(days=_TRAFFIC_WINDOW), last) if d >= start)
+            covered.update(d for d in _span(s - timedelta(days=_TRAFFIC_WINDOW), s) if d >= start)
+    # GitHub reports traffic late (a day or more), and meanwhile returns the
+    # newest days as zeros. So the days at the end after the last day with any
+    # traffic, near the latest sync, aren't known yet: pending, not 0. The next
+    # syncs fill them in. Further back, a quiet day really is 0.
+    if sync_days:
+        busy = db["traffic_daily"].find_one({"$or": [{"views": {"$gt": 0}}, {"clones": {"$gt": 0}}]},
+                                            {"date": 1}, sort=[("date", -1)])
+        last_busy = _as_date(busy["date"]) if busy else None
+        horizon = sync_days[-1] - timedelta(days=_REPORT_LAG)
+        covered = {d for d in covered if not (d >= horizon and (last_busy is None or d > last_busy))}
 
     def series(span):
         return [

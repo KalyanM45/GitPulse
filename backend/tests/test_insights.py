@@ -226,3 +226,19 @@ def test_sparklines_stop_at_the_latest_recorded_day(db):
                                           "clones": None, "clones_uniques": None}
     spark = out["trending"][0]["spark"]
     assert len(spark) == 6 and spark[-1] == 9
+
+
+def test_newest_days_github_returns_as_zeros_are_pending(db):
+    d, _ = db
+    d["repo_snapshots"].insert_one({"name": "r", "stars": 1})
+    d["star_snapshots"].insert_one({"repo": "r", "stars": 1, "captured_at": at("2026-12-03")})
+    for day in ("2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01"):
+        d["traffic_daily"].insert_one({"repo": "r", "date": day, "views": 5, "clones": 0})
+    # GitHub hasn't reported Dec 2-3 yet, but sent them as zero rows.
+    for day in ("2026-12-02", "2026-12-03"):
+        d["traffic_daily"].insert_one({"repo": "r", "date": day, "views": 0, "clones": 0})
+    by = {p["date"]: p["views"] for p in ins.get_insights(7)["traffic"]["days"]}
+    assert by["2026-12-01"] == 5 and by["2026-12-02"] is None and by["2026-12-03"] is None
+    # Older quiet days stay 0.
+    d["traffic_daily"].insert_one({"repo": "r", "date": "2026-11-27", "views": 0, "clones": 0})
+    assert {p["date"]: p["views"] for p in ins.get_insights(7)["traffic"]["days"]}["2026-11-27"] == 0
