@@ -142,11 +142,17 @@ def test_archetype_picks_the_strongest_signal(db):
     assert "90-day streak" in out["archetype"]["reason"]
 
 
-def test_a_past_year_is_complete_and_listed(db):
+def test_years_before_2026_are_not_listed(db):
     contributions(db, 2025, {"2025-05-05": 3})
-    out = pulse.get_pulse(2025)
-    assert out["complete"] is True and out["through"] == "2025-12-31"
-    assert out["years"] == [2026, 2025]
+    assert pulse.available_years() == [2026]
+
+
+def test_a_past_year_is_complete_and_listed(db, monkeypatch):
+    monkeypatch.setattr(ins, "_today", lambda: date(2027, 2, 1))
+    contributions(db, 2026, {"2026-05-05": 3})
+    out = pulse.get_pulse(2026)
+    assert out["complete"] is True and out["through"] == "2026-12-31"
+    assert out["years"] == [2027, 2026]
     assert out["contributions"]["total"] == 3
 
 

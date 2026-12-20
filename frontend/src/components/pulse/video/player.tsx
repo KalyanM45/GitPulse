@@ -8,9 +8,9 @@ import { sizedAvatar } from "@/lib/format";
 import type { Profile, PulseRecap } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { avatarDataUrl, shareText } from "../share-card";
-import { drawFrame, type Assets } from "./draw";
+import type { Assets } from "./kit/canvas";
+import { productionFor } from "./productions";
 import { renderVideo, type VideoFile } from "./render";
-import { renderScore } from "./score";
 import { SocialRow, type Social } from "./socials";
 import { buildPlan, H, W } from "./timeline";
 
@@ -28,7 +28,8 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
  */
 export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Profile }) {
   const plan = useMemo(() => buildPlan(recap), [recap]);
-  const cacheKey = `${recap.login}:${recap.year}:${recap.through}`;
+  const production = productionFor(recap.year);
+  const cacheKey = `${recap.login}:${recap.year}:${recap.through}:${production.key}`;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [assets, setAssets] = useState<Assets | null>(null);
   const [audio, setAudio] = useState<AudioBuffer | null>(null);
@@ -58,16 +59,20 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
     document.body.appendChild(probe);
     const mono = getComputedStyle(probe).fontFamily || "ui-monospace, monospace";
     probe.remove();
+    // The landing page's Inter has heavy weights; the video's title uses it.
+    const inter = getComputedStyle(document.documentElement).getPropertyValue("--font-inter").trim();
+    const display = inter ? `${inter}, ${fontFamily}` : fontFamily;
     const base: Assets = {
       font: fontFamily,
       mono,
+      display,
       avatar: null,
       name: profile?.name || recap.login,
       login: profile?.login || recap.login,
       site: PROD_URL.replace(/^https?:\/\//, ""),
     };
     (async () => {
-      await Promise.all([document.fonts?.ready, document.fonts?.load(`400 24px ${mono}`), document.fonts?.load(`600 24px ${mono}`)]).catch(() => {});
+      await Promise.all([document.fonts?.ready, document.fonts?.load(`400 24px ${mono}`), document.fonts?.load(`600 24px ${mono}`), document.fonts?.load(`800 24px ${display}`)]).catch(() => {});
       let avatar: HTMLImageElement | null = null;
       const url = await avatarDataUrl(profile?.avatar_url ? sizedAvatar(profile.avatar_url, 400) : undefined);
       if (url) {
@@ -88,7 +93,7 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
     setAudio(scores.get(cacheKey) ?? null);
     setFile(made.get(cacheKey) ?? null);
     if (scores.has(cacheKey)) return;
-    renderScore(plan)
+    production.score(plan)
       .then((b) => {
         scores.set(cacheKey, b);
         if (live) setAudio(b);
@@ -97,7 +102,7 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
     return () => {
       live = false;
     };
-  }, [plan, cacheKey]);
+  }, [plan, cacheKey, production]);
 
   // Paint one frame at a lower resolution for the screen.
   const paint = useCallback(
@@ -108,9 +113,9 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
       if (!ctx) return;
       const scale = c.width / W;
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      drawFrame(ctx, plan, assets, t);
+      production.draw(ctx, plan, assets, t);
     },
-    [plan, assets],
+    [plan, assets, production],
   );
 
   useEffect(() => {
@@ -216,7 +221,7 @@ export function PulseVideo({ recap, profile }: { recap: PulseRecap; profile?: Pr
     setExporting(0);
     setStatus(null);
     try {
-      const f = await renderVideo(plan, assets, audio, setExporting, ctl.signal);
+      const f = await renderVideo(plan, assets, production.draw, audio, setExporting, ctl.signal);
       made.set(cacheKey, f);
       setFile(f);
       return f;

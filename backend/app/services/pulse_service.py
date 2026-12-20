@@ -24,11 +24,16 @@ MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 WEEKDAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 
 
+# Year in Pulse starts with 2026: each year gets its own film, and earlier years
+# had no traffic or follower history to tell.
+FIRST_YEAR = 2026
+
+
 def available_years() -> list[int]:
-    """Years with contribution data, newest first, always including this year."""
-    years = {d["year"] for d in get_db()["contributions"].find({"year": {"$exists": True}}, {"year": 1})}
+    """Years with contribution data from FIRST_YEAR on, newest first, always including this year."""
+    years = {d["year"] for d in get_db()["contributions"].find({"year": {"$gte": FIRST_YEAR}}, {"year": 1})}
     years.add(ins._today().year)
-    return sorted(years, reverse=True)
+    return sorted((y for y in years if y >= FIRST_YEAR), reverse=True)
 
 
 # ── Contributions ──────────────────────────────────────────────────────────
