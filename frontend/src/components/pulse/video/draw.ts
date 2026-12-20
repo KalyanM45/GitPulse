@@ -254,11 +254,10 @@ const fmtDate = (d: string, long = false) => {
 
 // ── Shared scene parts ──
 
-/** The scene's name, small and orange, then its big figure and one line under it. */
-function heading(ctx: Ctx, a: Assets, s: Scene, plan: Plan, label: string, lt: number) {
+/** The scene's name, small and gold, above its big figure. The bar at the top shows how far along the story is. */
+function heading(ctx: Ctx, a: Assets, _s: Scene, _plan: Plan, label: string, lt: number) {
   const p = clamp((lt - 0.15) / 0.5);
-  const num = `${String(s.index).padStart(2, "0")}/${String(plan.count).padStart(2, "0")}`;
-  text(ctx, a, `${num}  ${label}`, W / 2, 300, 28, { mono: true, color: GOLD, spacing: 4, alpha: p });
+  text(ctx, a, label, W / 2, 300, 28, { mono: true, color: GOLD, spacing: 4, alpha: p });
 }
 
 function hero(ctx: Ctx, a: Assets, s: string, lt: number, at = 0.2, size = 200, y = 520) {
@@ -1532,20 +1531,20 @@ const archetype: Draw = (ctx, plan, a, s, lt) => {
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = ACCENT;
-      ctx.fillRect(110, y + 24, 6, 122);
+      ctx.fillRect(W / 2 - 40, y, 80, 5);
       const words = plan.recap.archetype.reason;
       setFont(ctx, a, 38, 400, 0);
       const lines: string[] = [];
       let line = "";
       for (const w of words.split(" ")) {
         const next = line ? `${line} ${w}` : w;
-        if (line && ctx.measureText(next).width > W - 340) {
+        if (line && ctx.measureText(next).width > W - 300) {
           lines.push(line);
           line = w;
         } else line = next;
       }
       lines.push(line);
-      lines.slice(0, 2).forEach((l, i) => text(ctx, a, l, 160, y + 74 + i * 50 + (lines.length === 1 ? 24 : 0), 38, { align: "left", color: INK }));
+      lines.slice(0, 2).forEach((l, i) => text(ctx, a, l, W / 2, y + 74 + i * 50 + (lines.length === 1 ? 24 : 0), 38, { color: INK }));
       ctx.restore();
     }
   }
@@ -1556,21 +1555,25 @@ const archetypeSpark: SparkFn = (plan, _s, lt) => {
   return { x: CENTER.x, y: CENTER.y, r: 12 + p * p * 40 };
 };
 
-// Outro: your year on one card, then the mark.
+// Outro: your year on one card, then the mark. Laid out like the other scenes:
+// the label at the heading line, then the avatar and title, the tiles, the mark.
+const OUT = { avatar: 460, title: 690, name: 750, tiles: 830, mark: 1500 };
 const outro: Draw = (ctx, plan, a, _s, lt) => {
   const { beat, bar } = plan;
   const r = plan.recap;
-  avatar(ctx, a, W / 2, 330, 80 * spring(lt / 0.5), ACCENT);
-  pop(ctx, a, `That was your ${r.year}.`, W / 2, 520, 76, (lt - 0.3) / 0.6, { weight: 600 });
-  pop(ctx, a, `${a.name || a.login} · @${a.login}`, W / 2, 580, 32, (lt - 0.5) / 0.6, { color: INK3, maxW: W - 160 });
+  text(ctx, a, `YOUR ${r.year}`, W / 2, 300, 28, { mono: true, color: GOLD, spacing: 4, alpha: clamp((lt - 0.15) / 0.5) });
+  avatar(ctx, a, W / 2, OUT.avatar, 80 * spring(lt / 0.5), ACCENT);
+  pop(ctx, a, `That was your ${r.year}.`, W / 2, OUT.title, 76, (lt - 0.3) / 0.6, { weight: 600 });
+  pop(ctx, a, `${a.name || a.login} · @${a.login}`, W / 2, OUT.name, 32, (lt - 0.5) / 0.6, { color: INK3, maxW: W - 160 });
   const stats = cardStats(r);
   const tw = (W - 160 - 24) / 2;
   const th = 170;
   stats.forEach((st, i) => {
     const p = (lt - beat * (2 + i)) / 0.6;
     if (p <= 0) return;
-    const x = 80 + (i % 2) * (tw + 24);
-    const y = 680 + Math.floor(i / 2) * (th + 24);
+    // An odd last tile sits in the middle.
+    const x = stats.length % 2 && i === stats.length - 1 ? W / 2 - tw / 2 : 80 + (i % 2) * (tw + 24);
+    const y = OUT.tiles + Math.floor(i / 2) * (th + 24);
     const k = spring(p * 1.6);
     ctx.save();
     ctx.globalAlpha = clamp(p * 2.5);
@@ -1589,7 +1592,7 @@ const outro: Draw = (ctx, plan, a, _s, lt) => {
   // The mark: a line runs across and beats once, and GitPulse appears.
   const m = (lt - bar * 2.5) / (beat * 2);
   if (m > 0) {
-    const y = 1440;
+    const y = OUT.mark;
     ctx.save();
     ctx.strokeStyle = LIFT;
     ctx.lineWidth = 5;
@@ -1607,10 +1610,14 @@ const outro: Draw = (ctx, plan, a, _s, lt) => {
     if (lp > 0) {
       const k = spring(lp * 1.6);
       const size = 96 * k;
-      logo(ctx, W / 2 - 160 - size / 2 + 48, 1560 + (96 - size) / 2, size);
-      text(ctx, a, "GitPulse", W / 2 - 40, 1630, 66, { weight: 600, align: "left", alpha: clamp(lp * 2) });
-      text(ctx, a, "Your GitHub, remembered.", W / 2, 1720, 36, { color: INK2, alpha: clamp(lp * 2 - 0.4) });
-      text(ctx, a, `Get yours at ${a.site}`, W / 2, 1790, 30, { mono: true, color: GOLD, alpha: clamp(lp * 2 - 0.8) });
+      // The logo and the name centred together as one mark.
+      const gap = 28;
+      const wordW = measure(ctx, a, "GitPulse", 66, 600);
+      const left = W / 2 - (96 + gap + wordW) / 2;
+      logo(ctx, left + (96 - size) / 2, 1610 + (96 - size) / 2, size);
+      text(ctx, a, "GitPulse", left + 96 + gap, 1680, 66, { weight: 600, align: "left", alpha: clamp(lp * 2) });
+      text(ctx, a, "Your GitHub, remembered.", W / 2, 1770, 36, { color: INK2, alpha: clamp(lp * 2 - 0.4) });
+      text(ctx, a, `Get yours at ${a.site}`, W / 2, 1835, 30, { mono: true, color: GOLD, alpha: clamp(lp * 2 - 0.8) });
     }
   }
 };
@@ -1618,12 +1625,12 @@ const outroSpark: SparkFn = (plan, _s, lt) => {
   const m = (lt - plan.bar * 2.5) / (plan.beat * 2);
   if (m <= 0) {
     const ang = lt * 2.4 - Math.PI / 2;
-    return { x: W / 2 + Math.cos(ang) * 104, y: 330 + Math.sin(ang) * 104, r: 8 };
+    return { x: W / 2 + Math.cos(ang) * 104, y: OUT.avatar + Math.sin(ang) * 104, r: 8 };
   }
   if (m >= 1) return null;
   const x = lerp(80, W - 80, outCubic(m));
   const d = (x - W / 2) / 70;
-  const y = Math.abs(d) < 1 ? 1440 - Math.sin(d * Math.PI * 2) * 70 * (1 - Math.abs(d)) : 1440;
+  const y = Math.abs(d) < 1 ? OUT.mark - Math.sin(d * Math.PI * 2) * 70 * (1 - Math.abs(d)) : OUT.mark;
   return { x, y, r: 10 };
 };
 
