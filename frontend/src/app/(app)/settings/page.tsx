@@ -1,12 +1,13 @@
 "use client";
 
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, Globe, History, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Field, FormAlert, PasswordChecklist, PasswordInput, usePasswordCheck } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/data-table";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { ErrorState } from "@/components/ui/error-state";
 import { Dialog, DialogContent, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/overlays";
@@ -556,21 +557,29 @@ function duration(s: number | null): string {
   return m < 60 ? `${m}m ${Math.round(s % 60)}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+const HISTORY_PAGE = 20;
 const COLS = "md:grid-cols-[1.2fr_1.6fr_0.9fr_0.7fr_0.5fr]";
 
 function SyncHistory() {
   const [filter, setFilter] = useState<Filter>("all");
-  const q = useInfiniteQuery({
-    queryKey: ["sync-activity", filter],
-    queryFn: ({ pageParam }) =>
-      settingsApi.activity({ before: pageParam, source: filter === "all" ? undefined : filter }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => (last.more ? last.runs[last.runs.length - 1]?.started_at : undefined),
+  const [page, setPage] = useState(1);
+  const q = useQuery({
+    queryKey: ["sync-activity", filter, page],
+    queryFn: () =>
+      settingsApi.activity({ page, perPage: HISTORY_PAGE, source: filter === "all" ? undefined : filter }),
+    // Keep the current page on screen while the next one loads.
+    placeholderData: keepPreviousData,
     // While a sync runs, keep its row up to date.
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((p) => p.runs.some((r) => r.status === "running")) ? 10_000 : false,
+    refetchInterval: (query) => (query.state.data?.runs.some((r) => r.status === "running") ? 10_000 : false),
   });
-  const runs = q.data?.pages.flatMap((p) => p.runs) ?? [];
+  const runs = q.data?.runs ?? [];
+  // An API without `total` (older backend): count what is known so far.
+  const total = q.data?.total ?? (page - 1) * HISTORY_PAGE + runs.length + (q.data?.more ? 1 : 0);
+  // New runs push older ones onto later pages; past the end, go back to the last page.
+  useEffect(() => {
+    const last = Math.max(1, Math.ceil(total / HISTORY_PAGE));
+    if (q.data && page > last) setPage(last);
+  }, [q.data, total, page]);
 
   return (
     <Panel>
@@ -584,7 +593,10 @@ function SyncHistory() {
                 key={f.id}
                 type="button"
                 aria-pressed={filter === f.id}
-                onClick={() => setFilter(f.id)}
+                onClick={() => {
+                  setFilter(f.id);
+                  setPage(1);
+                }}
                 className={cn(
                   "rounded-lg px-3 py-1 text-[12.5px] font-medium transition-colors",
                   filter === f.id ? "bg-white/[0.07] text-ink" : "text-ink-3 hover:text-ink-2",
@@ -653,14 +665,10 @@ function SyncHistory() {
               );
             })}
           </ul>
-          {q.hasNextPage && (
-            <div className="flex justify-center pt-4">
-              <Button variant="secondary" size="sm" loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>
-                Load more
-              </Button>
-            </div>
-          )}
         </div>
+      )}
+      {runs.length > 0 && (
+        <Pagination page={page} perPage={HISTORY_PAGE} label="Sync history pages" total={total} onPage={setPage} />
       )}
     </Panel>
   );

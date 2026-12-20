@@ -50,12 +50,18 @@ def put_settings(body: SettingsBody, user: dict = Depends(require_user)):
 def activity(
     user: dict = Depends(require_user),
     limit: int = Query(30, ge=1, le=100),
+    page: int = Query(1, ge=1, le=10_000),
     before: datetime | None = Query(None),
     source: str | None = Query(None, pattern="^(scheduled|you)$"),
 ):
-    """This GitHub account's recent syncs, newest first; `before` pages back;
-    `source` keeps only scheduled syncs (with retries) or the ones this person started."""
+    """This GitHub account's recent syncs, newest first, `limit` a page; `page`
+    numbers the pages (with `total` to count them); `before` pages back from a
+    time instead; `source` keeps only scheduled syncs (with retries) or the ones
+    this person started."""
     if before is not None and before.tzinfo is None:
         before = before.replace(tzinfo=timezone.utc)
-    runs = sync_log.recent(account_id(user), user["_id"], limit=limit, before=before, source=source)
-    return {"runs": runs, "more": len(runs) == limit}
+    acc = account_id(user)
+    runs = sync_log.recent(acc, user["_id"], limit=limit, before=before, source=source,
+                           skip=0 if before else (page - 1) * limit)
+    total = sync_log.count(acc, user["_id"], source=source)
+    return {"runs": runs, "more": len(runs) == limit, "total": total, "page": page, "limit": limit}

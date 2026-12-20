@@ -67,18 +67,28 @@ SCHEDULED = ["scheduled", "retry"]
 BY_PEOPLE = ["manual", "connect"]
 
 
-def recent(account, viewer_id, limit: int = 50, before: datetime | None = None,
-           source: str | None = None) -> list[dict]:
-    """The account's latest runs, newest first, as one viewer may see them: who
-    started a run is "you", "member" (someone else sharing this GitHub account;
-    never their name or email) or None (the schedule)."""
+def _query(account, viewer_id, before: datetime | None, source: str | None) -> dict:
     q = {"account": account, **({"started_at": {"$lt": before}} if before else {})}
     if source == "scheduled":
         q["trigger"] = {"$in": SCHEDULED}
     elif source == "you":
         q.update(trigger={"$in": BY_PEOPLE}, started_by=viewer_id)
+    return q
+
+
+def count(account, viewer_id, source: str | None = None) -> int:
+    """How many runs `recent` can page through with this filter."""
+    return _col().count_documents(_query(account, viewer_id, None, source))
+
+
+def recent(account, viewer_id, limit: int = 50, before: datetime | None = None,
+           source: str | None = None, skip: int = 0) -> list[dict]:
+    """The account's latest runs, newest first, as one viewer may see them: who
+    started a run is "you", "member" (someone else sharing this GitHub account;
+    never their name or email) or None (the schedule). `skip` pages by number."""
+    q = _query(account, viewer_id, before, source)
     out = []
-    for r in _col().find(q).sort("started_at", -1).limit(max(1, min(limit, 100))):
+    for r in _col().find(q).sort([("started_at", -1), ("_id", -1)]).skip(max(0, skip)).limit(max(1, min(limit, 100))):
         by = r.get("started_by")
         out.append({
             "id": str(r["_id"]),
