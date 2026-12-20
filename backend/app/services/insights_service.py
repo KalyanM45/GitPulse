@@ -168,6 +168,8 @@ def _traffic(db, days: list[date], prev: list[date], sync_days: list[date],
     section = {
         "days": series(days),
         "recorded_days": cur_cov,
+        # The first day GitPulse holds traffic for: when tracking began.
+        "tracking_since": start.isoformat() if start else None,
         "views": total(days, "views"),
         "clones": total(days, "clones"),
         "previous_views": total(prev, "views") if comparable else None,

@@ -171,6 +171,12 @@ export default function DashboardPage() {
                 <LastSynced at={repos.data.synced_at} />
               </>
             )}
+            {ins?.traffic.tracking_since && (
+              <>
+                <span className="mx-2 text-ink-3">·</span>
+                Tracking since {dayLabel(ins.traffic.tracking_since)}
+              </>
+            )}
           </>
         }
         action={<RangeTabs value={range} onChange={setRange} />}
