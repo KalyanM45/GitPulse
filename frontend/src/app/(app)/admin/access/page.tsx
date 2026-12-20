@@ -8,6 +8,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
+import { usePaged } from "@/components/ui/data-table";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import {
   Dialog,
@@ -74,6 +75,7 @@ function Members({ onOpen }: { onOpen: (m: Member) => void }) {
         (m.github_login ?? "").toLowerCase().includes(q),
     );
   }, [data, query]);
+  const { shown, pager } = usePaged(rows, 20, query);
 
   return (
     <Panel>
@@ -91,7 +93,7 @@ function Members({ onOpen }: { onOpen: (m: Member) => void }) {
           <p className="py-2 text-[13px] text-ink-3">Nobody to show.</p>
         ) : (
           <ul className="divide-y divide-hairline">
-            {rows.map((m) => (
+            {shown.map((m) => (
               <MemberRow
                 key={m.email}
                 m={m}
@@ -103,6 +105,7 @@ function Members({ onOpen }: { onOpen: (m: Member) => void }) {
           </ul>
         )}
       </div>
+      {pager}
     </Panel>
   );
 }

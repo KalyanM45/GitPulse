@@ -130,15 +130,22 @@ def _traffic(db, days: list[date], prev: list[date], sync_days: list[date],
 
     # A day is recorded if we hold traffic for it, or a sync ran within GitHub's
     # window after it (GitHub leaves out days with no views, so a missing row
-    # there means 0). The window is the sync's own day plus the 14 before it.
-    # Tracking began with the account's first stored traffic, whichever repository.
+    # there means 0). The window is the 14 days before the sync's own day. The
+    # sync's day itself counts only when GitHub returned figures for it (for any
+    # repository): GitHub reports a day late, so no row yet means "not known yet",
+    # not 0, and the next sync fills it in. Tracking began with the account's
+    # first stored traffic, whichever repository.
     start = _as_date(earliest["date"]) if earliest else None
     if start and floor:
         start = max(start, floor)
     covered: set[date] = {d for d in (_as_date(k) for k in by_day) if d}
     if start:
+        in_range = [s for s in sync_days if s >= start and s >= (prev or days)[0]]
+        reported = {_as_date(r["date"]) for r in db["traffic_daily"].find(
+            {"date": {"$in": [s.isoformat() for s in in_range]}}, {"_id": 0, "date": 1})} if in_range else set()
         for s in sync_days:
-            covered.update(d for d in _span(s - timedelta(days=_TRAFFIC_WINDOW), s) if d >= start)
+            last = s if s in reported else s - timedelta(days=1)
+            covered.update(d for d in _span(s - timedelta(days=_TRAFFIC_WINDOW), last) if d >= start)
 
     def series(span):
         return [
@@ -475,6 +482,10 @@ def get_insights(days: int = 30) -> dict:
 
     traffic, per_repo = _traffic(db, span, prev, sync_days)
     star_series, gained = _stars(db, span, repos)
+    # Sparklines stop at the latest recorded traffic: days after it (today, before
+    # the day's sync) aren't known yet, and drawing them as 0 would look like a drop.
+    last_recorded = next((p["date"] for p in reversed(traffic["days"]) if p["views"] is not None), None)
+    spark_groups = [g for g in groups if last_recorded and g[0].isoformat() <= last_recorded]
 
     trending = []
     for name, r in repos.items():
@@ -486,7 +497,7 @@ def get_insights(days: int = 30) -> dict:
             "name": name, "html_url": r.get("html_url"), "language": r.get("language"),
             "is_private": bool(r.get("is_private")), "stars": r.get("stars") or 0,
             "stars_gained": gained.get(name, 0), "views": views, "clones": per_repo["clones"].get(name, 0),
-            "spark": [sum(views_by_day.get(d.isoformat(), 0) for d in g) for g in groups],
+            "spark": [sum(views_by_day.get(d.isoformat(), 0) for d in g) for g in spark_groups],
         })
     trending.sort(key=lambda t: (-t["views"], -t["stars_gained"], t["name"]))
 

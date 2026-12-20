@@ -7,6 +7,7 @@ import { useState, type FormEvent } from "react";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { usePaged } from "@/components/ui/data-table";
 import { Dialog, DialogContent } from "@/components/ui/overlays";
 import { Input, Skeleton, StatusPill } from "@/components/ui/primitives";
 import { adminApi, authMessage, type TrackedProfile } from "@/lib/auth";
@@ -94,6 +95,7 @@ export default function TrackedPage() {
   }
 
   const profiles = data?.profiles ?? [];
+  const { shown, pager } = usePaged(profiles, 10);
 
   return (
     <div className="space-y-6">
@@ -136,7 +138,7 @@ export default function TrackedPage() {
           <p className="px-5 pb-6 text-[13px] text-ink-3">Nobody is tracked yet.</p>
         ) : (
           <ul className="divide-y divide-hairline">
-            {profiles.map((p) => (
+            {shown.map((p) => (
               <Row
                 key={p.id}
                 p={p}
@@ -148,6 +150,7 @@ export default function TrackedPage() {
             ))}
           </ul>
         )}
+        {pager}
       </Panel>
 
       <Dialog open={!!reveal} onOpenChange={(o) => !o && setReveal(null)}>

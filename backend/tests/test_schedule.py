@@ -242,6 +242,20 @@ def test_activity_filters_by_source(client, setup):
     assert get("?source=bogus").status_code == 422
 
 
+def test_activity_pages_by_number(client, setup):
+    uid = make_connected_user("u1", "a@x.com", 1, "alice", plan="pro_max")
+    from app.services import sync_log
+    for _ in range(5):
+        sync_log.finish(sync_log.start(uid, "scheduled"), failed=False)
+    get = lambda q: client.get(f"/api/settings/activity{q}", headers=h("u1", "a@x.com")).json()
+    first, last = get("?limit=2&page=1"), get("?limit=2&page=3")
+    assert first["total"] == 5 and len(first["runs"]) == 2 and len(last["runs"]) == 1
+    every = [r["id"] for p in (1, 2, 3) for r in get(f"?limit=2&page={p}")["runs"]]
+    assert len(set(every)) == 5
+    assert get("?limit=2&page=4")["runs"] == []
+    assert get("?limit=2&source=you")["total"] == 0
+
+
 def test_activity_is_only_your_own_account(client, setup):
     make_connected_user("u1", "a@x.com", 1, "alice")
     make_connected_user("u2", "b@x.com", 2, "bob")

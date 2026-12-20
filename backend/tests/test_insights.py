@@ -211,3 +211,18 @@ def test_contribution_trend_groups_long_ranges_back_from_today(db):
         {"date": x.isoformat(), "contributionCount": 1} for x in days]}]})
     trend = ins.get_insights(0)["rhythm"]["trend"]
     assert sum(trend) == len(days) and trend[-1] == 7  # weekly, the newest week whole
+
+
+def test_sparklines_stop_at_the_latest_recorded_day(db):
+    d, _ = db
+    d["repo_snapshots"].insert_one({"name": "r", "stars": 1})
+    # The last sync was yesterday: today isn't known yet, so it isn't a 0.
+    d["star_snapshots"].insert_one({"repo": "r", "stars": 1, "captured_at": at("2026-12-02")})
+    for day in range(27, 31):
+        d["traffic_daily"].insert_one({"repo": "r", "date": f"2026-11-{day}", "views": 5, "clones": 0})
+    d["traffic_daily"].insert_one({"repo": "r", "date": "2026-12-02", "views": 9, "clones": 0})
+    out = ins.get_insights(7)
+    assert out["traffic"]["days"][-1] == {"date": "2026-12-03", "views": None, "views_uniques": None,
+                                          "clones": None, "clones_uniques": None}
+    spark = out["trending"][0]["spark"]
+    assert len(spark) == 6 and spark[-1] == 9

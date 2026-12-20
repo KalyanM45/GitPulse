@@ -54,8 +54,10 @@ def test_one_repository_only_with_rank_and_share(db):
     out = ra.get_repo_analytics("a", 7)
     t = out["traffic"]
     assert t["views"] == 30 and t["clones"] == 6  # b's views aren't counted
-    # Dec 3's sync covers the whole week: a missing row there is a day with 0 views.
-    assert [p["views"] for p in t["days"]] == [10, 10, 0, 0, 10, 0, 0]
+    # Dec 3's sync covers the days before it: a missing row there is a day with 0
+    # views. Dec 3 itself had no figures from GitHub yet (it reports a day late):
+    # not known, rather than 0.
+    assert [p["views"] for p in t["days"]] == [10, 10, 0, 0, 10, 0, None]
     assert t["views_uniques"] == 3
     assert out["stars"]["gained"] == 2
     assert out["standing"] == {"rank": 2, "repos_viewed": 2, "share": 0.25}
@@ -63,6 +65,9 @@ def test_one_repository_only_with_rank_and_share(db):
     w = out["weekday_views"]
     assert w["avg"][5] == 10 and w["avg"][6] == 10 and w["avg"][2] == 10 and w["avg"][0] == 0
     assert out["range"]["bucket_days"] == 1 and out["range"]["start"] == "2026-11-27"
+    # Once GitHub has figures for Dec 3 (here for b), a's missing row is a 0.
+    _traffic(d, "b", "2026-12-03", 4)
+    assert ra.get_repo_analytics("a", 7)["traffic"]["days"][-1]["views"] == 0
 
 
 def test_days_before_the_repository_existed_are_not_recorded(db):

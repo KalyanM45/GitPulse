@@ -58,11 +58,28 @@ const xAxis = (key: string, long: boolean, interval: number) => ({
   tickMargin: 10,
 });
 
-/** Drop the stretch before anything was recorded: a 90-day view of 10 days of
- * data should show those 10 days, not 80 empty ones first. */
-function fromFirstRecorded<T>(rows: T[], recorded: (r: T) => boolean): T[] {
-  const i = rows.findIndex(recorded);
-  return i <= 0 ? rows : rows.slice(i);
+/** The part of a series that has data: from the first recorded point to the last.
+ * Before the first, nothing was tracked yet (a 90-day view of 10 days of data
+ * shows those 10 days). After the last, the next sync hasn't run yet (today's
+ * figures, say): those days are still to come, not missing, so the chart ends at
+ * the latest data rather than marking them "Not recorded". `until` is that last
+ * point when days after it were left off, for the note under the chart. */
+function recordedStretch<T>(rows: T[], recorded: (r: T) => boolean, x: (r: T) => string) {
+  const first = rows.findIndex(recorded);
+  if (first < 0) return { rows, until: null };
+  let last = rows.length - 1;
+  while (last > first && !recorded(rows[last])) last--;
+  return { rows: rows.slice(first, last + 1), until: last < rows.length - 1 ? x(rows[last]) : null };
+}
+
+/** Under a chart that stops before its range does: where it stops and why. */
+function UpToNote({ until }: { until: string | null }) {
+  if (!until) return null;
+  return (
+    <p className="px-6 pb-4 text-[11.5px] text-ink-3">
+      Shown up to {dayLabel(until)}. Newer days are added with the next sync.
+    </p>
+  );
 }
 
 /** Stretches inside the chart with nothing recorded (no sync ran then, e.g. while
@@ -136,7 +153,7 @@ export function TrafficChart({
   const noun = metric === "views" ? "Views" : "Clones";
   const grouped = bucketDays > 1 && traffic.buckets?.length > 0;
   // One shape for both: a day is a bucket of one.
-  const rows = useMemo<TrafficRow[]>(() => {
+  const { rows, until } = useMemo(() => {
     const all: TrafficRow[] = grouped
       ? traffic.buckets.map(({ days, ...b }) => ({ ...b, span: days }))
       : traffic.days.map((d) => ({
@@ -146,7 +163,7 @@ export function TrafficChart({
           span: 1,
           recorded_days: d.views === null ? 0 : 1,
         }));
-    return fromFirstRecorded(all, (r) => r.views !== null);
+    return recordedStretch(all, (r) => r.views !== null, (r) => r.end);
   }, [grouped, traffic.buckets, traffic.days]);
   const gaps = useMemo(() => findGaps(rows, (r) => r.views !== null, (r) => r.start), [rows]);
   const data = useMemo(() => withBridges(rows, gaps, metric, (r) => r.start), [rows, gaps, metric]);
@@ -235,6 +252,7 @@ export function TrafficChart({
         ]}
       />
       {gaps.length > 0 && <GapNote />}
+      <UpToNote until={until} />
     </>
   );
 }
@@ -251,7 +269,10 @@ export function TotalArea({
   label: string;
 }) {
   const id = useId().replace(/:/g, "");
-  const trimmed = useMemo(() => fromFirstRecorded(data, (r) => r[field] !== null), [data, field]);
+  const { rows: trimmed, until } = useMemo(
+    () => recordedStretch(data, (r) => r[field] !== null, (r) => r.date),
+    [data, field],
+  );
   // Days no check ran stay empty: shaded, with a dashed line joining the counts
   // on either side (the change happened somewhere in between).
   const gaps = useMemo(() => findGaps(trimmed, (r) => r[field] !== null, (r) => r.date), [trimmed, field]);
@@ -320,6 +341,7 @@ export function TotalArea({
         Shaded stretches weren&apos;t checked: no sync ran then. The dashed line joins the counts on either side.
       </p>
     )}
+    <UpToNote until={until} />
     </>
   );
 }
@@ -327,14 +349,10 @@ export function TotalArea({
 /* ── Followers gained (up) and lost (down), per day or week ─────────────────── */
 
 export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
-  const data = useMemo(
-    () =>
-      fromFirstRecorded(audience.buckets, (b) => b.gained != null).map((b) => ({
-        ...b,
-        down: b.lost == null ? null : -b.lost,
-      })),
-    [audience.buckets],
-  );
+  const { data, until } = useMemo(() => {
+    const { rows, until } = recordedStretch(audience.buckets, (b) => b.gained != null, (b) => b.end);
+    return { data: rows.map((b) => ({ ...b, down: b.lost == null ? null : -b.lost })), until };
+  }, [audience.buckets]);
   const per = bucketNoun(audience.bucket_days);
   const long = spanDays(data[0]?.start, data[data.length - 1]?.end) > 300;
   const gaps = useMemo(() => findGaps(data, (b) => b.gained != null, (b) => b.start), [data]);
@@ -381,15 +399,24 @@ export function GainLossBars({ audience }: { audience: Insights["audience"] }) {
         ]}
       />
       {gaps.length > 0 && <GapNote />}
+      <UpToNote until={until} />
     </>
   );
 }
 
-function GapNote() {
+function GapNote({ counter = false }: { counter?: boolean }) {
   return (
     <p className="px-6 pb-4 text-[11.5px] text-ink-3">
-      Shaded stretches weren&apos;t recorded: no sync ran then, and GitHub only keeps the last 14 days, so they
-      can&apos;t be filled in later.
+      {counter ? (
+        <>
+          Shaded stretches weren&apos;t read: no sync ran then. The views from those days count toward the next read.
+        </>
+      ) : (
+        <>
+          Shaded stretches weren&apos;t recorded: no sync ran then, and GitHub only keeps the last 14 days, so they
+          can&apos;t be filled in later.
+        </>
+      )}
     </p>
   );
 }
@@ -400,11 +427,12 @@ export function ProfileViewBars({ views }: { views: Insights["profile_views"] })
   const id = useId().replace(/:/g, "");
   // One point per day at every range: profile views are few enough that weekly
   // sums hide the shape.
-  const rows = useMemo(
+  const { rows, until } = useMemo(
     () =>
-      fromFirstRecorded(
+      recordedStretch(
         views.series.map((d) => ({ start: d.date, end: d.date, views: d.views })),
         (b) => b.views != null,
+        (b) => b.end,
       ),
     [views],
   );
@@ -473,7 +501,8 @@ export function ProfileViewBars({ views }: { views: Insights["profile_views"] })
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      {gaps.length > 0 && <GapNote />}
+      {gaps.length > 0 && <GapNote counter />}
+      <UpToNote until={until} />
     </>
   );
 }

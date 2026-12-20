@@ -447,11 +447,10 @@ export const settingsApi = {
       body: JSON.stringify(body),
     }),
   /** Sync history, newest first. `source`: only scheduled syncs, or only the ones you started. */
-  activity: (opts: { before?: string; source?: "scheduled" | "you" } = {}) => {
-    const q = new URLSearchParams({ limit: "30" });
-    if (opts.before) q.set("before", opts.before);
+  activity: (opts: { page?: number; perPage?: number; source?: "scheduled" | "you" } = {}) => {
+    const q = new URLSearchParams({ limit: String(opts.perPage ?? 20), page: String(opts.page ?? 1) });
     if (opts.source) q.set("source", opts.source);
-    return apiCall<{ runs: SyncRun[]; more: boolean }>(`/api/settings/activity?${q}`);
+    return apiCall<{ runs: SyncRun[]; more: boolean; total?: number }>(`/api/settings/activity?${q}`);
   },
 };
 
