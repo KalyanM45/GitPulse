@@ -6,7 +6,7 @@ the link: the shared page sends the same random device id as the app
 
 Time spent works as for signed-in sessions (auth/sessions.py): the open page
 checks in about once a minute while in use, and each 2-minute block with a
-request counts as 2 minutes, on the session and in `share_activity` (one
+request counts as 2 minutes (kept for good, like sign-in sessions), on the session and in `share_activity` (one
 document per shared profile per day).
 
 The admin console's Sessions tab shows these only with "Include shared".
@@ -20,8 +20,7 @@ from fastapi import Request
 from pymongo.errors import DuplicateKeyError
 
 from . import database
-from .auth.sessions import (ACTIVITY_KEEP_FOR, KEEP_FOR, SLOT_MINUTES, SLOTS_PER_DAY, aware,
-                            client_ip, device, device_id, slot_of)
+from .auth.sessions import SLOT_MINUTES, SLOTS_PER_DAY, aware, client_ip, device, device_id, slot_of
 
 log = logging.getLogger(__name__)
 
@@ -78,8 +77,7 @@ def _touch(data_id, login: str, request: Request) -> None:
         res = _col().update_one(
             {"_id": sid, "last_slot": {"$ne": slot}},
             {
-                "$set": {"last_seen_at": now, "last_slot": slot, "expires_at": now + KEEP_FOR,
-                         "ip": ip, "user_agent": ua, "login": login},
+                "$set": {"last_seen_at": now, "last_slot": slot, "ip": ip, "user_agent": ua, "login": login},
                 "$inc": {"active_slots": 1},
                 "$setOnInsert": {"data_id": data_id, "first_seen_at": now},
             },
@@ -99,7 +97,7 @@ def _record_activity(data_id, login: str, now: datetime) -> None:
             {"_id": f"{data_id}:{day}", "slots": {"$ne": slot}},
             {
                 "$push": {"slots": slot},
-                "$set": {"login": login, "last_at": now, "expires_at": now + ACTIVITY_KEEP_FOR},
+                "$set": {"login": login, "last_at": now},
                 "$setOnInsert": {"data_id": data_id, "day": day},
             },
             upsert=True,

@@ -24,7 +24,7 @@ from .auth.sessions import SLOT, SLOT_MINUTES, aware
 # still counted, just without a description.
 COLLECTIONS = {
     "users": "Accounts: email, GitHub link, plan",
-    "sessions": "Sign-ins, one per device (incl. ended ones, kept 90 days so their tokens stay refused)",
+    "sessions": "Sign-ins, one per device (ended ones included, so their tokens stay refused)",
     "activity": "Minutes used, per person per day",
     "share_sessions": "Shared-page visits, one per browser that opened a link",
     "share_activity": "Minutes on shared pages, per tracked profile per day",
@@ -54,11 +54,27 @@ def _local(dt: datetime, tz: timedelta) -> datetime:
     return aware(dt) + tz
 
 
+def _first_day(db, tz: timedelta, today: date) -> date:
+    """The first local day with any record: the start of "all time"."""
+    days = []
+    a = db["activity"].find_one({}, {"day": 1}, sort=[("day", 1)])
+    if a:
+        days.append(date.fromisoformat(a["day"]))
+    s = db["sessions"].find_one({"signed_in_at": {"$ne": None}}, {"signed_in_at": 1}, sort=[("signed_in_at", 1)])
+    if s:
+        days.append(_local(s["signed_in_at"], tz).date())
+    return min(days, default=today)
+
+
 def compute(days: int, include_admins: bool, tz_minutes: int, include_shared: bool = False) -> dict:
+    """`days` = 0: all time, from the first day anything was recorded."""
     db = database.get_db()
     now = datetime.now(timezone.utc)
     tz = timedelta(minutes=tz_minutes)
     today = _local(now, tz).date()
+    all_time = days == 0
+    if all_time:
+        days = (today - _first_day(db, tz, today)).days + 1
     first_day = today - timedelta(days=days - 1)
     # Local midnight at the start of the period, in UTC.
     since = datetime.combine(first_day, datetime.min.time(), timezone.utc) - tz
@@ -194,6 +210,7 @@ def compute(days: int, include_admins: bool, tz_minutes: int, include_shared: bo
 
     return {
         "days": days,
+        "all_time": all_time,
         "include_admins": include_admins,
         "include_shared": include_shared,
         "totals": {

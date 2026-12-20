@@ -50,7 +50,15 @@ export default function SessionsPage() {
   );
 }
 
-const PERIODS = [7, 30, 90] as const;
+// 0 = all time, from the first day anything was recorded.
+const PERIODS = [7, 30, 90, 0] as const;
+
+/** "in the last 30 days", or "since 3 Dec 2026" for all time. */
+function periodText(days: number, data?: AdminInsights): string {
+  if (days !== 0) return `in the last ${days} days`;
+  const first = data?.daily[0]?.day;
+  return first ? `since ${dayLabel(first)}` : "all time";
+}
 
 function SessionsTab() {
   const params = useSearchParams();
@@ -77,7 +85,7 @@ function SessionsTab() {
           <TabsList>
             {PERIODS.map((d) => (
               <TabsTrigger key={d} value={String(d)}>
-                {d} days
+                {d ? `${d} days` : "All time"}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -129,7 +137,7 @@ function SessionsTab() {
             label: "Minutes spent",
             value: t?.minutes,
             icon: Hourglass,
-            sub: t ? `${minutesLabel(t.minutes)} in the last ${days} days` : undefined,
+            sub: t ? `${minutesLabel(t.minutes)} ${periodText(days, data)}` : undefined,
           },
           {
             label: "Avg session, minutes",
@@ -147,13 +155,13 @@ function SessionsTab() {
             label: "People active",
             value: t?.people_active,
             icon: CalendarCheck,
-            sub: `Used it at least once in ${days} days`,
+            sub: `Used it at least once ${periodText(days, data)}`,
           },
           {
             label: "New accounts",
             value: t?.new_accounts,
             icon: UserPlus,
-            sub: `Signed up in the last ${days} days`,
+            sub: `Signed up ${periodText(days, data)}`,
           },
         ]}
       />
@@ -165,7 +173,7 @@ function SessionsTab() {
         <Panel>
           <PanelHeader
             title="Time of day"
-            description={`When GitPulse is in use, last ${days} days, in your time zone.`}
+            description={`When GitPulse is in use ${periodText(days, data)}, in your time zone.`}
           />
           {data ? <HoursChart data={data.hours} /> : chartLoading()}
         </Panel>
@@ -181,8 +189,8 @@ function SessionsTab() {
       <p className="text-[12.5px] leading-relaxed text-ink-3">
         A session is one sign-in on one browser. While GitPulse is open and in use, the browser checks in once a
         minute; each 2-minute block with activity counts as 2 minutes spent. A hidden or idle tab counts nothing.
-        Signed-out and ended sessions aren&apos;t listed. They&apos;re kept for 90 days only so that a copied sign-in
-        token from them stays refused. With Include shared, each browser that opened a tracked profile&apos;s shared
+        Signed-out and ended sessions aren&apos;t listed, but they&apos;re kept (a copied sign-in token from them stays
+        refused, and they count toward All time). With Include shared, each browser that opened a tracked profile&apos;s shared
         link counts as a session, listed under @login; they can&apos;t be ended, since nobody signed in.
       </p>
     </div>
@@ -199,7 +207,7 @@ function People({ data, onPick }: { data: AdminInsights | undefined; onPick: (em
         title="People"
         description={
           data
-            ? `Everyone with an account, online first. Sessions, time and days are for the last ${data.days} days.`
+            ? `Everyone with an account, online first. Sessions, time and days are ${periodText(data.all_time ? 0 : data.days, data)}.`
             : undefined
         }
       />
@@ -338,7 +346,7 @@ function Devices({ data }: { data: AdminInsights | undefined }) {
     <Panel className="pb-5">
       <PanelHeader
         title="Devices"
-        description={data ? `Sessions used in the last ${data.days} days.` : undefined}
+        description={data ? `Sessions used ${periodText(data.all_time ? 0 : data.days, data)}.` : undefined}
         action={
           <Tabs value={by} onValueChange={(v) => setBy(v as "browsers" | "systems")}>
             <TabsList>

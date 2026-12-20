@@ -136,18 +136,20 @@ def ensure_indexes() -> None:
     db["sessions"].create_index([("uid", 1), ("ended_at", 1)])
     db["sessions"].create_index([("last_seen_at", -1)])
     db["sessions"].create_index([("signed_in_at", -1)])
-    db["sessions"].create_index("expires_at", expireAfterSeconds=0)
     db["sessions"].create_index([("uid", 1), ("device_id", 1)])
     # ── Time spent, per person per day ──
     db["activity"].create_index([("day", 1)])
-    db["activity"].create_index("expires_at", expireAfterSeconds=0)
     # Shared-page visits (share_sessions.py).
     db["share_sessions"].create_index([("data_id", 1)])
     db["share_sessions"].create_index([("last_seen_at", -1)])
-    db["share_sessions"].create_index("expires_at", expireAfterSeconds=0)
     db["share_activity"].create_index([("day", 1)])
     db["share_activity"].create_index([("data_id", 1)])
-    db["share_activity"].create_index("expires_at", expireAfterSeconds=0)
+
+    # Usage is kept for good (all-time figures in the admin console): the
+    # deletion indexes these collections once had go.
+    for name in ("sessions", "activity", "share_sessions", "share_activity"):
+        if "expires_at_1" in db[name].index_information():
+            db[name].drop_index("expires_at_1")
 
     log.info("Indexes ensured.")
 

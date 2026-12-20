@@ -3,7 +3,8 @@
 How many people have accounts, how many have used GitPulse, and how many
 sessions and hours they have spent in it, in total and per person. The totals
 come from `usage_totals` (see auth/sessions.py), which is kept forever; the
-month-by-month chart comes from `activity`, kept 400 days.
+month-by-month chart comes from `activity`, also kept for good, and runs from
+the first month with any use (at least the last 12).
 """
 
 from collections import defaultdict
@@ -130,7 +131,12 @@ def compute(include_admins: bool) -> dict:
     first = min((aware(t.get("first_at")) for t in totals.values() if t.get("first_at")), default=None)
 
     # ── Month by month, from day-by-day activity.
-    months = _months_back(now, MONTHS)
+    oldest_day = db["activity"].find_one({}, {"day": 1}, sort=[("day", 1)])
+    span = MONTHS
+    if oldest_day:
+        y, m = int(oldest_day["day"][:4]), int(oldest_day["day"][5:7])
+        span = max(MONTHS, (now.year - y) * 12 + now.month - m + 1)
+    months = _months_back(now, span)
     oldest = _day_start(months[0] + "-01").date().isoformat()
     per_month = {m: {"month": m, "people": set(), "minutes": 0, "person_days": 0, "new_accounts": 0}
                  for m in months}
