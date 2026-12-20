@@ -5,6 +5,10 @@ Built from three collections:
   activity  one per person per day: the 2-minute blocks they used the app in
   users     accounts (created_at, last_seen_at as a fallback)
 
+With include_shared, visits to shared pages of tracked profiles are added
+(share_sessions, share_activity; see share_sessions.py), one row per profile,
+named "@login".
+
 Days and hours are in the viewer's time zone (`tz`, minutes east of UTC), so a
 day on the chart is the admin's own day, not a UTC one.
 """
@@ -12,7 +16,7 @@ day on the chart is the admin's own day, not a UTC one.
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 
-from . import access, database
+from . import access, database, share_sessions
 from .auth import sessions
 from .auth.sessions import SLOT, SLOT_MINUTES, aware
 
@@ -22,6 +26,9 @@ COLLECTIONS = {
     "users": "Accounts: email, GitHub link, plan",
     "sessions": "Sign-ins, one per device (incl. ended ones, kept 90 days so their tokens stay refused)",
     "activity": "Minutes used, per person per day",
+    "share_sessions": "Shared-page visits, one per browser that opened a link",
+    "share_activity": "Minutes on shared pages, per tracked profile per day",
+    "tracked_profiles": "Tracked profiles and their shared links",
     "usage_totals": "All-time sessions, minutes and days used, per person (never cleared)",
     "session_cutoffs": "\"Sign out everywhere\" times",
     "pro_grants": "Pro plans given by an admin",
@@ -47,7 +54,7 @@ def _local(dt: datetime, tz: timedelta) -> datetime:
     return aware(dt) + tz
 
 
-def compute(days: int, include_admins: bool, tz_minutes: int) -> dict:
+def compute(days: int, include_admins: bool, tz_minutes: int, include_shared: bool = False) -> dict:
     db = database.get_db()
     now = datetime.now(timezone.utc)
     tz = timedelta(minutes=tz_minutes)
@@ -66,10 +73,23 @@ def compute(days: int, include_admins: bool, tz_minutes: int) -> dict:
         "uid": 1, "email": 1, "signed_in_at": 1, "last_seen_at": 1, "ended_at": 1,
         "ended_by": 1, "active_slots": 1, "user_agent": 1,
     }) if s.get("ended_by") != "replaced"]
+    shared_labels: set[str] = set()
+    if include_shared:
+        # A shared-page visit reads as a session that starts when the link is
+        # first opened in that browser and is never signed out.
+        for v in db["share_sessions"].find({}, {
+            "login": 1, "first_seen_at": 1, "last_seen_at": 1, "active_slots": 1, "user_agent": 1,
+        }):
+            name = share_sessions.label(v.get("login", ""))
+            shared_labels.add(name)
+            sess.append({"email": name, "signed_in_at": v.get("first_seen_at"), "last_seen_at": v.get("last_seen_at"),
+                         "ended_at": None, "active_slots": v.get("active_slots"),
+                         "user_agent": v.get("user_agent", ""), "shared": True})
     in_period = [s for s in sess if s.get("signed_in_at") and aware(s["signed_in_at"]) >= since]
     online_cut = now - sessions.ACTIVE_WINDOW
 
     sessions_admins = sum(1 for s in in_period if access.is_admin(s.get("email", "")))
+    sessions_shared = sum(1 for s in in_period if s.get("shared"))
     shown = [s for s in in_period if keep(s.get("email", ""))]
     lengths = [int(s.get("active_slots") or 0) * SLOT_MINUTES for s in shown if s.get("active_slots")]
 
@@ -77,7 +97,12 @@ def compute(days: int, include_admins: bool, tz_minutes: int) -> dict:
     act_from = (first_day if days >= window else today - timedelta(days=window - 1)) - timedelta(days=1)
     minutes_by_email_day: dict[tuple[str, date], int] = defaultdict(int)
     hours = [0] * 24
-    for a in db["activity"].find({"day": {"$gte": act_from.isoformat()}}, {"email": 1, "day": 1, "slots": 1}):
+    day_q = {"day": {"$gte": act_from.isoformat()}}
+    activity = list(db["activity"].find(day_q, {"email": 1, "day": 1, "slots": 1}))
+    if include_shared:
+        activity += [{**a, "email": share_sessions.label(a.get("login", ""))}
+                     for a in db["share_activity"].find(day_q, {"login": 1, "day": 1, "slots": 1})]
+    for a in activity:
         email = a.get("email", "")
         if not keep(email):
             continue
@@ -120,7 +145,7 @@ def compute(days: int, include_admins: bool, tz_minutes: int) -> dict:
     for s in sess:
         by_email[s.get("email", "")].append(s)
     people = []
-    for email in set(users) | set(by_email):
+    for email in set(users) | set(by_email) | shared_labels:
         if not email or not keep(email):
             continue
         mine = by_email.get(email, [])
@@ -133,6 +158,7 @@ def compute(days: int, include_admins: bool, tz_minutes: int) -> dict:
         people.append({
             "email": email,
             "admin": access.is_admin(email),
+            "shared": email in shared_labels,
             "online": any(s.get("last_seen_at") and aware(s["last_seen_at"]) >= online_cut for s in open_),
             "last_seen_at": max(seen).isoformat() if seen else None,
             "devices": len(open_),
@@ -169,12 +195,14 @@ def compute(days: int, include_admins: bool, tz_minutes: int) -> dict:
     return {
         "days": days,
         "include_admins": include_admins,
+        "include_shared": include_shared,
         "totals": {
             "online_now": sum(1 for p in people if p["online"]),
             "open_devices": sum(p["devices"] for p in people),
             "sessions": len(in_period),
             "sessions_admins": sessions_admins,
-            "sessions_members": len(in_period) - sessions_admins,
+            "sessions_members": len(in_period) - sessions_admins - sessions_shared,
+            "sessions_shared": sessions_shared,
             "minutes": minutes_total,
             "avg_session_minutes": round(sum(lengths) / len(lengths)) if lengths else 0,
             "avg_daily_minutes": round(minutes_total / person_days) if person_days else 0,

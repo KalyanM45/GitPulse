@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AuthLoading } from "@/components/auth/auth-ui";
+import { Presence } from "@/components/auth/presence";
 import { SignInPromptProvider } from "@/components/shared/sign-in-prompt";
 import { AppShell } from "@/components/shell/app-shell";
-import { shareSession } from "@/lib/share";
+import { pingShare, shareSession } from "@/lib/share";
 
 /**
  * A tracked profile's dashboard, shared by an admin with its owner: /shared#t=..&c=..
@@ -37,6 +38,7 @@ export function SharedFrame({ children }: { children: React.ReactNode }) {
   if (!ready) return <AuthLoading />;
   return (
     <QueryClientProvider client={client}>
+      <Presence ping={pingShare} />
       <AppShell>
         <SignInPromptProvider>{children}</SignInPromptProvider>
       </AppShell>

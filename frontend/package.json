@@ -24,7 +24,7 @@
     "framer-motion": "^12.4.0",
     "lucide-react": "^0.475.0",
     "mediabunny": "^1.66.5",
-    "next": "^15.1.7",
+    "next": "^15.5.31",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^3.9.2",
@@ -41,5 +41,10 @@
   },
   "allowScripts": {
     "sharp@0.34.5": true
+  },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.35"
+    }
   }
 }

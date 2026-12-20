@@ -15,5 +15,5 @@ export function DeviceIcon({ s }: { s: Session }) {
 
 export function SessionState({ s }: { s: Session }) {
   if (s.active) return <StatusPill tone="positive">Online</StatusPill>;
-  return <StatusPill tone="neutral">Signed in</StatusPill>;
+  return <StatusPill tone="neutral">{s.shared ? "Opened the link" : "Signed in"}</StatusPill>;
 }

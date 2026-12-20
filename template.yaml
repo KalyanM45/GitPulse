@@ -151,6 +151,21 @@ Parameters:
       Reserved concurrency of the sync worker: a hard ceiling above
       SyncMaxRunning (room for the scheduled runs) so it can't take the account's
       whole Lambda concurrency.
+  ApiMaxConcurrency:
+    Type: Number
+    Default: 100
+    MinValue: 0
+    Description: >
+      Reserved concurrency of the API: a ceiling, so a flood of requests to the
+      public endpoints can't run up the bill or starve the sync worker. 0 = no cap.
+  ProxySecret:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: >
+      Optional. The same value as the frontend's API_PROXY_SECRET. When set, the
+      client IP the frontend passes on is trusted (for rate limits and the
+      sessions list); X-Forwarded-For from anyone else is ignored.
 
   # ── CloudWatch ──
   LogRetentionDays:
@@ -165,6 +180,7 @@ Parameters:
 Conditions:
   HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
   SchedulesOn: !Equals [!Ref SchedulesEnabled, "true"]
+  ApiCapped: !Not [!Equals [!Ref ApiMaxConcurrency, 0]]
 
 Globals:
   Function:
@@ -183,6 +199,7 @@ Globals:
         TOKEN_ENCRYPTION_KEY: !Ref TokenEncryptionKey
         APP_URL: !Ref AppUrl
         CORS_ORIGINS: !Ref CorsOrigins
+        PROXY_SECRET: !Ref ProxySecret
         ACCESS_MODE: !Ref AccessMode
         ADMIN_EMAILS: !Ref AdminEmails
         CONTACT_EMAIL: !Ref ContactEmail
@@ -221,6 +238,7 @@ Resources:
       Handler: app.lambda_handler.api
       MemorySize: 512
       Timeout: 30
+      ReservedConcurrentExecutions: !If [ApiCapped, !Ref ApiMaxConcurrency, !Ref AWS::NoValue]
       LoggingConfig:
         LogGroup: !Ref ApiLogGroup
       FunctionUrlConfig:

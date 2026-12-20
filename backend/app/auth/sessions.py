@@ -27,6 +27,7 @@ is never cleared. Minutes there come from `activity`, so two devices open at
 once count the time once.
 """
 
+import hmac
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -35,6 +36,7 @@ from fastapi import Request
 from pymongo.errors import DuplicateKeyError
 
 from .. import database
+from ..config import PROXY_SECRET
 
 # Activity is recorded in blocks of this length: at most one write per session
 # per block, and each block with a request counts as this much time spent.
@@ -97,6 +99,15 @@ def session_id(claims: dict) -> str:
 
 
 def client_ip(request: Request) -> str:
+    """The visitor's IP. With PROXY_SECRET set, only the frontend's word for it
+    counts: a direct caller gets the address they connect from, whatever headers
+    they send."""
+    if PROXY_SECRET:
+        if hmac.compare_digest(request.headers.get("x-proxy-secret", "").encode(), PROXY_SECRET.encode()):
+            ip = request.headers.get("x-client-ip", "").strip()
+            if ip:
+                return ip[:64]
+        return request.client.host if request.client else "unknown"
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
         return forwarded.split(",")[0].strip()[:64]

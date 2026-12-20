@@ -43,3 +43,26 @@ def test_skip_password_is_remembered(client):
     assert client.post("/api/auth/password/skip", headers=h("uid-a", "a@x.com")).status_code == 200
     assert client.get("/api/auth/me", headers=h("uid-a", "a@x.com")).json()["password_skipped"] is True
     assert database.get_db()["users"].find_one({"email": "a@x.com"})["password_skipped_at"]
+
+
+def test_one_visitor_guessing_many_usernames_is_limited(client, monkeypatch):
+    make_connected_user("uid-a", "a@x.com", 1, "Octo")
+    _passwords(monkeypatch, {"a@x.com": "right-pass"})
+    for i in range(20):
+        client.post("/api/auth/username", json={"login": f"user{i}", "password": "nope"})
+    r = client.post("/api/auth/username", json={"login": "octo", "password": "right-pass"})
+    assert r.status_code == 429
+
+
+def test_overall_cap_holds_across_visitors(client, monkeypatch):
+    from app.routes import auth as auth_routes
+
+    make_connected_user("uid-a", "a@x.com", 1, "Octo")
+    _passwords(monkeypatch, {"a@x.com": "right-pass"})
+    monkeypatch.setattr(auth_routes, "_IN_ALL", 5)
+    for i in range(5):
+        client.post("/api/auth/username", json={"login": f"user{i}", "password": "nope"},
+                    headers={"X-Forwarded-For": f"10.0.0.{i}"})
+    r = client.post("/api/auth/username", json={"login": "octo", "password": "right-pass"},
+                    headers={"X-Forwarded-For": "10.0.1.1"})
+    assert r.status_code == 429

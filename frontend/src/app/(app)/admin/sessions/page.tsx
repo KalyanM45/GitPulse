@@ -56,13 +56,15 @@ function SessionsTab() {
   const params = useSearchParams();
   const [days, setDays] = useState<number>(30);
   const [withAdmins, setWithAdmins] = useState(true);
+  // Visits to tracked profiles' shared pages, counted like sessions.
+  const [withShared, setWithShared] = useState(false);
   // Shared by the people table and the device list: click a person to see their devices.
   const [query, setQuery] = useState(params.get("email") ?? "");
   useEffect(() => setQuery(params.get("email") ?? ""), [params]);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["admin", "insights", days, withAdmins],
-    queryFn: () => adminApi.insights(days, withAdmins),
+    queryKey: ["admin", "insights", days, withAdmins, withShared],
+    queryFn: () => adminApi.insights(days, withAdmins, withShared),
     refetchInterval: 60_000,
     placeholderData: (prev) => prev,
   });
@@ -83,6 +85,10 @@ function SessionsTab() {
         <label htmlFor="with-admins" className="flex cursor-pointer items-center gap-2.5 text-[13px] text-ink-2">
           <Switch id="with-admins" checked={withAdmins} onCheckedChange={setWithAdmins} />
           Include admins
+        </label>
+        <label htmlFor="with-shared" className="flex cursor-pointer items-center gap-2.5 text-[13px] text-ink-2">
+          <Switch id="with-shared" checked={withShared} onCheckedChange={setWithShared} />
+          Include shared
         </label>
         {data?.tracking_since && (
           <span className="ml-auto text-[12px] text-ink-3">
@@ -114,7 +120,10 @@ function SessionsTab() {
             label: "Sessions",
             value: t?.sessions,
             icon: LogIn,
-            sub: t ? `${t.sessions_members} by members · ${t.sessions_admins} by admins` : undefined,
+            sub: t
+              ? `${t.sessions_members} by members · ${t.sessions_admins} by admins` +
+                (withShared ? ` · ${t.sessions_shared ?? 0} on shared pages` : "")
+              : undefined,
           },
           {
             label: "Minutes spent",
@@ -167,13 +176,14 @@ function SessionsTab() {
         <Tracked data={data} />
       </div>
 
-      <Devicelist query={query} setQuery={setQuery} />
+      <Devicelist query={query} setQuery={setQuery} withShared={withShared} />
 
       <p className="text-[12.5px] leading-relaxed text-ink-3">
         A session is one sign-in on one browser. While GitPulse is open and in use, the browser checks in once a
         minute; each 2-minute block with activity counts as 2 minutes spent. A hidden or idle tab counts nothing.
         Signed-out and ended sessions aren&apos;t listed. They&apos;re kept for 90 days only so that a copied sign-in
-        token from them stays refused.
+        token from them stays refused. With Include shared, each browser that opened a tracked profile&apos;s shared
+        link counts as a session, listed under @login; they can&apos;t be ended, since nobody signed in.
       </p>
     </div>
   );
@@ -231,6 +241,7 @@ function People({ data, onPick }: { data: AdminInsights | undefined; onPick: (em
                         Admin
                       </Badge>
                     )}
+                    {p.shared && <Badge className="ml-2">Shared</Badge>}
                   </td>
                   <td className="px-3 py-3">
                     {p.online ? (
@@ -394,7 +405,15 @@ const FILTER_HELP: Record<SessionFilter, string> = {
   signed_in: "Every device that is still signed in, most recently used first.",
 };
 
-function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) => void }) {
+function Devicelist({
+  query,
+  setQuery,
+  withShared,
+}: {
+  query: string;
+  setQuery: (q: string) => void;
+  withShared: boolean;
+}) {
   const router = useRouter();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<SessionFilter>("signed_in");
@@ -402,16 +421,17 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
   const [notice, setNotice] = useState("");
 
   const { data, isLoading } = useQuery({
-    queryKey: ["admin", "sessions", filter],
-    queryFn: () => adminApi.sessions(filter),
+    queryKey: ["admin", "sessions", filter, withShared],
+    queryFn: () => adminApi.sessions(filter, withShared),
     refetchInterval: 30_000,
   });
 
   const q = query.trim().toLowerCase();
-  const rows = (data ?? []).filter((s) => !q || s.email.includes(q));
+  const rows = (data ?? []).filter((s) => !q || s.email.toLowerCase().includes(q));
   const { shown, pager } = usePaged(rows, 10, filter);
   // Narrowed to one person: offer to sign them out everywhere.
-  const person = q && rows.length && rows.every((s) => s.email === rows[0].email) ? rows[0].email : null;
+  const person =
+    q && rows.length && !rows[0].shared && rows.every((s) => s.email === rows[0].email) ? rows[0].email : null;
 
   const done = (msg: string) => {
     setError("");
@@ -536,6 +556,7 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
                         {s.email}
                       </button>
                       {s.current && <span className="ml-2 text-[11.5px] text-indigo-lift">This device</span>}
+                      {s.shared && <Badge className="ml-2">Shared</Badge>}
                     </td>
                     <td className="px-3 py-3" title={s.user_agent}>
                       <span className="flex items-center gap-2.5">
@@ -558,6 +579,7 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
                       <SessionState s={s} />
                     </td>
                     <td className="px-6 py-3 text-right">
+                      {!s.shared && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -567,6 +589,7 @@ function Devicelist({ query, setQuery }: { query: string; setQuery: (q: string) 
                       >
                         <X className="size-3.5" /> End
                       </Button>
+                      )}
                     </td>
                   </tr>
                 ))}

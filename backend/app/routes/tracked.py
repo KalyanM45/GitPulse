@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from .. import tracked
 from ..auth.deps import require_admin
+from ..tenant import Tenant
 
 router = APIRouter(tags=["tracked"])
 
@@ -75,3 +76,10 @@ def share_status(request: Request):
     doc = _call(tracked.open_share, request.headers.get("x-share-token", ""),
                 request.headers.get("x-share-code", ""))
     return tracked.share_info(doc)
+
+
+@router.get("/shared/api/ping")
+def share_ping(tenant: Tenant = Depends(tracked.require_share_tenant)):
+    """An open shared page checks in about once a minute while in use, so its
+    visits' time spent counts (the guard records it)."""
+    return {"ok": True}

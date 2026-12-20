@@ -29,3 +29,17 @@ def _github_recheck_refuses(monkeypatch):
     from app.services import github_service
 
     monkeypatch.setattr(github_service, "token_rejected", lambda token: True)
+
+
+# pymongo 4.11+ passes `sort` to the bulk builder for UpdateOne; mongomock's
+# builder predates it. Tests never use a sorted bulk update, so drop it.
+import mongomock.collection as _mm  # noqa: E402
+
+_add_update = _mm.BulkOperationBuilder.add_update
+
+
+def _add_update_ignoring_sort(self, *args, sort=None, **kwargs):
+    return _add_update(self, *args, **kwargs)
+
+
+_mm.BulkOperationBuilder.add_update = _add_update_ignoring_sort

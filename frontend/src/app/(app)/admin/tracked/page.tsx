@@ -22,14 +22,28 @@ function shareLink(p: TrackedProfile, code: string): string {
   return linkFor(`${window.location.origin}${BASE_PATH}`, p.share_token, code);
 }
 
-const STATUS: Record<TrackedProfile["status"], { label: string; tone: "neutral" | "brand" | "positive" | "negative" | "warning" }> = {
+type Tone = "neutral" | "brand" | "positive" | "negative" | "warning";
+
+/** Statuses before or after visits; an opened link shows its visits instead. */
+const STATUS: Partial<Record<TrackedProfile["status"], { label: string; tone: Tone }>> = {
   claimed: { label: "Joined", tone: "positive" },
   not_opened: { label: "Not opened", tone: "neutral" },
   expired: { label: "Link expired", tone: "warning" },
-  active: { label: "Active · daily syncs", tone: "brand" },
-  idle: { label: "Quiet · weekly syncs", tone: "neutral" },
-  paused: { label: "Paused", tone: "neutral" },
 };
+
+/** How often an opened link's profile syncs, from its last visit. */
+const CADENCE: Partial<Record<TrackedProfile["status"], string>> = {
+  active: "syncs daily",
+  idle: "syncs weekly (no visit this week)",
+  paused: "syncs paused until the next visit",
+};
+
+function statusPill(p: TrackedProfile): { label: string; tone: Tone } {
+  const fixed = STATUS[p.status];
+  if (fixed) return fixed;
+  // Opened: how often, highlighted while visited in the last week.
+  return { label: p.views ? `Opened ${p.views}×` : "Opened", tone: p.status === "active" ? "brand" : "neutral" };
+}
 
 /** Shown once after adding or rotating: the code is never shown again. */
 type Reveal = { profile: TrackedProfile; code: string; fresh: "added" | "code" | "link" } | null;
@@ -251,16 +265,18 @@ function Row({
             ) : failed && !p.claimed ? (
               <StatusPill tone="negative">Last sync failed</StatusPill>
             ) : (
-              <StatusPill tone={STATUS[p.status]?.tone}>{STATUS[p.status]?.label ?? p.status}</StatusPill>
+              <StatusPill tone={statusPill(p).tone}>{statusPill(p).label}</StatusPill>
             )}
           </p>
           <p className="truncate text-ink-3">
             {p.claimed
               ? `Connected GitHub ${relativeTime(p.claimed_at)}: their own syncs keep it fresh`
               : [
-                  p.last_sync_at ? `Synced ${relativeTime(p.last_sync_at)}` : "Not synced yet",
-                  p.views
-                    ? `opened ${p.views}× · last ${relativeTime(p.last_viewed_at)}`
+                  p.last_viewed_at ? `Last opened ${relativeTime(p.last_viewed_at)}` : "",
+                  CADENCE[p.status] ?? "",
+                  p.last_sync_at ? `synced ${relativeTime(p.last_sync_at)}` : "not synced yet",
+                  p.last_viewed_at
+                    ? ""
                     : p.status === "expired"
                       ? "never opened · send a new link"
                       : p.link_expires_at
@@ -269,7 +285,8 @@ function Row({
                   p.locked_until && new Date(p.locked_until) > new Date() ? "locked after wrong codes" : "",
                 ]
                   .filter(Boolean)
-                  .join(" · ")}
+                  .join(" · ")
+                  .replace(/^./, (c) => c.toUpperCase())}
           </p>
           {failed && p.job?.error && <p className="text-[12.5px] text-negative">{p.job.error}</p>}
         </div>
