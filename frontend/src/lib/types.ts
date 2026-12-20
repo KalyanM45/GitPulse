@@ -456,6 +456,8 @@ export interface Insights {
      * Sums are null for a bucket with no recorded day. */
     buckets: TrafficBucket[];
     recorded_days: number;
+    /** The first day GitPulse holds traffic for: when tracking began. */
+    tracking_since?: string | null;
     views: number;
     clones: number;
     previous_views: number | null;
