@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ScrollText } from "lucide-react";
 import { useState } from "react";
 import { actionText } from "@/components/admin/actions";
 import { FormAlert } from "@/components/auth/auth-ui";
@@ -31,7 +30,7 @@ export default function ActivityPage() {
         </div>
       ) : !data?.items.length ? (
         <EmptyState
-          icon={<ScrollText className="size-5" />}
+          art="list"
           title="Nothing yet"
           description="Changes admins make here are listed from now on."
         />

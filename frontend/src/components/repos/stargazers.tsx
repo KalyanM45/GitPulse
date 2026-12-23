@@ -7,9 +7,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
-import { Empty } from "@/components/dashboard/insights";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { Pagination, usePaged } from "@/components/ui/data-table";
+import { Empty } from "@/components/ui/empty";
 import { ErrorState } from "@/components/ui/error-state";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { comma, dayLabel, formatDate, relativeTime, sizedAvatar } from "@/lib/format";
@@ -79,6 +79,8 @@ export function UnstarredPanel({ repo }: { repo?: string }) {
   const base = useBasePath();
   const q = useUnstarred({ page, per_page: PER_PAGE, repo });
   const d = q.data;
+  /** Whole days since anyone last took a star back, or since tracking began. */
+  const streak = d?.kept_since ? Math.max(0, Math.floor((Date.now() - Date.parse(d.kept_since)) / 86_400_000)) : 0;
   return (
     <Panel className="flex flex-col">
       <PanelHeader
@@ -88,16 +90,29 @@ export function UnstarredPanel({ repo }: { repo?: string }) {
             ? `People who took their star back since ${formatDate(d.tracked_since)}`
             : "People who took their star back"
         }
-        action={d && d.total > 0 ? <Badge tone="neutral">{comma(d.total)}</Badge> : undefined}
+        action={
+          d && d.total > 0 ? (
+            <div className="flex items-center gap-2">
+              {streak >= 2 && <Badge tone="positive">{comma(streak)} days without a loss</Badge>}
+              <Badge tone="neutral">{comma(d.total)}</Badge>
+            </div>
+          ) : undefined
+        }
       />
       {q.isError && !d ? (
         <ErrorState error={q.error} what="who unstarred" onRetry={() => q.refetch()} />
       ) : !d ? (
         <Rows />
       ) : !d.tracked_since ? (
-        <Empty>The next full sync notes who stars you now. Anyone who leaves after that shows here.</Empty>
+        <Empty art="clock" title="Tracking starts at the next full sync">It notes who stars you now. Anyone who leaves after that shows here.</Empty>
       ) : !d.total ? (
-        <Empty>Nobody has taken a star back since tracking began.</Empty>
+        d.stars ? (
+          <Empty art="kept" title={repo || d.stars === 1 ? "Every star has stayed" : `All ${comma(d.stars)} stars have stayed`}>
+            {streak ? `${streak} day${streak === 1 ? "" : "s"} without losing one.` : "Counting the days from today."}
+          </Empty>
+        ) : (
+          <Empty art="stars" title="No stars to lose yet">If someone stars you and later takes it back, they show here.</Empty>
+        )
       ) : (
         <>
           <ul className="divide-y divide-hairline border-t border-hairline">
@@ -148,13 +163,13 @@ function NewestPanel({ d }: { d: Stargazers | undefined }) {
       {!d ? (
         <Rows />
       ) : d.tracking === "waiting" ? (
-        <Empty>The newest stargazers show after the next full sync.</Empty>
+        <Empty art="clock" title="Stargazers are on their way">The newest ones show after the next full sync.</Empty>
       ) : d.tracking === "too_many" ? (
-        <Empty>This repository has too many stars to list the people behind them.</Empty>
+        <Empty art="stars" title="Too many stars to list">The people behind them aren't listed for a repository this popular.</Empty>
       ) : d.names_hidden ? (
-        <Empty>Only the owner sees who starred it.</Empty>
+        <Empty art="locked" title="Names are private">Only the owner sees who starred it.</Empty>
       ) : !shown.length ? (
-        <Empty>No stars yet.</Empty>
+        <Empty art="stars" title="No stars right now">New stargazers show here.</Empty>
       ) : (
         <>
           <ul className="divide-y divide-hairline border-t border-hairline">

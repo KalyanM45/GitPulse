@@ -208,21 +208,29 @@ def _names_hidden() -> bool:
 
 def get_unstarred(page: int = 1, per_page: int = 10, repo: str | None = None) -> dict:
     """People who took their star back and haven't starred again, newest first."""
-    out = {"total": 0, "page": page, "per_page": per_page, "data": [], "tracked_since": None}
+    out = {"total": 0, "page": page, "per_page": per_page, "data": [], "tracked_since": None,
+           "kept_since": None, "stars": 0}
     if _names_hidden():
         return out
     db = get_db()
     # Repositories since deleted, renamed or made private aren't shown.
-    tracked = {d["repo"]: d.get("tracked_since") for d in db["stargazer_lists"].find(
-        {"repo": repo} if repo else {}, {"repo": 1, "tracked_since": 1})}
+    lists = list(db["stargazer_lists"].find(
+        {"repo": repo} if repo else {}, {"repo": 1, "tracked_since": 1, "total": 1, "too_many": 1}))
+    tracked = {d["repo"]: d.get("tracked_since") for d in lists}
+    watched = [d for d in lists if d.get("tracked_since") and not d.get("too_many")]
     flt = {"repo": {"$in": list(tracked)}, "returned_at": None}
     rows = list(db["star_events"].find(flt, {"_id": 0, "owner_id": 0, "returned_at": 0})
                 .sort([("event_at", -1), ("starred_at", -1), ("github_id", 1)])
                 .skip((page - 1) * per_page).limit(per_page))
     since = min((t for t in tracked.values() if t), default=None)
+    # The last time anyone left, even if they have starred again since.
+    last = db["star_events"].find_one({"repo": {"$in": list(tracked)}}, {"event_at": 1}, sort=[("event_at", -1)])
+    kept = last["event_at"] if last else since
     return {**out, "total": db["star_events"].count_documents(flt),
             "data": _with_links([_iso(r, "event_at", "since_at", "starred_at") for r in rows]),
-            "tracked_since": _aware(since).isoformat() if since else None}
+            "tracked_since": _aware(since).isoformat() if since else None,
+            "kept_since": _aware(kept).isoformat() if kept else None,
+            "stars": sum(d.get("total") or 0 for d in watched)}
 
 
 def get_stargazers(repo: str) -> dict:

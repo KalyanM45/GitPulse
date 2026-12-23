@@ -156,6 +156,7 @@ private repositories left out.
 and names the people who took their star back, how long they'd had it, and whether
 their account is simply gone. On Repositories for all of them, and on each
 repository's page. GitHub doesn't record this, so it starts at the first sync.
+When nobody has left, it says so and counts the days your stars have stayed.
 
 **Stargazers:** the newest people to star a repository, which of them follow you,
 how many also star another of your repositories, and its best day.

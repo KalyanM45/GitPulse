@@ -14,12 +14,13 @@
  * period are left out when either period is too incompletely recorded to compare.
  */
 
-import { ArrowDownRight, ArrowUpRight, ChevronRight, ExternalLink } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChevronRight } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
 import { Tabs, TabsList, TabsTrigger, Tooltip } from "@/components/ui/overlays";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { ACCENT } from "@/lib/chart-palette";
@@ -153,14 +154,6 @@ export function StatStrip({ items, loading }: { items: StatItem[]; loading?: boo
   );
 }
 
-export function Empty({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div className={cn("mx-6 mb-6 flex h-56 items-center justify-center rounded-[8px] border border-dashed border-hairline-strong px-6", className)}>
-      <p className="max-w-sm text-center text-[13px] leading-relaxed text-ink-3">{children}</p>
-    </div>
-  );
-}
-
 export function SideTitle({ children }: { children: ReactNode }) {
   return <p className="mb-3 text-[11px] font-medium tracking-wider text-ink-3 uppercase">{children}</p>;
 }
@@ -232,7 +225,7 @@ function TrafficPanel({ data, loading }: { data: Insights | undefined; loading: 
       {loading || !t ? (
         <Skeleton className="mx-6 mt-5 mb-6 h-80" />
       ) : t.recorded_days === 0 ? (
-        <Empty>No traffic in this range yet. Each sync saves the last 14 days GitHub keeps.</Empty>
+        <Empty title="No traffic in this range yet">Each sync saves the last 14 days GitHub keeps.</Empty>
       ) : (
         <div className="pt-5">
           <TrafficChart traffic={t} metric={metric} bucketDays={data?.range.bucket_days ?? 1} />
@@ -295,7 +288,7 @@ export function AudiencePanel({
       {loading || !a ? (
         <Skeleton className="mx-6 mb-6 h-72" />
       ) : !tracked ? (
-        <Empty>Follower changes are tracked from your first sync onwards.</Empty>
+        <Empty art="people" title="No follower changes yet">They're tracked from your first sync onwards.</Empty>
       ) : (
         (() => {
           const chart =
@@ -381,7 +374,7 @@ function StarsPanel({ data, loading }: { data: Insights | undefined; loading: bo
       {loading || !s ? (
         <Skeleton className="mx-6 mb-6 h-72" />
       ) : known < 2 ? (
-        <Empty>Star growth needs at least two syncs to draw.</Empty>
+        <Empty art="stars" title="Your star chart starts soon">It needs at least two syncs to draw.</Empty>
       ) : (
         <WithSide
           chart={
@@ -479,8 +472,11 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
           ))}
         </div>
       ) : !rows.length ? (
-        <Empty>
-          {by === "views" ? "No views recorded" : "No new stars"} {rangeName(data.range.days)}.
+        <Empty
+          art={by === "views" ? "chart" : "stars"}
+          title={`${by === "views" ? "No views recorded" : "No new stars"} ${rangeName(data.range.days)}`}
+        >
+          {data.range.days ? "Try a longer range." : "They show here as syncs record them."}
         </Empty>
       ) : (
         <div className="overflow-x-auto px-4 pb-4">
@@ -558,7 +554,7 @@ export function RailList({
       </div>
     );
   }
-  if (!rows.length) return <Empty>{empty}</Empty>;
+  if (!rows.length) return <Empty art="list" title={empty}>GitHub keeps the last 14 days.</Empty>;
   const max = Math.max(...rows.map((r) => r.count), 1);
   return (
     <div role="table" className="px-4 pb-4">
@@ -585,7 +581,7 @@ export function RailList({
   );
 }
 
-const SOURCES_EMPTY = "Fills in after the next sync. GitHub shares the last 14 days of referrers.";
+const SOURCES_EMPTY = "Nothing recorded yet";
 
 /** Referrers and popular pages: GitHub only keeps the last 14 days of these, so
  * they don't follow the range switch. */
@@ -756,7 +752,7 @@ function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; load
       {loading || !p ? (
         <Skeleton className="mx-6 mb-6 h-64" />
       ) : !p.enabled && !tracking ? (
-        <Empty className="h-auto py-8">
+        <Empty title="Track your profile visits">
           GitHub doesn&apos;t share profile visits. To track them, add a view counter to your profile README (the
           repository named after your username), for example{" "}
           <code className="rounded bg-white/[0.06] px-1 py-0.5 text-[12px] text-ink-2">
@@ -802,10 +798,10 @@ function ProfileViewsPanel({ data, loading }: { data: Insights | undefined; load
               side={<RecentViewDays series={p.series} />}
             />
           ) : (
-            <Empty>
+            <Empty art="clock" title={tracking ? `Counting since ${dayLabel(p.tracking_since!)}` : "Your view counter was found"}>
               {tracking
-                ? `Counting started ${dayLabel(p.tracking_since!)}. GitPulse reads your counter once a day, so daily views show from the next day's read.`
-                : "Your view counter was found. GitPulse starts counting at the next sync."}
+                ? "GitPulse reads your counter once a day, so daily views show from the next day's read."
+                : "GitPulse starts counting at the next sync."}
             </Empty>
           )}
         </>
@@ -857,7 +853,7 @@ export function HighlightsPanel({ data, loading }: { data: Insights | undefined;
           ))}
         </div>
       ) : !lines.length ? (
-        <p className="px-6 pb-6 text-[13px] text-ink-3">Nothing to report yet. Highlights fill in as syncs record data.</p>
+        <Empty compact art="stars" title="Nothing to report yet">Highlights fill in as syncs record data.</Empty>
       ) : (
         <ol className="grid gap-x-10 border-t border-hairline px-6 pb-2 md:grid-cols-2">
           {lines.map((l, i) => (

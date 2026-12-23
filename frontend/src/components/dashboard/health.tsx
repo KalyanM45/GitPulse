@@ -10,9 +10,9 @@ import {
   CircleDot,
   ExternalLink,
   GitPullRequest,
-  Inbox,
 } from "lucide-react";
 import { useState } from "react";
+import { EmptyArt } from "@/components/ui/empty";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { usePaged } from "@/components/ui/data-table";
 import { Badge, Skeleton } from "@/components/ui/primitives";
@@ -54,11 +54,11 @@ export function AttentionPanel({ data, loading }: { data: Attention | undefined;
         </div>
       ) : !items.length ? (
         <div className="flex items-center gap-4 px-6 pb-6">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-positive/25 bg-positive/10 text-positive">
-            <Inbox className="size-4" />
-          </span>
+          <EmptyArt name={data?.totals.repos_checked ? "clear" : "clock"} className="h-16 w-20" />
           <div>
-            <p className="text-[14px] font-medium text-ink">You're all caught up</p>
+            <p className="text-[14px] font-medium text-ink">
+              {data?.totals.repos_checked ? "You're all caught up" : "Nothing checked yet"}
+            </p>
             <p className="text-[13px] text-ink-3">
               {data?.totals.repos_checked
                 ? `Nobody is waiting on you across ${comma(data.totals.repos_checked)} repositories.`

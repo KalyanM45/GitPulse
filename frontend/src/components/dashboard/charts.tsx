@@ -15,6 +15,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { Empty } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/primitives";
 import { ACCENT, CHART_INK, RAMP_6, SERIES } from "@/lib/chart-palette";
 import { bytes, comma, compact, dayLabel, monthLabel, parseApiDate } from "@/lib/format";
@@ -343,11 +344,9 @@ export function StarHistory({
 
   if (!points || points.length < 2) {
     return (
-      <div className="flex h-48 items-center justify-center rounded-xl border border-hairline bg-white/[0.02]">
-        <p className="max-w-xs text-center text-[13px] leading-relaxed text-ink-3">
-          Star history needs at least two syncs. Only one snapshot exists so far.
-        </p>
-      </div>
+      <Empty art="stars" title="The star chart starts soon" className="mx-0 mb-0">
+        It needs at least two syncs to draw.
+      </Empty>
     );
   }
 

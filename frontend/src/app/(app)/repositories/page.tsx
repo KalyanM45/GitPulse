@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { BookMarked, ExternalLink, SearchX, Star } from "lucide-react";
+import { ExternalLink, Star } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { UnstarredPanel } from "@/components/repos/stargazers";
@@ -274,7 +274,7 @@ export default function RepositoriesPage() {
               <ErrorState error={q.error} what="your repositories" onRetry={() => q.refetch()} />
             ) : debounced ? (
               <EmptyState
-                icon={<SearchX className="size-6" />}
+                art="search"
                 title={`No results for “${debounced}”`}
                 description="Try a different repository name."
                 action={
@@ -285,7 +285,7 @@ export default function RepositoriesPage() {
               />
             ) : (
               <EmptyState
-                icon={<BookMarked className="size-6" />}
+                art="list"
                 title="No repositories synced"
                 description="Run a sync to pull your repositories from GitHub."
               />

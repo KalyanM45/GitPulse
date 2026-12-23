@@ -8,6 +8,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from "react";
+import { EmptyArt, type EmptyArtName } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
 
 /* ── Badge ─────────────────────────────────────────────────────────────────── */
@@ -144,21 +145,19 @@ export function Skeleton({ className }: { className?: string }) {
 /* ── Empty state ───────────────────────────────────────────────────────────── */
 
 export function EmptyState({
-  icon,
+  art,
   title,
   description,
   action,
 }: {
-  icon: ReactNode;
+  art: EmptyArtName;
   title: string;
   description?: string;
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-20 text-center">
-      <div className="mb-4 flex size-10 items-center justify-center rounded-[8px] border border-hairline-strong text-ink-3">
-        {icon}
-      </div>
+    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+      <EmptyArt name={art} className="mb-5" />
       <h3 className="text-[14px] font-medium text-ink">{title}</h3>
       {description && (
         <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-ink-3">{description}</p>

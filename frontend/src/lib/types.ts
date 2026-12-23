@@ -365,6 +365,10 @@ export interface Unstarred extends StarPerson {
 export interface UnstarredPage extends Paginated<Unstarred> {
   /** When the first list was noted; null before that. */
   tracked_since: string | null;
+  /** When someone last took a star back, or tracking began if nobody has. */
+  kept_since: string | null;
+  /** Stars on the repositories being watched. */
+  stars: number;
 }
 
 export interface Stargazers {

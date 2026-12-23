@@ -236,6 +236,20 @@ def test_filter_by_repository_and_pages(github):
     assert len(page2["data"]) == 3
 
 
+def test_days_kept_count_from_tracking_then_from_the_last_loss(github):
+    assert sg.get_unstarred()["kept_since"] is None
+    github.repo("app", range(1, 6))
+    github.repo("tool", [1, 2])
+    sg.sync_stargazers()
+    out = sg.get_unstarred()
+    assert out["kept_since"] == out["tracked_since"] and out["stars"] == 7
+    github.repo("app", range(2, 6))
+    sg.sync_stargazers()
+    out = sg.get_unstarred()
+    assert out["kept_since"] == out["data"][0]["event_at"] > out["tracked_since"] and out["stars"] == 6
+    assert sg.get_unstarred(repo="tool")["kept_since"] == sg.get_unstarred(repo="tool")["tracked_since"]
+
+
 def test_the_demo_and_shared_pages_never_name_anyone(github, account):
     github.repo("app", range(1, 6))
     sg.sync_stargazers()

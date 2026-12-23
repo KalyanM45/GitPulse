@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { problemTitle, SOURCE_LABEL } from "@/components/admin/problems";
@@ -68,7 +68,7 @@ export default function ErrorsPage() {
         ) : !problems.length ? (
           !error && (
             <EmptyState
-              icon={<CheckCircle2 className="size-5" />}
+              art="clear"
               title="No errors"
               description={`Nothing went wrong in the last ${days} days.`}
             />

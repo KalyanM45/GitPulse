@@ -7,7 +7,6 @@ import {
   Hourglass,
   LogIn,
   LogOut,
-  MonitorSmartphone,
   Timer,
   UserPlus,
   Users,
@@ -532,7 +531,7 @@ function Devicelist({
           </div>
         ) : !rows.length ? (
           <EmptyState
-            icon={<MonitorSmartphone className="size-6" />}
+            art="search"
             title="No devices"
             description={q ? "Nobody matching that email in this list." : "Nothing in this list right now."}
           />

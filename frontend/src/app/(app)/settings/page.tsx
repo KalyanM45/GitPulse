@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, Globe, History, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Globe, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -687,7 +687,7 @@ function SyncHistory() {
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : runs.length === 0 ? (
         <EmptyState
-          icon={<History className="size-6" />}
+          art="clock"
           title={filter === "all" ? "No syncs yet" : "No syncs of this kind"}
           description="Syncs show up here as they run."
         />
