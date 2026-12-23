@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CalendarClock, Crown, Globe2, MapPin, Minus, Star, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Crown, GitFork, Globe2, MapPin, Minus, Star, TrendingUp, Users } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
 import { axisProps, gridProps, TipBox } from "@/components/dashboard/charts";
@@ -13,14 +13,14 @@ import { EmptyState, PageHeading, Skeleton } from "@/components/ui/primitives";
 import { ACCENT, CHART_INK } from "@/lib/chart-palette";
 import { comma, compact, dayLabel, formatDate, relativeTime, sizedAvatar } from "@/lib/format";
 import { useRanks } from "@/lib/hooks";
-import type { RankBoard, RankBoardRow, Ranks } from "@/lib/types";
+import type { RankBoardRow, RankMetric, Ranks } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
- * Where the account stands on GitHub: places by followers (world, country, city),
- * its top repositories by stars, how the places move day by day, and what that
- * says. The sync gathers them once a day with GitHub search, so they are close,
- * not exact.
+ * Where the account stands on GitHub: places by followers, most starred
+ * repository and followers gained (world, country, state), its repositories by
+ * stars and forks, how the places move day by day, and what that says. The leaderboards are one shared list, the same for
+ * everyone; only the marked row and the places are the account's own.
  */
 
 const DAY = 86_400_000;
@@ -60,8 +60,8 @@ export default function RanksPage() {
         title="Ranks"
         description={
           r?.fetched_at
-            ? `Where you stand on GitHub · updated ${relativeTime(r.fetched_at)} · counted with GitHub search, so close, not exact`
-            : "Where you stand on GitHub, counted with GitHub search"
+            ? `Where you stand on GitHub · updated ${relativeTime(r.fetched_at)}. Country and state ranks use the location people add to their profile, so they're close, not exact.`
+            : "Where you stand on GitHub"
         }
       />
       <QueryGate queries={[ranks]} what="your ranks">
@@ -71,7 +71,7 @@ export default function RanksPage() {
           <EmptyState
             art="chart"
             title="Ranks arrive with the next sync"
-            description="They're gathered once a day, during a sync: your place by followers in the world, your country and your city, and your top repositories by stars."
+            description="They're gathered once a day, during a sync: your place in the world, your country and your state, and your top repositories by stars."
           />
         ) : (
           <Content r={r} />
@@ -115,11 +115,27 @@ function Content({ r }: { r: Ranks }) {
           icon: MapPin,
           label: `${p.name}, by followers`,
           value: `#${comma(p.rank)}`,
-          sub: [top(p.rank, p.users), p.users ? `of ${comma(p.users)} accounts` : null].filter(Boolean).join(" · "),
-          hint: `Among accounts whose profile location mentions ${p.name}. From the location on your GitHub profile.`,
+          sub: "By profile location",
+          hint: `Among people whose GitHub profile places them in ${p.name}. Those who add no location can't be counted.`,
         });
     }
   }
+  if (r.top)
+    tiles.push({
+      icon: Star,
+      label: "World, by top repository",
+      value: `#${comma(r.top.world)}`,
+      sub: `${r.top.repo} · ${comma(r.top.count)} stars`,
+      hint: `Your most starred repository against everyone else's, among ${comma(r.top.of)} developers with a repository of ${comma(r.min_top_stars)}+ stars.`,
+    });
+  if (r.gained && r.growth_days)
+    tiles.push({
+      icon: TrendingUp,
+      label: "World, by growth",
+      value: `#${comma(r.gained.world)}`,
+      sub: `+${comma(r.gained.count)} followers in ${r.growth_days} days`,
+      hint: `Followers gained between the last two weekly updates, among ${comma(r.gained.of)} developers who grew.`,
+    });
   if (r.account) {
     tiles.push({
       icon: CalendarClock,
@@ -133,10 +149,10 @@ function Content({ r }: { r: Ranks }) {
   return (
     <div className="space-y-6">
       <Tiles tiles={tiles} />
-      {!f?.country && f && (
+      {!f?.country && f && r.list_ready && (
         <p className="-mt-3 text-[12.5px] text-ink-3">
           Add a location to your GitHub profile (for example &ldquo;Pune, India&rdquo;) to see your place in your
-          country and city.
+          country and state.
         </p>
       )}
       <Leaderboard r={r} />
@@ -144,6 +160,13 @@ function Content({ r }: { r: Ranks }) {
       {/* A line needs some days to say anything: until then the board does the talking. */}
       {r.history.filter((h) => h.world != null).length >= CHART_DAYS && <RankChart history={r.history} />}
       <RepoRanks r={r} />
+      <p className="text-[12px] text-ink-3">
+        Places matched with{" "}
+        <a href="https://www.geonames.org" target="_blank" rel="noreferrer" className="hover:underline">
+          GeoNames
+        </a>{" "}
+        (CC BY 4.0).
+      </p>
     </div>
   );
 }
@@ -187,64 +210,95 @@ const CHART_DAYS = 7;
 
 const BOARD_PAGE = 10;
 
+const METRICS: { key: RankMetric; label: string; title: string; unit: string }[] = [
+  { key: "followers", label: "Followers", title: "followers", unit: "followers" },
+  { key: "top", label: "Top repository", title: "most starred repository", unit: "stars on one repository" },
+  { key: "gained", label: "Growth", title: "followers gained", unit: "new followers" },
+];
+
+const SCOPES = ["world", "country", "region"] as const;
+
 /**
- * The top 100 by followers, one tab a place, ten a page. Your own place sits on
+ * The top 100, by followers, most starred repository or followers gained, in the
+ * world, your country or your state, ten a page. The lists are the same for everyone; your own place sits on
  * top: where you are in the list, or how far it is to get in.
  */
 function Leaderboard({ r }: { r: Ranks }) {
-  const f = r.followers;
-  const tabs = useMemo(
-    () =>
-      [
-        { key: "world", label: "World", rank: f?.world, board: r.boards?.world },
-        { key: "country", label: f?.country?.name, rank: f?.country?.rank, board: r.boards?.country },
-        { key: "region", label: f?.region?.name, rank: f?.region?.rank, board: r.boards?.region },
-      ].filter(
-        (t): t is { key: string; label: string; rank: number; board: RankBoard } =>
-          !!t.label && t.rank != null && !!t.board?.top?.length,
-      ),
-    [r.boards, f],
-  );
-  const [tab, setTab] = useState("world");
+  const [metric, setMetric] = useState<RankMetric>("followers");
+  const [tab, setTab] = useState<(typeof SCOPES)[number]>("world");
   const [page, setPage] = useState(1);
-  const current = tabs.find((t) => t.key === tab) ?? tabs[0];
 
-  if (!current || !f)
+  // A ranking opens once its own figures have been gathered.
+  const metrics = METRICS.filter((m) => r.boards?.[m.key]);
+  const boards = r.boards?.[metric];
+  const names = { world: "World", country: r.followers?.country?.name, region: r.followers?.region?.name };
+  const tabs = SCOPES.filter((k) => names[k] && boards?.[k]?.length);
+  const scope = tabs.includes(tab) ? tab : tabs[0];
+  const rows = scope ? boards?.[scope] : undefined;
+
+  if (!rows)
     return (
       <Panel>
-        <PanelHeader title="Top 100 by followers" />
-        <Empty art="people" title="The leaderboard is on its way">It fills in at the next sync.</Empty>
+        <PanelHeader title="Leaderboard" />
+        <Empty art="people" title="The leaderboard is on its way">
+          It shows here after the next daily update.
+        </Empty>
       </Panel>
     );
 
-  const rows = current.board.top;
+  const { unit, title } = METRICS.find((m) => m.key === metric)!;
+  const own = r[metric];
+  const rank = scope === "world" ? own?.world : own?.[scope]?.rank;
   const mine = rows.findIndex((u) => u.you);
   const last = rows.at(-1)!;
   const shown = rows.slice((page - 1) * BOARD_PAGE, page * BOARD_PAGE);
+  const where = scope === "world" ? "" : ` in ${names[scope]}`;
+  const about = {
+    followers: `Developers with ${comma(r.min_followers)}+ followers${where}`,
+    top: `Each developer's most starred repository${where}`,
+    gained: `Followers gained in the last ${r.growth_days ?? 7} days${where}`,
+  }[metric];
 
   return (
     <Panel className="overflow-hidden">
       <PanelHeader
-        title="Top 100 by followers"
-        description={current.key === "world" ? "Every GitHub account" : `Accounts in ${current.label}`}
+        title={rows.length < 100 ? `Top by ${title}` : `Top 100 by ${title}`}
+        description={about}
         action={
-          tabs.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2">
             <Tabs
-              value={current.key}
+              value={metric}
               onValueChange={(v) => {
-                setTab(v);
+                setMetric(v as RankMetric);
                 setPage(1);
               }}
             >
               <TabsList>
-                {tabs.map((t) => (
-                  <TabsTrigger key={t.key} value={t.key}>
-                    <span className="max-w-28 truncate">{t.label}</span>
+                {metrics.map((m) => (
+                  <TabsTrigger key={m.key} value={m.key}>
+                    {m.label}
                   </TabsTrigger>
                 ))}
               </TabsList>
             </Tabs>
-          )
+            {tabs.length > 1 && (
+              <Tabs
+                value={scope}
+                onValueChange={(v) => {
+                  setTab(v as (typeof SCOPES)[number]);
+                  setPage(1);
+                }}
+              >
+                <TabsList>
+                  {tabs.map((k) => (
+                    <TabsTrigger key={k} value={k}>
+                      <span className="max-w-28 truncate">{names[k]}</span>
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            )}
+          </div>
         }
       />
 
@@ -252,12 +306,12 @@ function Leaderboard({ r }: { r: Ranks }) {
       <div className="mx-6 mb-4 flex items-center gap-4 rounded-[10px] border border-indigo-lift/25 bg-indigo-lift/[0.06] px-4 py-3">
         <div className="min-w-0 flex-1">
           <p className="text-[12px] text-ink-3">Your place</p>
-          <p className="figure mt-0.5 text-[22px] leading-none font-medium text-ink">#{comma(current.rank)}</p>
+          <p className="figure mt-0.5 text-[22px] leading-none font-medium text-ink">{rank != null ? `#${comma(rank)}` : "Not ranked"}</p>
         </div>
         <p className="min-w-0 flex-[2] text-right text-[12.5px] leading-snug text-ink-2">
           {mine >= 0 ? (
             <>
-              In the top 100 with {comma(f.count)} followers.{" "}
+              {own ? `On this list with ${comma(own.count)} ${unit}. ` : "On this list. "}
               <button
                 type="button"
                 onClick={() => setPage(Math.floor(mine / BOARD_PAGE) + 1)}
@@ -266,18 +320,22 @@ function Leaderboard({ r }: { r: Ranks }) {
                 Show me
               </button>
             </>
-          ) : (
+          ) : own ? (
             <>
-              <span className="figure font-medium text-ink">{comma(Math.max(1, last.followers - f.count + 1))}</span>{" "}
-              more followers to enter the top 100
+              <span className="figure font-medium text-ink">{comma(Math.max(1, last.value - own.count + 1))}</span> more{" "}
+              {unit} to enter this list
             </>
+          ) : metric === "top" ? (
+            `Ranked from ${comma(r.min_top_stars)} stars on one repository`
+          ) : (
+            `Ranked from ${comma(r.min_followers)} followers, when you gain some`
           )}
         </p>
       </div>
 
       <ol className="border-t border-hairline">
         {shown.map((u) => (
-          <BoardRow key={u.login} u={u} lead={rows[0].followers} />
+          <BoardRow key={u.login} u={u} lead={rows[0].value} />
         ))}
       </ol>
       <Pagination page={page} perPage={BOARD_PAGE} label="Leaderboard pages" total={rows.length} onPage={setPage} />
@@ -322,21 +380,23 @@ function BoardRow({ u, lead }: { u: RankBoardRow; lead: number }) {
         className="group min-w-0 flex-1 truncate text-[13px]"
       >
         <span className="text-ink group-hover:underline">{u.name || u.login}</span>
-        {u.name && u.name !== u.login && <span className="ml-1.5 hidden text-ink-3 sm:inline">@{u.login}</span>}
+        {u.repo ? (
+          <span className="ml-1.5 text-ink-3">{u.repo}</span>
+        ) : u.name && u.name !== u.login && <span className="ml-1.5 hidden text-ink-3 sm:inline">@{u.login}</span>}
         {u.you && (
           <span className="ml-2 rounded-full bg-indigo-lift/15 px-1.5 py-px text-[11px] font-medium text-indigo-lift">
             You
           </span>
         )}
       </a>
-      {/* Followers against the #1 account: how steep the table is at a glance */}
+      {/* Against the #1 account: how steep the table is at a glance */}
       <span className="hidden h-1 w-24 shrink-0 overflow-hidden rounded-full bg-hairline sm:block lg:w-48">
         <span
           className={cn("block h-full rounded-full", u.you ? "bg-indigo-lift" : "bg-ink-3/50")}
-          style={{ width: `${Math.max(2, (u.followers / lead) * 100)}%` }}
+          style={{ width: `${Math.max(2, (u.value / lead) * 100)}%` }}
         />
       </span>
-      <span className="figure w-20 shrink-0 text-right text-[13px] text-ink-2 tabular-nums">{comma(u.followers)}</span>
+      <span className="figure w-20 shrink-0 text-right text-[13px] text-ink-2 tabular-nums">{comma(u.value)}</span>
     </li>
   );
 }
@@ -476,11 +536,14 @@ function Insights({ r }: { r: Ranks }) {
           : `Your best world rank was #${comma(best.world!)}, on ${dayLabel(best.day)}.`,
     });
   }
-  if (f?.country?.users) {
+  if (r.top) {
+    const best = r.top.region ?? r.top.country;
     items.push({
-      key: "country",
+      key: "top",
       icon: <MapPin className="size-3.5 text-indigo-lift" />,
-      text: `${top(f.country.rank, f.country.users)} in ${f.country.name}, ahead of ${comma(Math.max(0, f.country.users - f.country.rank))} accounts there.`,
+      text: best
+        ? `${r.top.repo} puts you #${comma(best.rank)} in ${best.name} by most starred repository.`
+        : `${r.top.repo} puts you #${comma(r.top.world)} in the world by most starred repository.`,
     });
   }
   if (r.account && r.account.newest_id) {
@@ -550,7 +613,7 @@ function RepoRanks({ r }: { r: Ranks }) {
   return (
     <Panel className="overflow-hidden">
       <PanelHeader
-        title="Repositories by stars"
+        title="Repositories by stars and forks"
         description={`Every public repository of yours with ${r.min_repo_stars}+ stars, against every public repository on GitHub`}
       />
       {r.repos.length === 0 ? (
@@ -580,6 +643,14 @@ function RepoRanks({ r }: { r: Ranks }) {
                     </>
                   ) : (
                     <span className="text-ink-3">No language</span>
+                  )}
+                </span>
+                <span className="tnum flex w-40 items-center gap-1 text-ink">
+                  {repo.by_forks != null && (
+                    <>
+                      <GitFork className="size-3.5 text-ink-3" />#{comma(repo.by_forks)}{" "}
+                      <span className="text-ink-3">by forks</span>
+                    </>
                   )}
                 </span>
                 {moved ? (

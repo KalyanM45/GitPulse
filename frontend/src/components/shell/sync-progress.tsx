@@ -25,7 +25,9 @@ const STEP_WEIGHT: Record<string, number> = {
 
 /** Where a running sync is: the step (of how many), how far into it, and the share
  * of the whole sync done (0–1), weighted by how long each step takes. */
-export function progressOf(job: SyncJob | null | undefined) {
+export function progressOf<D extends { done: number; total: number }>(
+  job: { status: string; step?: string | null; steps?: SyncJob["steps"]; detail?: D | null } | null | undefined,
+) {
   const running = job?.status === "running";
   const steps = job?.steps ?? [];
   const stepIndex = running ? steps.findIndex((s) => s.id === job?.step) : -1;

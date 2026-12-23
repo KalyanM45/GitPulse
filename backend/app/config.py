@@ -10,6 +10,11 @@ if not IS_LAMBDA:
 
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_USERNAME = os.getenv("GITHUB_USERNAME", "")
+# GitHub tokens for the weekly shared list behind ranks (developers_service), in the
+# order they're tried: the second is used only when GitHub refuses the first. They
+# need no permissions. Without any, an admin's own connection is used.
+RANKS_GITHUB_KEYS = [k for k in (os.getenv("RANKS_GITHUB_KEY", "").strip(),
+                                 os.getenv("RANKS_GITHUB_KEY_BACKUP", "").strip()) if k]
 MONGODB_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
 DB_NAME = os.getenv("DB_NAME", "github_analytics")
 SYNC_INTERVAL_MINUTES = int(os.getenv("SYNC_INTERVAL_MINUTES", "60"))

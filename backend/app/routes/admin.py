@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from .. import access, audit, config, database, errors, insights, member_detail, share_sessions, usage
+from .. import access, audit, config, database, errors, insights, live, member_detail, share_sessions, usage
 from ..auth import firebase_admin, sessions
 from ..auth.crypto import decrypt
 from ..auth.deps import require_admin, require_admin_identity, require_session
@@ -96,6 +96,13 @@ def mark_problem(problem: str, body: ProblemBody, request: Request, admin: dict 
     audit.record(request, admin, "problem_fixed" if body.fixed else "problem_reopened",
                  detail=f"{last['code'] or last['message']} · {last['where']}")
     return {"ok": True}
+
+
+@router.get("/api/admin/live")
+def live_now(admin: dict = Depends(require_admin)):
+    """What is running right now: syncs with their progress and log, followers
+    checks, Year in Pulse, the weekly list behind ranks, and what finished lately."""
+    return live.snapshot()
 
 
 @router.get("/api/admin/activity")

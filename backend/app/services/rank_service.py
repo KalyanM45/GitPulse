@@ -1,19 +1,22 @@
 """Ranks: where the account stands on GitHub, refreshed by the sync once a day.
 
-GitHub has no rank API, but search counts: the accounts with more followers than
-yours, plus one, is your place. The same works for a repository's stars, overall
-and in its language, and for a place (country, city) from the profile's location.
-Search counts are close, not exact (GitHub caps and caches them).
+GitHub has no rank API. Places come from two sources:
 
-Searches a day per account: total accounts, followers world / country / region,
-and world + language for every public repository with 10+ stars (up to 50;
-repositories with the same stars share the count). Search allows 30 a minute;
-github_service spaces them out, so 35 repositories take about 2.5 minutes.
+- The shared list of developers (developers_service), the same for everyone: a
+  person's place is how many developers in it are ahead of them, plus one. It gives
+  the places by followers in a country and state, by most starred repository and
+  by followers gained, and the leaderboards, which are simply the top of the list. Country and state
+  come from the location people write on their profile (places.py), so someone
+  who writes none counts only in the world.
+- GitHub search counts, for what the list can't answer: the world place by
+  followers (accounts with more followers, plus one), a repository's place by
+  stars and by forks, and, for someone below the list's follower minimum, the accounts between
+  them and it whose location mentions the place.
 
-Leaderboards (world, country, city): the top 100 accounts by followers. Search's
-own follower sort is unreliable, so accounts are fetched in follower bands
-(GraphQL search returns their counts), each band whole, and ordered here; places
-are exact. Two to five searches a board.
+Searches a day per account: total accounts, followers in the world, and stars,
+stars in its language and forks for every public repository with 10+ stars (up to
+50; equal figures share the count). Search allows 30 a minute; github_service
+spaces them out, so 35 repositories take about 3.5 minutes.
 
 Stored per account: the latest figures (`ranks`, one document: kind "latest") and one row a day
 (`rank_history`) so the page can show how the places move.
@@ -21,24 +24,23 @@ Stored per account: the latest figures (`ranks`, one document: kind "latest") an
 
 import logging
 from datetime import datetime, timedelta, timezone
+from typing import Callable
 
-from ..tenant import tenant_db as get_db
+from ..tenant import current, tenant_db as get_db
+from . import developers_service as devs
 from . import github_service as gh
 from . import insights_service as ins
 from . import profile_service
-from .pulse_extras_service import _places, newest_user_id
+from .places import Place, place
+from .pulse_extras_service import newest_user_id
 
 log = logging.getLogger(__name__)
 
 REFRESH = timedelta(hours=20)  # once a day, whatever the sync schedule
 MIN_REPO_STARS = 10  # below this a repository's rank says little
-MAX_REPOS = 50  # two searches each: keeps the daily step to a few minutes
+MIN_REPO_FORKS = 10  # and below this its rank by forks
+MAX_REPOS = 50  # up to three searches each: keeps the daily step to a few minutes
 HISTORY_DAYS = 365
-BOARD_SIZE = 100  # one leaderboard: the top 100 by followers
-BAND = 80  # accounts to aim for in one band search (at most SEARCH_MAX come back)
-BOARD_SEARCHES = 15
-SEARCH_MAX = 100  # GraphQL search returns at most 100 accounts a query
-SLOPE = 1.6  # accounts above f followers fall off roughly as f^-1.6
 
 
 def _utc(dt):
@@ -58,11 +60,12 @@ def _eligible() -> dict:
 
 def due(now: datetime | None = None) -> bool:
     db = get_db()
-    doc = db["ranks"].find_one({"kind": "latest"}, {"fetched_at": 1, "repos": 1, "boards": 1, "followers": 1}) or {}
+    doc = db["ranks"].find_one({"kind": "latest"}, {"fetched_at": 1, "repos": 1, "open": 1, "failed": 1}) or {}
     at = _utc(doc.get("fetched_at"))
-    # Stored before the leaderboards, or before they became the top 100.
-    if doc.get("followers") and ("boards" not in doc or any(
-            b and "complete" not in b for b in (doc.get("boards") or {}).values())):
+    # A ranking opened for the first time after these were stored.
+    if at and set(devs.ready()) - set(doc.get("open") or []):
+        return True
+    if doc.get("failed"):  # a part GitHub didn't answer for: again at the next sync
         return True
     # Ranks stored when only the top three repositories were ranked: fill in the rest now.
     if len(doc.get("repos") or []) < min(db["repo_snapshots"].count_documents(_eligible()), MAX_REPOS):
@@ -75,100 +78,77 @@ def _followers(profile: dict) -> dict | None:
     users = gh.search_count("users", "type:user")
     world = gh.search_count("users", f"type:user followers:>{f}") + 1
     out = {"count": f, "world": world, "users": users, "country": None, "region": None}
-    country, region = _places(profile.get("location") or "")
-    for key, name in (("country", country), ("region", region)):
+    p = place(profile.get("location"))
+    if not p.country or not devs.ready():
+        return out
+    for key, name, st in (("country", p.country_name, None), ("region", p.state_name, p.state)):
         if name:
-            q = f'location:"{name}"'
-            out[key] = {
-                "name": name,
-                "rank": gh.search_count("users", f"type:user followers:>{f} {q}") + 1,
-                "users": gh.search_count("users", f"type:user {q}"),
-            }
+            rank = devs.ahead("followers", max(f, devs.MIN_FOLLOWERS - 1), profile.get("id"), p.country, st) + 1
+            if f < devs.MIN_FOLLOWERS - 1:
+                rank += gh.search_count(
+                    "users", f'type:user followers:{f + 1}..{devs.MIN_FOLLOWERS - 1} location:"{name}"')
+            out[key] = {"name": name, "rank": rank}
     return out
 
 
-def _ranked(users: list[dict], rank_of) -> list[dict]:
-    return [{**u, "rank": rank_of(u)} for u in users]
+def _in_list(profile: dict, metric: str, value: int) -> dict:
+    """Places in the shared list, the person themselves left out."""
+    p, me = place(profile.get("location")), profile.get("id")
+    out = {"count": value, "world": devs.ahead(metric, value, me) + 1, "of": devs.total(metric),
+           "country": None, "region": None}
+    if p.country:
+        out["country"] = {"name": p.country_name, "rank": devs.ahead(metric, value, me, p.country) + 1}
+        if p.state:
+            out["region"] = {"name": p.state_name, "rank": devs.ahead(metric, value, me, p.country, p.state) + 1}
+    return out
 
 
-def _board(scope: str, me: dict, rank: int) -> dict:
-    """The top BOARD_SIZE accounts by followers in one scope ("" for the world,
-    or a location qualifier), `me` among them when there. `rank` is me's place.
-
-    Gathered top down in follower bands (followers:lo..hi), each holding at most
-    SEARCH_MAX accounts so it comes back whole; the band's floor is guessed from
-    the counts so far (accounts above x thin out as x^-SLOPE) and raised when it
-    holds too many. Everyone above the last floor is then in hand, so each place
-    is exact. A single follower count with more than SEARCH_MAX accounts (small
-    places, low counts) is cut at what came back: `complete` says so."""
-    base = f"type:user {scope}".strip()
-    f = me["followers"]
-    got: list[dict] = []
-    hi: int | None = None  # the band's top; None: no ceiling yet
-    # The first floor: about BAND accounts above it, from me's own place.
-    lo = round(f * (max(rank - 1, 1) / BAND) ** (1 / SLOPE)) if rank > BAND else max(0, f - 1)
-    complete = True
-    for _ in range(BOARD_SEARCHES):
-        q = f"followers:>={lo}" if hi is None else f"followers:{lo}..{hi}"
-        n, users = gh.search_users(f"{base} {q}")
-        if n > SEARCH_MAX:
-            if hi is not None and lo >= hi:  # one count, too many to list
-                got += users
-                complete = False
-                break
-            # Raise the floor to where about BAND remain, by the same thinning.
-            jump = max(lo + 1, round(max(lo, 1) * (n / BAND) ** (1 / SLOPE)))
-            lo = jump if hi is None else min(hi, jump, lo + max(1, (hi - lo + 1) // 2))
-            continue
-        got += users
-        if len(got) >= BOARD_SIZE or lo == 0:
-            break
-        # Next band just below, aiming at about BAND more accounts.
-        hi = lo - 1
-        above = max(len(got), 1)
-        lo = max(0, min(hi, round(lo * (above / (above + BAND)) ** (1 / SLOPE))))
-    else:
-        complete = len(got) >= BOARD_SIZE
-    me_login = me["login"].lower()
-    got.sort(key=lambda u: (-u["followers"], u["login"].lower()))
-    rows = [{**u, "rank": 1 + sum(v["followers"] > u["followers"] for v in got),
-             **({"you": True} if u["login"].lower() == me_login else {})} for u in got[:BOARD_SIZE]]
-    return {"top": rows, "complete": complete}
+def _figures(profile: dict) -> dict:
+    """Places by most starred repository and by followers gained; None for one the
+    list can't answer, or whose figure is too small to be in it."""
+    opened, out = devs.ready(), {"top": None, "gained": None}
+    best = get_db()["repo_snapshots"].find_one(
+        {**_eligible(), "stars": {"$gte": devs.MIN_REPO_STARS}}, {"name": 1, "stars": 1}, sort=[("stars", -1)])
+    if "top" in opened and best:
+        out["top"] = {**_in_list(profile, "top", int(best["stars"])), "repo": best["name"]}
+    gained = devs.one(profile.get("id")).get("gained") if "gained" in opened else None
+    if gained and gained > 0:
+        out["gained"] = _in_list(profile, "gained", gained)
+    return out
 
 
-def _boards(profile: dict, followers: dict | None) -> dict | None:
-    if not followers or not profile.get("login"):
+def _boards(p: Place) -> dict | None:
+    """The shared leaderboards for this person's places: {metric: {world, country, region}}."""
+    if not devs.ready():
         return None
-    me = {"login": profile["login"], "name": profile.get("name") or None,
-          "avatar_url": profile.get("avatar_url"), "followers": followers["count"]}
-    scopes = [("world", "", followers["world"])] + [
-        (key, f'location:"{p["name"]}"', p["rank"]) for key in ("country", "region") if (p := followers.get(key))]
-    out = {}
-    for key, scope, rank in scopes:  # each place stands alone
-        try:
-            out[key] = _board(scope, me, rank)
-        except Exception as e:
-            if getattr(getattr(e, "response", None), "status_code", None) == 401:
-                raise
-            log.warning("Ranks: the %s board failed.", key, exc_info=True)
-            out[key] = None
-    return out
+    scopes = {"world": (None, None)}
+    if p.country:
+        scopes["country"] = (p.country, None)
+    if p.state:
+        scopes["region"] = (p.country, p.state)
+    login = current().github_login.lower()
+    return {m: {key: [{**r, "you": True} if r["login"].lower() == login else r for r in devs.board(m, *scope)]
+                for key, scope in scopes.items()} for m in devs.ready()}
 
 
-def _repos() -> list[dict]:
-    tops = get_db()["repo_snapshots"].find(
-        _eligible(), {"_id": 0, "name": 1, "stars": 1, "language": 1}).sort("stars", -1).limit(MAX_REPOS)
+def _repos(on_repo: Callable[[int, int, str], None] | None = None) -> list[dict]:
+    tops = list(get_db()["repo_snapshots"].find(
+        _eligible(), {"_id": 0, "name": 1, "stars": 1, "forks": 1, "language": 1}).sort("stars", -1).limit(MAX_REPOS))
     counts: dict[str, int] = {}
 
-    def count(q: str) -> int:  # repositories with the same stars share a search
+    def count(q: str) -> int:  # equal figures share a search
         if q not in counts:
             counts[q] = gh.search_count("repositories", q)
         return counts[q]
 
     out = []
-    for top in tops:
+    for i, top in enumerate(tops):
+        if on_repo:
+            on_repo(i, len(tops), top["name"])
         stars = int(top["stars"])
-        row = {"name": top["name"], "stars": stars, "world": count(f"stars:>{stars}") + 1, "language": None}
+        forks = int(top.get("forks") or 0)
+        row = {"name": top["name"], "stars": stars, "world": count(f"stars:>{stars}") + 1, "language": None,
+               "forks": forks, "by_forks": count(f"forks:>{forks}") + 1 if forks >= MIN_REPO_FORKS else None}
         if top.get("language"):
             lang = top["language"].replace('"', "")
             row["language"] = {"name": top["language"], "rank": count(f'language:"{lang}" stars:>{stars}') + 1}
@@ -176,7 +156,7 @@ def _repos() -> list[dict]:
     return out
 
 
-def sync_ranks(force: bool = False) -> dict:
+def sync_ranks(force: bool = False, on_repo: Callable[[int, int, str], None] | None = None) -> dict:
     """The sync's Ranks step: skipped when done in the last 20 hours. Each part
     stands alone: one that fails keeps what was stored before."""
     if not force and not due():
@@ -186,12 +166,13 @@ def sync_ranks(force: bool = False) -> dict:
     profile = profile_service.get_profile()
     parts = {
         "followers": lambda: _followers(profile),
-        "repos": _repos,
-        "boards": lambda: _boards(profile, out.get("followers")),
+        "repos": lambda: _repos(on_repo),
+        "figures": lambda: _figures(profile),
         "account": lambda: ({"id": profile["id"], "created_at": profile["created_at"], "newest_id": newest_user_id()}
                             if profile.get("id") and profile.get("created_at") else None),
     }
     out: dict = {}
+    failed = []
     for key, part in parts.items():
         try:
             out[key] = part()
@@ -200,11 +181,15 @@ def sync_ranks(force: bool = False) -> dict:
                 raise
             log.warning("Ranks: %s failed.", key, exc_info=True)
             out[key] = old.get(key)
+            failed.append(key)
     now = datetime.now(timezone.utc)
     out["fetched_at"] = now
-    db["ranks"].update_one({"kind": "latest"}, {"$set": out}, upsert=True)
+    out["open"] = devs.ready()
+    out["failed"] = failed
+    out["place"] = place(profile.get("location"))._asdict()
+    db["ranks"].update_one({"kind": "latest"}, {"$set": out, "$unset": {"boards": ""}}, upsert=True)
 
-    f = out.get("followers") or {}
+    f, figures = out.get("followers") or {}, out.get("figures") or {}
     day = ins._today().isoformat()
     db["rank_history"].update_one({"day": day}, {"$set": {
         "day": day,
@@ -213,6 +198,7 @@ def sync_ranks(force: bool = False) -> dict:
         "users": f.get("users"),
         "country": (f.get("country") or {}).get("rank"),
         "region": (f.get("region") or {}).get("rank"),
+        "top": (figures.get("top") or {}).get("world"),
         "repos": {r["name"]: r["world"] for r in out.get("repos") or []},
     }}, upsert=True)
     return {"ranks_updated": True}
@@ -224,11 +210,19 @@ def get_ranks() -> dict:
     doc = db["ranks"].find_one({"kind": "latest"}) or {}
     since = (ins._today() - timedelta(days=HISTORY_DAYS)).isoformat()
     history = list(db["rank_history"].find({"day": {"$gte": since}}, {"_id": 0, "owner_id": 0}).sort("day", 1))
+    figures = doc.get("figures") or {}
     return {
         "fetched_at": _iso(doc.get("fetched_at")),
         "followers": doc.get("followers"),
         "repos": doc.get("repos") or [],
-        "boards": doc.get("boards"),
+        "top": figures.get("top"),
+        "gained": figures.get("gained"),
+        "boards": _boards(Place(**doc["place"])) if doc.get("place") else None,
+        # False while the shared list is being gathered for the first time.
+        "list_ready": bool(doc.get("open")),
+        "min_followers": devs.MIN_FOLLOWERS,
+        "min_top_stars": devs.MIN_REPO_STARS,
+        "growth_days": devs.state().get("growth_days"),
         "account": doc.get("account"),
         "history": history,
         "min_repo_stars": MIN_REPO_STARS,

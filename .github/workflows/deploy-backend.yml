@@ -60,13 +60,15 @@ jobs:
           fi
 
       - name: Set the site addresses and email
-        # All optional, so SAMCONFIG stays as it is. Only the Resend key is a secret.
+        # All optional, so SAMCONFIG stays as it is. The keys are secrets.
         env:
           ADMIN_APP_URL: ${{ vars.ADMIN_APP_URL }}
           APP_URL: ${{ vars.APP_URL }}
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
           EMAIL_REPLY_TO: ${{ vars.EMAIL_REPLY_TO }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RANKS_GITHUB_KEY: ${{ secrets.RANKS_GITHUB_KEY }}
+          RANKS_GITHUB_KEY_BACKUP: ${{ secrets.RANKS_GITHUB_KEY_BACKUP }}
         run: |
           set_param() {
             if [ -z "$2" ]; then return 0; fi
@@ -81,6 +83,8 @@ jobs:
           set_param EmailFrom "$EMAIL_FROM"
           set_param EmailReplyTo "$EMAIL_REPLY_TO"
           set_param ResendApiKey "$RESEND_API_KEY"
+          set_param RanksGithubKey "$RANKS_GITHUB_KEY"
+          set_param RanksGithubKeyBackup "$RANKS_GITHUB_KEY_BACKUP"
 
       - name: Set the admins
         # Optional: replaces SAMCONFIG's AdminEmails. A secret so the logs hide it.

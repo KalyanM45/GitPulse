@@ -10,6 +10,7 @@ import {
   LogOut,
   Mail,
   MonitorSmartphone,
+  Radio,
   ScrollText,
   Share2,
   UserCheck,
@@ -35,6 +36,12 @@ const SECTIONS = [
     label: "Overview",
     icon: Activity,
     description: "Members, GitHub connections, plans, syncs, and what needs your attention.",
+  },
+  {
+    href: "/admin/live",
+    label: "Live",
+    icon: Radio,
+    description: "What's running right now: people's syncs and the ranks list, with their progress and logs.",
   },
   {
     href: "/admin/errors",
