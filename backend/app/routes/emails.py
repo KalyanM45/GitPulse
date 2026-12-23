@@ -15,7 +15,7 @@ router = APIRouter(tags=["emails"])
 _HOUR = 3600
 
 
-def _raise(e: sender.EmailError):
+def _raise(e: sender.EmailError | access.AccessError):
     raise HTTPException(e.status, {"code": e.code, "message": e.message})
 
 
@@ -85,18 +85,13 @@ def send(body: SendBody, request: Request, admin: dict = Depends(require_admin))
     return result
 
 
-# ── Invites: written here, sent from the admin's own mailbox ─────────────────
-
-class InviteBody(BaseModel):
-    login: str = Field(max_length=100)
-    name: str = Field("", max_length=80)
-    version: str = Field(max_length=20)
-
+# ── Invites: one at a time, to people without an account ─────────────────────
 
 @router.get("/api/admin/emails/invites")
 def invites_page(page: int = Query(1, ge=1, le=5000), admin: dict = Depends(require_admin)):
-    # Its links lead to this copy, which nobody else can use.
-    return {"admins_only": access.admins_only(), "versions": invites.VERSIONS, "written": invites.written(page)}
+    # An admins-only copy can't invite: its links lead where nobody else can sign in.
+    return {"admins_only": access.admins_only(), "ready": sender.available(), "from": config.EMAIL_FROM or None,
+            "versions": [{**v, "needs_github": v["id"] not in invites.NO_GITHUB} for v in invites.VERSIONS], "sent": invites.sent(page)}
 
 
 @router.get("/api/admin/emails/invites/person")
@@ -111,31 +106,53 @@ def invite_person(login: str = Query(max_length=100), admin: dict = Depends(requ
 class InvitePreview(BaseModel):
     version: str = Field(max_length=20)
     name: str = Field("", max_length=80)
-    # What `person` answered; without it, a made-up person.
+    # What `person` answered, if they gave a username.
     person: dict | None = None
+
+
+_BAD_PERSON = HTTPException(422, {"code": "bad_person", "message": "Look them up again."})
 
 
 @router.post("/api/admin/emails/invites/preview")
 def invite_preview(body: InvitePreview, admin: dict = Depends(require_admin)):
     try:
-        subject, html = (invites.render(body.version, body.person, body.name, "#") if body.person
-                         else invites.sample(body.version))
+        subject, html, _ = invites.preview(body.version, body.name, body.person, "#")
     except sender.EmailError as e:
         _raise(e)
     except (KeyError, TypeError, ValueError):
-        raise HTTPException(422, {"code": "bad_person", "message": "Look them up again."})
+        raise _BAD_PERSON
     return {"subject": subject, "html": html}
+
+
+@router.post("/api/admin/emails/invites/test")
+def invite_test(body: InvitePreview, admin: dict = Depends(require_admin)):
+    if not access.allow(f"email-test:{admin['_id']}", 20, _HOUR):
+        raise HTTPException(429, {"code": "too_many", "message": "That's 20 tests this hour. Try again later."})
+    try:
+        invites.send_test(body.version, body.name, body.person, admin)
+    except sender.EmailError as e:
+        _raise(e)
+    except (KeyError, TypeError, ValueError):
+        raise _BAD_PERSON
+    return {"to": admin["email"]}
+
+
+class InviteBody(BaseModel):
+    email: str = Field(max_length=254)
+    login: str = Field("", max_length=100)
+    name: str = Field("", max_length=80)
+    version: str = Field(max_length=20)
 
 
 @router.post("/api/admin/emails/invites")
 def invite(body: InviteBody, request: Request, admin: dict = Depends(require_admin)):
     if access.admins_only():
-        raise HTTPException(409, {"code": "admins_only", "message": "This copy is for admins only. Write to people from the live one."})
+        raise HTTPException(409, {"code": "admins_only", "message": "This copy is for admins only. Invite people from the live one."})
     try:
-        out = invites.write(body.login, body.name, body.version, admin)
-    except sender.EmailError as e:
+        out = invites.send(access.normalize_email(body.email), body.login, body.name, body.version, admin)
+    except (sender.EmailError, access.AccessError) as e:
         _raise(e)
-    audit.record(request, admin, "invite_written", f"@{out['login']}", out["subject"])
+    audit.record(request, admin, "invite_sent", out["email"], out["subject"])
     return out
 
 

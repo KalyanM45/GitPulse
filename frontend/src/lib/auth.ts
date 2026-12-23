@@ -614,14 +614,16 @@ export interface InvitePerson {
   repo: { name: string; stars: number } | null;
   /** The versions that are true for them, best first */
   fits: string[];
-  /** When an invite was last written for them */
-  written_at: string | null;
 }
 
 export interface InvitesPage {
   admins_only: boolean;
-  versions: { id: string; name: string; about: string }[];
-  written: Paged<{ id: string; login: string; version: string; by: string; at: string; unsubscribed: boolean }>;
+  /** Resend is set up */
+  ready: boolean;
+  from: string | null;
+  versions: { id: string; name: string; about: string; needs_github: boolean }[];
+  /** `email` and `login` are empty when not known or erased */
+  sent: Paged<{ id: string; email: string; login: string; version: string; by: string; at: string; unsubscribed: boolean }>;
 }
 
 export interface EmailDraft {
@@ -807,9 +809,11 @@ export const adminApi = {
   /** Without a person, a made-up one. */
   previewInvite: (version: string, name: string, person: InvitePerson | null) =>
     apiCall<{ subject: string; html: string }>("/api/admin/emails/invites/preview", jsonBody({ version, name, person })),
-  /** The finished email, with their unsubscribe link; it goes on record. */
-  writeInvite: (login: string, name: string, version: string) =>
-    apiCall<{ login: string; subject: string; html: string }>("/api/admin/emails/invites", jsonBody({ login, name, version })),
+  /** To the admin themselves. */
+  testInvite: (version: string, name: string, person: InvitePerson | null) =>
+    apiCall<{ to: string }>("/api/admin/emails/invites/test", jsonBody({ version, name, person })),
+  sendInvite: (invite: { email: string; login: string; name: string; version: string }) =>
+    apiCall<{ email: string; subject: string }>("/api/admin/emails/invites", jsonBody(invite)),
   stopInvites: (id: string) => apiCall<{ ok: boolean }>(`/api/admin/emails/invites/${id}/stop`, { method: "POST" }),
   overview: () => apiCall<AdminOverview>("/api/admin/overview"),
   /** Who's online, sessions, time spent; days and hours in this browser's time zone. */

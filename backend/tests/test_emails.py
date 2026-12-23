@@ -151,53 +151,119 @@ def github(monkeypatch):
     return known
 
 
-def invite(client, login="sam-dev", version="days"):
-    return client.post("/api/admin/emails/invites", headers=h(ADMIN), json={"login": login, "name": "sam", "version": version})
+def invite(client, login="sam-dev", version="days", email="Sam@Example.com"):
+    return client.post("/api/admin/emails/invites", headers=h(ADMIN), json={"email": email, "login": login, "name": "sam", "version": version})
 
 
 def test_an_invite_is_about_them_and_can_be_stopped(client, github, outbox):
     p = client.get("/api/admin/emails/invites/person?login=@sam-dev", headers=h(ADMIN)).json()
     assert (p["active"], p["gone"], p["streak"], p["total"]) == (214, 200, 214, 1284)
-    assert p["fits"] == ["days", "contributions", "stars", "general", "beginner"] and p["written_at"] is None
-    got = invite(client).json()
-    assert got["subject"] == "Your 214 days on GitHub" and "Hi Sam," in got["html"] and "200 of your 214 active days" in got["html"]
-    assert "<b>gallery" not in got["html"] and "<img" not in got["html"] and outbox == []  # nothing is ever sent from here
-    token = got["html"].split("/email-preferences?t=")[1].split('"')[0]
-    row = client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["written"]["items"][0]
-    assert row["login"] == "sam-dev" and row["unsubscribed"] is False
-    assert client.post(f"/api/email/stop?t={token}").json() == {"stopped": True}
-    assert invite(client).json()["detail"]["code"] == "unsubscribed"
+    assert p["fits"] == ["days", "contributions", "stars", "general", "beginner"]
+    assert invite(client).json() == {"email": "sam@example.com", "subject": "Your 214 days on GitHub"}
+    (_, m), = outbox
+    assert m["to"] == ["sam@example.com"] and m["from"] == "GitPulse <hello@mail.example.com>"
+    assert "Hi Sam" in m["html"] and "200 of your 214 active days" in m["html"] and "200 of your 214 active days" in m["text"]
+    assert "<b>gallery" not in m["html"] and "<img" not in m["html"] and "ai-<b>gallery has" not in m["html"]
+    stop = m["headers"]["List-Unsubscribe"].strip("<>").removeprefix(config.APP_URL)
+    assert stop.split("t=")[1] in m["html"] and stop.split("t=")[1] in m["text"]
+    row = client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["sent"]["items"][0]
+    assert (row["email"], row["login"], row["unsubscribed"]) == ("sam@example.com", "sam-dev", False)
+    assert invite(client).json()["detail"]["code"] == "already_invited"
+    assert client.post(stop).json() == {"stopped": True}
+    # By the same address or the same GitHub account.
+    assert invite(client, "", "general").json()["detail"]["code"] == "unsubscribed"
+    assert invite(client, email="other@example.com").json()["detail"]["code"] == "unsubscribed" and len(outbox) == 1
     # It still holds once they have an account.
-    add("sam@example.com", github_link={"id": 77})
-    assert send(client, ["sam@example.com"]).json()["skipped"][0]["why"] == "Stopped emails"
-    client.post(f"/api/email/resume?t={token}")
-    assert send(client, ["sam@example.com"], sid=SEND + "2").json()["sent"] == 1
+    add("else@example.com", github_link={"id": 77}), add("sam@example.com")
+    assert [x["why"] for x in send(client, ["else@example.com", "sam@example.com"]).json()["skipped"]] == ["Stopped emails"] * 2
+    client.post(stop.replace("stop", "resume"))
+    assert send(client, ["else@example.com", "sam@example.com"], sid=SEND + "2").json()["sent"] == 2
+    done = client.get("/api/admin/activity", headers=h(ADMIN)).json()["items"]
+    assert ("invite_sent", "sam@example.com") in [(a["action"], a["target"]) for a in done]
+
+
+def test_an_invite_without_github(client, outbox):
+    assert invite(client, "", "days").json()["detail"]["code"] == "wrong_version"
+    assert invite(client, "", "general", "not an email").status_code == 422 and outbox == []
+    assert invite(client, "", "general").status_code == 200 and invite(client, "", "beginner", "b@example.com").status_code == 200
+    html = outbox[0][1]["html"]
+    assert "Hi Sam" in html and "sam-dev" not in html and "ai-gallery" not in html  # nothing made up
+    assert client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["sent"]["total"] == 2
+
+
+def test_inviting_again_after_a_while(client, github, outbox):
+    contacts = database.get_db()["email_contacts"]
+    invite(client, "", "general")
+    contacts.update_one({}, {"$set": {"at": NOW - invites.AGAIN_AFTER - timedelta(days=1)}})
+    assert invite(client).status_code == 200 and contacts.count_documents({}) == 1 and contacts.find_one()["github_id"] == 77
+
+
+def test_an_invite_that_fails(client, outbox, monkeypatch):
+    works, contacts = sender.requests.post, database.get_db()["email_contacts"]
+    seen = []
+
+    def down(*a, **k):
+        seen.append(k["headers"]["Idempotency-Key"])
+        raise sender.requests.RequestException("timeout")
+
+    monkeypatch.setattr(sender.requests, "post", down)
+    assert invite(client, "", "general").json()["detail"]["code"] == "email_no_answer"
+    # It may have gone: its link works, but it isn't listed as sent.
+    assert contacts.count_documents({}) == 1 and invites.sent()["total"] == 0
+    monkeypatch.setattr(sender.requests, "post", works)
+    assert invite(client, "", "general").status_code == 200 and [k for k, _ in outbox] == seen
+    monkeypatch.setattr(sender, "send", lambda *a: (_ for _ in ()).throw(sender.EmailError(502, "email_refused", "x")))
+    assert invite(client, "", "general", "b@example.com").status_code == 502 and contacts.count_documents({}) == 1
+
+
+def test_an_unsubscribe_outlives_the_account(client, outbox):
+    from app import account_deletion
+
+    invite(client, "", "general")
+    contacts = database.get_db()["email_contacts"]
+    service.set_opt_out(service.opt_out_token(contacts.find_one()["_id"]))
+    uid = add("sam@example.com")
+    database.get_db()["users"].update_one({"_id": uid}, {"$unset": {"firebase_uid": ""}})
+    account_deletion._erase(database.get_db()["users"].find_one({"_id": uid}))
+    left = contacts.find_one()
+    assert "email" not in left and "sam@example.com" not in str(left)
+    assert invite(client, "", "general").json()["detail"]["code"] == "unsubscribed"
+    add("sam@example.com")
+    assert send(client, ["sam@example.com"]).json()["sent"] == 0
+
+
+def test_a_test_invite_goes_only_to_the_admin(client, outbox, monkeypatch):
+    monkeypatch.setattr(access, "ACCESS_MODE", "admins")
+    r = client.post("/api/admin/emails/invites/test", headers=h(ADMIN), json={"version": "days", "name": "x"})
+    assert r.json() == {"to": ADMIN} and outbox[0][1]["to"] == [ADMIN] and outbox[0][1]["subject"].startswith("[Test] ")
+    assert database.get_db()["email_contacts"].count_documents({}) == 0
 
 
 @pytest.mark.parametrize("person,best", [
     ({"active": 40, "per_day": 30}, "contributions"), ({"active": 9, "per_day": 1}, "stars"),
     ({"active": 9, "per_day": 1, "stars": 1, "repos": 2, "followers": 3}, "beginner"), ({"active": 0, "stars": 0, "repos": 0, "followers": 0}, "beginner"),
     ({"active": 9, "per_day": 1, "stars": 1, "repos": 9}, "general")])
-def test_the_version_that_fits(client, github, person, best):
+def test_the_version_that_fits(client, github, outbox, person, best):
     github["sam-dev"] = gh_user(**person)
     assert client.get("/api/admin/emails/invites/person?login=sam-dev", headers=h(ADMIN)).json()["fits"][0] == best
     assert invite(client, version="days").json()["detail"]["code"] == "wrong_version"
     assert invite(client, version=best).status_code == 200
 
 
-def test_who_cannot_be_invited(client, github, monkeypatch):
+def test_who_cannot_be_invited(client, github, outbox, monkeypatch):
     assert invite(client, "nobody-here").status_code == 404 and invite(client, "no spaces").status_code == 400
     add("sam@example.com", github_link={"id": 77})
     assert invite(client).json()["detail"]["code"] == "already_member"
+    assert invite(client, "", "general").json()["detail"]["code"] == "already_member"
     database.get_db()["users"].delete_one({"email": "sam@example.com"})
     monkeypatch.setattr(access, "ACCESS_MODE", "admins")
     assert invite(client).json()["detail"]["code"] == "admins_only"
     assert database.get_db()["email_contacts"].count_documents({}) == 0
 
 
-def test_someone_who_replied_stop(client, github):
+def test_someone_who_replied_stop(client, github, outbox):
     invite(client)
-    cid = client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["written"]["items"][0]["id"]
+    cid = client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["sent"]["items"][0]["id"]
     assert client.post(f"/api/admin/emails/invites/{cid}/stop", headers=h(ADMIN)).json() == {"ok": True}
     assert client.post("/api/admin/emails/invites/nonsense/stop", headers=h(ADMIN)).status_code == 404
     assert invite(client).json()["detail"]["code"] == "unsubscribed"
@@ -208,6 +274,9 @@ def test_invites_follow_the_calendar():
         dec, _ = invites.render(v["id"], invites._SAM, "", "#", datetime(2026, 12, 23, tzinfo=timezone.utc)), None
         may, _ = invites.render(v["id"], invites._SAM, "", "#", datetime(2027, 5, 1, tzinfo=timezone.utc)), None
         assert "before 1 January" in dec[1] and "Start my 2027 record" in dec[1] and len(dec[1]) < 30_000
+        assert "Hi there, and an early Happy New Year 2027!" in dec[1] and "Connect once, then forget about it." in may[1]
+        jan = invites.render(v["id"], invites._SAM, "", "#", datetime(2027, 1, 5, tzinfo=timezone.utc))
+        assert all("Hi there, and Happy New Year 2027!" in part for part in jan[1:]) and "New Year" not in may[1]
         assert "January" not in may[1] and "Connect today" in may[1] and "Start my 2027 record" in may[1]
 
 

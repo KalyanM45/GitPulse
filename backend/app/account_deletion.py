@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import access, database, share_sessions
 from .auth import firebase_admin, sessions
+from .emails import invites
 from .github_account import DATA_COLLECTIONS, account_id, linked_account
 
 log = logging.getLogger(__name__)
@@ -108,10 +109,7 @@ def _erase(user: dict) -> None:
             db[name].delete_many({"uid": uid})
         db["usage_totals"].delete_one({"_id": uid})
     gid = (user.get("github_link") or {}).get("id")
-    if gid:
-        # If they asked for no emails, the account's number alone stays, so that holds.
-        db["email_contacts"].delete_many({"github_id": gid, "email_opt_out_at": None})
-        db["email_contacts"].update_many({"github_id": gid}, {"$unset": {"login": ""}})
+    invites.forget(email, gid)
     if email:
         db["error_events"].delete_many({"email": email})
         for name in ("pro_grants", "admin_invites", "invites", "access_requests"):

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from .. import access, database
 from ..auth.crypto import decrypt
 from ..auth.sessions import aware
+from .invites import email_hash
 
 QUIET_AFTER = timedelta(days=14)
 _PROBLEMS_FROM = timedelta(days=30)
@@ -48,7 +49,8 @@ def everyone() -> list[dict]:
         last.setdefault(m["email"], {"subject": m["subject"], "at": _iso(m["at"])})
 
     # Unsubscribed from an invite, before they had an account.
-    stopped = set(db["email_contacts"].distinct("github_id", {"email_opt_out_at": {"$ne": None}}))
+    stopped = list(db["email_contacts"].find({"email_opt_out_at": {"$ne": None}}, {"github_id": 1, "email": 1, "email_hash": 1}))
+    ids, emails, hashes = ({r[k] for r in stopped if r.get(k)} for k in ("github_id", "email", "email_hash"))
     out = []
     for u in db["users"].find({"email": {"$type": "string"}}, {
             "email": 1, "name": 1, "created_at": 1, "last_seen_at": 1, "deletion": 1, "github_link.id": 1, "email_opt_out_at": 1,
@@ -61,6 +63,8 @@ def everyone() -> list[dict]:
             "stage": _stage(u, synced, now),
             "joined_at": _iso(u.get("created_at")), "last_seen_at": _iso(u.get("last_seen_at")),
             "github_login": (u.get("github") or {}).get("login"), "avatar_url": (u.get("github") or {}).get("avatar_url"),
-            "problem": problems.get(email), "last_email": last.get(email), "opted_out": bool(u.get("email_opt_out_at")) or (u.get("github_link") or {}).get("id") in stopped,
+            "problem": problems.get(email), "last_email": last.get(email),
+            "opted_out": bool(u.get("email_opt_out_at")) or (u.get("github_link") or {}).get("id") in ids
+                         or email in emails or bool(hashes and email_hash(email) in hashes),
         })
     return sorted(out, key=lambda p: p["joined_at"] or "", reverse=True)

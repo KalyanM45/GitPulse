@@ -145,7 +145,12 @@ def ensure_indexes() -> None:
     db["email_log"].create_index([("at", -1)])
     db["email_log"].create_index("email")
     # People invited before they had an account.
-    db["email_contacts"].create_index("github_id", unique=True)
+    contacts = db["email_contacts"]
+    # Someone can be invited by email alone, so the GitHub id is no longer the key.
+    if (contacts.index_information().get("github_id_1") or {}).get("unique"):
+        contacts.drop_index("github_id_1")
+    contacts.create_index("github_id")
+    contacts.create_index("email", unique=True, partialFilterExpression={"email": {"$type": "string"}})
     db["email_contacts"].create_index([("at", -1)])
 
     # ── Rate limits ──
