@@ -45,7 +45,6 @@ const toDraft = (t: EmailTemplate): EmailDraft => ({
   message: t.message,
   button: t.button,
   link: t.link,
-  signature: true,
 });
 
 export default function EmailsAdminPage() {
@@ -334,7 +333,7 @@ function Check(props: { checked: boolean; onChange: () => void; disabled?: boole
 }
 
 function Editor({ draft, onChange }: { draft: EmailDraft; onChange: (d: EmailDraft) => void }) {
-  const set = (key: Exclude<keyof EmailDraft, "signature">) => (e: { target: { value: string } }) => onChange({ ...draft, [key]: e.target.value });
+  const set = (key: keyof EmailDraft) => (e: { target: { value: string } }) => onChange({ ...draft, [key]: e.target.value });
   return (
     <div className="space-y-4 px-6 pb-6">
       <Field label="Subject" htmlFor="email-subject">
@@ -365,10 +364,6 @@ function Editor({ draft, onChange }: { draft: EmailDraft; onChange: (d: EmailDra
           <Input id="email-link" value={draft.link} onChange={set("link")} maxLength={500} placeholder="/dashboard or https://…" />
         </Field>
       </div>
-      <label className="flex cursor-pointer items-center gap-3 text-[13px] text-ink-2">
-        <Check checked={draft.signature} onChange={() => onChange({ ...draft, signature: !draft.signature })} />
-        End with my name, portfolio, GitHub and LinkedIn
-      </label>
     </div>
   );
 }

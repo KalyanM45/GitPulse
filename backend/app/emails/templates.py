@@ -16,14 +16,6 @@ _FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans
 _INK, _BODY, _MUTED = "#18181b", "#3f3f46", "#6b6b74"
 _DARK, _ACCENT, _BUTTON = "#0c0c0d", "#f76b15", "#c2410c"
 
-# Who signs the console's emails. Plain links below the button rather than a row of
-# icons: icons read as marketing (Gmail's Promotions tab), and need images.
-SIGNATURE = {
-    "name": "Hema Kalyan Murapaka", "initials": "HK",
-    "links": [("Portfolio", "https://hemakalyan.dev"), ("GitHub", "https://github.com/KalyanM45"),
-              ("LinkedIn", "https://www.linkedin.com/in/hemakalyan")],
-}
-
 # `group`: who the console suggests it for (people.py). `link` is a page of the app.
 TEMPLATES = [
     {"id": "connect_github", "name": "Connect GitHub", "group": "connect",
@@ -31,7 +23,7 @@ TEMPLATES = [
      "subject": "One step left: connect your GitHub",
      "heading": "Your dashboard is one step away",
      "message": "Hi {name},\n\nThanks for signing up for GitPulse. Your account is ready, but it's still empty because "
-                "GitHub isn't connected yet.\n\nIf something went wrong when you tried, reply to this email and I'll help.",
+                "GitHub isn't connected yet.\n\nIf something went wrong when you tried, reply to this email and we'll help.",
      "steps": [("Open GitPulse", "Sign in with the email you used before."),
                ("Connect GitHub", "GitHub asks you to approve it. GitPulse only reads; it never changes anything."),
                ("See your numbers", "The first sync starts right away.")],
@@ -50,14 +42,14 @@ TEMPLATES = [
      "heading": "Your first sync didn't finish",
      "message": "Hi {name},\n\nYour GitHub account is connected, but the first sync didn't finish, so your dashboard is "
                 "still empty.\n\nOpen GitPulse and press Sync to try again. If it stops again, reply to this email and "
-                "I'll look into it.",
+                "we'll look into it.",
      "steps": [], "button": "Open GitPulse", "link": "/dashboard"},
     {"id": "issue_seen", "name": "We saw a problem", "group": "issue",
      "about": "They ran into an error and it's being looked at.",
      "subject": "Something went wrong on GitPulse, and we're on it",
      "heading": "Sorry, that shouldn't have happened",
-     "message": "Hi {name},\n\nYou ran into an error on GitPulse recently. It's on our side, and I'm looking into it.\n\n"
-                "If you remember what you were doing, reply and tell me. It helps find the cause faster.",
+     "message": "Hi {name},\n\nYou ran into an error on GitPulse recently. It's on our side, and we're looking into it.\n\n"
+                "If you remember what you were doing, reply and tell us. It helps find the cause faster.",
      "steps": [], "button": "Open GitPulse", "link": "/dashboard"},
     {"id": "issue_fixed", "name": "Problem fixed", "group": "issue",
      "about": "The error they ran into is fixed.",
@@ -102,7 +94,7 @@ def first_name(name: str) -> str:
 def render(draft: dict, name: str, unsubscribe: str | None = None, reason: str = "you have a GitPulse account",
            ) -> tuple[str, str, str]:
     """(subject, html, text) for one person. `draft`: subject, heading, message,
-    button, link, signature (sign it as the developer), and the template's steps."""
+    button, link, and the template's steps."""
     def fill(s: str) -> str:
         return (s or "").replace("{name}", first_name(name)).strip()
 
@@ -113,17 +105,14 @@ def render(draft: dict, name: str, unsubscribe: str | None = None, reason: str =
     label = (draft.get("button") or "").strip()
     url = link_url(draft.get("link") or "") if label else None
 
-    signed = bool(draft.get("signature"))
-
     text = "\n\n".join([
         *([heading] if heading else []), *paragraphs,
         *([
             "\n".join(f"{i}. {t}: {d}" for i, (t, d) in enumerate(steps, 1))] if steps else []),
         *([f"{label}: {url}"] if url else []),
-        *(["\n".join([SIGNATURE["name"], *(f"{n}: {u}" for n, u in SIGNATURE["links"])])] if signed else []),
         f"--\nYou got this because {reason}." + (f"\nStop these emails: {unsubscribe}" if unsubscribe else ""),
     ])
-    return subject, _html(subject, heading, paragraphs, steps, label, url, signed, unsubscribe, reason), text
+    return subject, _html(subject, heading, paragraphs, steps, label, url, unsubscribe, reason), text
 
 
 def _chart() -> str:
@@ -135,20 +124,7 @@ def _chart() -> str:
     return f'<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>{bars}</tr></table>'
 
 
-def _signature() -> str:
-    dot = '<span style="color:#c4c4cb;">&nbsp;&middot;&nbsp;</span>'
-    links = dot.join(f'<a href="{u}" style="color:#9a3412;text-decoration:underline;white-space:nowrap;">{n}</a>'
-                     for n, u in SIGNATURE["links"])
-    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 0;'
-            f'border-top:1px solid #ececef;"><tr><td width="44" valign="top" style="padding:22px 0 0;"><div style="width:44px;'
-            f'height:44px;border-radius:22px;background-color:{_DARK};font:600 15px/44px {_FONT};color:#ff8b3e;'
-            f'text-align:center;" aria-hidden="true">{SIGNATURE["initials"]}</div></td>'
-            f'<td valign="top" style="padding:22px 0 0 14px;"><div style="font:600 15px/1.45 {_FONT};color:{_INK};">'
-            f'{SIGNATURE["name"]}</div>'
-            f'<div style="padding-top:2px;font:500 13.5px/1.7 {_FONT};">{links}</div></td></tr></table>')
-
-
-def _html(subject, heading, paragraphs, steps, label, url, signed, unsubscribe, reason) -> str:
+def _html(subject, heading, paragraphs, steps, label, url, unsubscribe, reason) -> str:
     title = (f'<h1 style="margin:28px 0 0;font:600 26px/1.25 {_FONT};letter-spacing:-0.4px;color:#ffffff;">'
              f"{escape(heading)}</h1>") if heading else ""
     text = "".join(f'<p style="margin:0 0 16px;font:400 16px/1.6 {_FONT};color:{_BODY};">'
@@ -183,7 +159,7 @@ def _html(subject, heading, paragraphs, steps, label, url, signed, unsubscribe, 
 <td valign="bottom" style="font:600 18px/1.2 {_FONT};color:#ffffff;">Git<span style="color:#ff8b3e;">Pulse</span></td>
 <td align="right" valign="bottom" width="130">{_chart()}</td></tr></table>
 {title}</td></tr>
-<tr><td bgcolor="#ffffff" style="padding:30px 32px 28px;border-radius:0 0 14px 14px;">{text}{steps_html}{button}{_signature() if signed else ""}</td></tr>
+<tr><td bgcolor="#ffffff" style="padding:30px 32px 28px;border-radius:0 0 14px 14px;">{text}{steps_html}{button}</td></tr>
 <tr><td align="center" style="padding:20px 24px 0;font:400 12.5px/1.6 {_FONT};color:{_MUTED};">
 You got this because {escape(reason)}.{stop}</td></tr>
 </table></td></tr></table></body></html>"""

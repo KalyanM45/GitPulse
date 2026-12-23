@@ -33,9 +33,6 @@ are in. People deleting their account are left out.
 - **Stopping.** Every one of these emails has a signed link and the one-click
   unsubscribe headers. Someone who stopped them can't be picked. Opening the link
   changes nothing by itself, since mail scanners open links.
-- **Signature.** Emails end with the developer's name and links (`SIGNATURE` in
-  `templates.py`) unless the admin turns it off. Verification and password reset
-  emails never have it.
 - **Limits.** Up to 100 people per send. Messages are plain text, and buttons open a
   page of the app or an `https` address.
 - **Record.** The log keeps who, when and the subject, until the person's account is
