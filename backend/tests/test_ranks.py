@@ -139,6 +139,7 @@ def test_ranks_are_per_account(db, searches):
         out = rk.get_ranks()
         assert not any(out[k] for k in ("fetched_at", "followers", "repos", "top", "gained", "boards", "account",
                                         "history", "list_ready"))
+        assert out["list_at"] == "2026-03-14T00:00:00+00:00"  # the list itself is everyone's
         assert rk.due()
 
 

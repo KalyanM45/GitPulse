@@ -210,7 +210,7 @@ def get_ranks() -> dict:
     doc = db["ranks"].find_one({"kind": "latest"}) or {}
     since = (ins._today() - timedelta(days=HISTORY_DAYS)).isoformat()
     history = list(db["rank_history"].find({"day": {"$gte": since}}, {"_id": 0, "owner_id": 0}).sort("day", 1))
-    figures = doc.get("figures") or {}
+    figures, shared = doc.get("figures") or {}, devs.state()
     return {
         "fetched_at": _iso(doc.get("fetched_at")),
         "followers": doc.get("followers"),
@@ -222,7 +222,8 @@ def get_ranks() -> dict:
         "list_ready": bool(doc.get("open")),
         "min_followers": devs.MIN_FOLLOWERS,
         "min_top_stars": devs.MIN_REPO_STARS,
-        "growth_days": devs.state().get("growth_days"),
+        "growth_days": shared.get("growth_days"),
+        "list_at": _iso(shared.get("finished_at")),
         "account": doc.get("account"),
         "history": history,
         "min_repo_stars": MIN_REPO_STARS,

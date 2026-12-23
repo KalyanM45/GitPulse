@@ -263,7 +263,14 @@ function Leaderboard({ r }: { r: Ranks }) {
     <Panel className="overflow-hidden">
       <PanelHeader
         title={rows.length < 100 ? `Top by ${title}` : `Top 100 by ${title}`}
-        description={about}
+        description={
+          <>
+            {about}
+            {r.list_at && (
+              <span className="block">Compared with developers as of {formatDate(r.list_at)}. Updated weekly.</span>
+            )}
+          </>
+        }
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Tabs

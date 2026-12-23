@@ -720,6 +720,8 @@ export interface Ranks {
   growth_days: number | null;
   /** False until the shared list has been gathered once */
   list_ready: boolean;
+  /** When the shared list was last updated (once a week) */
+  list_at?: string | null;
   /** The shared top 100s ready so far, your row marked; null before the first time */
   boards: Partial<
     Record<RankMetric, { world: RankBoardRow[]; country?: RankBoardRow[]; region?: RankBoardRow[] }>
