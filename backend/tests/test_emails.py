@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import access, config, database
 from app.auth import crypto, firebase_admin
-from app.emails import sender, service, templates
+from app.emails import invites, sender, service, templates
 from app.main import app
 from tests.test_access import ADMIN, h, setup  # noqa: F401  (setup is the autouse fixture)
 
@@ -127,6 +127,88 @@ def test_stopping_emails(client, outbox):
     assert r == {"sent": 0, "skipped": [{"email": "a@example.com", "why": "Stopped emails"}]} and len(outbox) == 1
     client.post(path.replace("stop", "resume"))
     assert send(client, ["a@example.com"], sid=SEND + "3").json()["sent"] == 1
+
+
+def gh_user(login="sam-dev", gid=77, active=214, per_day=6, stars=320, repos=14, followers=40):
+    """GitHub's answer: `active` days in a row up to today."""
+    days = [{"date": "2026-01-01", "contributionCount": per_day if i >= 365 - active else 0} for i in range(365)]
+    return {"databaseId": gid, "login": login, "name": "sam roy", "followers": {"totalCount": followers},
+            "contributionsCollection": {"totalCommitContributions": active * per_day, "contributionCalendar": {
+                "totalContributions": active * per_day, "weeks": [{"contributionDays": days}]}},
+            "repositories": {"totalCount": repos, "nodes": [{"name": "ai-<b>gallery", "stargazerCount": stars}] if repos else []}}
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """Who GitHub knows, and an admin whose own GitHub is connected."""
+    from app.services import github_service
+
+    known = {"sam-dev": gh_user()}
+    monkeypatch.setattr(github_service, "_graphql", lambda q, v, timeout=0: {"user": known.get(v["u"])})
+    TestClient(app).get("/api/admin/emails", headers=h(ADMIN))  # makes the admin's row
+    database.get_db()["users"].update_one({"email": ADMIN}, {"$set": {
+        "github": {"id": 1, "login": "boss", "token_enc": crypto.encrypt("t")}, "github_link": {"id": 1, "login": "boss"}}})
+    return known
+
+
+def invite(client, login="sam-dev", version="days"):
+    return client.post("/api/admin/emails/invites", headers=h(ADMIN), json={"login": login, "name": "sam", "version": version})
+
+
+def test_an_invite_is_about_them_and_can_be_stopped(client, github, outbox):
+    p = client.get("/api/admin/emails/invites/person?login=@sam-dev", headers=h(ADMIN)).json()
+    assert (p["active"], p["gone"], p["streak"], p["total"]) == (214, 200, 214, 1284)
+    assert p["fits"] == ["days", "contributions", "stars", "general", "beginner"] and p["written_at"] is None
+    got = invite(client).json()
+    assert got["subject"] == "Your 214 days on GitHub" and "Hi Sam," in got["html"] and "200 of your 214 active days" in got["html"]
+    assert "<b>gallery" not in got["html"] and "<img" not in got["html"] and outbox == []  # nothing is ever sent from here
+    token = got["html"].split("/email-preferences?t=")[1].split('"')[0]
+    row = client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["written"]["items"][0]
+    assert row["login"] == "sam-dev" and row["unsubscribed"] is False
+    assert client.post(f"/api/email/stop?t={token}").json() == {"stopped": True}
+    assert invite(client).json()["detail"]["code"] == "unsubscribed"
+    # It still holds once they have an account.
+    add("sam@example.com", github_link={"id": 77})
+    assert send(client, ["sam@example.com"]).json()["skipped"][0]["why"] == "Stopped emails"
+    client.post(f"/api/email/resume?t={token}")
+    assert send(client, ["sam@example.com"], sid=SEND + "2").json()["sent"] == 1
+
+
+@pytest.mark.parametrize("person,best", [
+    ({"active": 40, "per_day": 30}, "contributions"), ({"active": 9, "per_day": 1}, "stars"),
+    ({"active": 9, "per_day": 1, "stars": 1, "repos": 2, "followers": 3}, "beginner"), ({"active": 0, "stars": 0, "repos": 0, "followers": 0}, "beginner"),
+    ({"active": 9, "per_day": 1, "stars": 1, "repos": 9}, "general")])
+def test_the_version_that_fits(client, github, person, best):
+    github["sam-dev"] = gh_user(**person)
+    assert client.get("/api/admin/emails/invites/person?login=sam-dev", headers=h(ADMIN)).json()["fits"][0] == best
+    assert invite(client, version="days").json()["detail"]["code"] == "wrong_version"
+    assert invite(client, version=best).status_code == 200
+
+
+def test_who_cannot_be_invited(client, github, monkeypatch):
+    assert invite(client, "nobody-here").status_code == 404 and invite(client, "no spaces").status_code == 400
+    add("sam@example.com", github_link={"id": 77})
+    assert invite(client).json()["detail"]["code"] == "already_member"
+    database.get_db()["users"].delete_one({"email": "sam@example.com"})
+    monkeypatch.setattr(access, "ACCESS_MODE", "admins")
+    assert invite(client).json()["detail"]["code"] == "admins_only"
+    assert database.get_db()["email_contacts"].count_documents({}) == 0
+
+
+def test_someone_who_replied_stop(client, github):
+    invite(client)
+    cid = client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["written"]["items"][0]["id"]
+    assert client.post(f"/api/admin/emails/invites/{cid}/stop", headers=h(ADMIN)).json() == {"ok": True}
+    assert client.post("/api/admin/emails/invites/nonsense/stop", headers=h(ADMIN)).status_code == 404
+    assert invite(client).json()["detail"]["code"] == "unsubscribed"
+
+
+def test_invites_follow_the_calendar():
+    for v in invites.VERSIONS:
+        dec, _ = invites.render(v["id"], invites._SAM, "", "#", datetime(2026, 12, 23, tzinfo=timezone.utc)), None
+        may, _ = invites.render(v["id"], invites._SAM, "", "#", datetime(2027, 5, 1, tzinfo=timezone.utc)), None
+        assert "before 1 January" in dec[1] and "Start my 2027 record" in dec[1] and len(dec[1]) < 30_000
+        assert "January" not in may[1] and "Connect today" in may[1] and "Start my 2027 record" in may[1]
 
 
 def test_only_members_and_only_admins(client, outbox, monkeypatch):

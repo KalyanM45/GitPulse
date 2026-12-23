@@ -50,6 +50,7 @@ COLLECTIONS = {
     "meta": "Last sync times",
     "rate_limits": "API rate-limit counters",
     "email_log": "Emails sent to members",
+    "email_contacts": "People invited, and who unsubscribed",
 }
 
 

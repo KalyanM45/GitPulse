@@ -144,6 +144,9 @@ def ensure_indexes() -> None:
     # Emails sent from the console, newest first; one person's go with their account.
     db["email_log"].create_index([("at", -1)])
     db["email_log"].create_index("email")
+    # People invited before they had an account.
+    db["email_contacts"].create_index("github_id", unique=True)
+    db["email_contacts"].create_index([("at", -1)])
 
     # ── Rate limits ──
     db["rate_limits"].create_index("expires_at", expireAfterSeconds=0)

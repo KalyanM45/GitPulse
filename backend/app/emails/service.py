@@ -34,14 +34,26 @@ def opt_out_token(user_id) -> str:
 
 
 def set_opt_out(token: str, stop: bool = True) -> bool:
-    """Stop (or resume) console emails for the person this link was made for."""
+    """Stop (or resume) emails for the person this link was made for: a member, or
+    someone invited (invites.py). Both go together when it's the same GitHub account."""
     user_id, _, sig = token.partition(".")
     if not hmac.compare_digest(sig.encode(), _signature(user_id).encode()):
         return False
     from bson import ObjectId
 
+    if not ObjectId.is_valid(user_id):
+        return False
+    who, contacts = {"_id": ObjectId(user_id)}, database.get_db()["email_contacts"]
+    user = _users().find_one(who, {"github_link.id": 1})
+    contact = None if user else contacts.find_one(who, {"github_id": 1})
+    if user is None and contact is None:
+        return False
+    gid = (user.get("github_link") or {}).get("id") if user else contact["github_id"]
     change = {"$set": {"email_opt_out_at": datetime.now(timezone.utc)}} if stop else {"$unset": {"email_opt_out_at": ""}}
-    return bool(_users().update_one({"_id": ObjectId(user_id)}, change).matched_count)
+    _users().update_many({"$or": [who, {"github_link.id": gid}]} if gid else who, change)
+    if gid:
+        contacts.update_one({"github_id": gid}, change)
+    return True
 
 
 def check(draft: dict) -> dict:
