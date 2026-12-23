@@ -5,4 +5,4 @@
 export const IS_DEV = process.env.NEXT_PUBLIC_APP_ENV === "dev";
 
 /** Where the real app lives, linked from the dev copy's "admins only" screen. */
-export const PROD_URL = process.env.NEXT_PUBLIC_PROD_URL || "https://app.hemakalyan.dev/gitpulse";
+export const PROD_URL = process.env.NEXT_PUBLIC_PROD_URL || "https://gitpulse.hemakalyan.dev";

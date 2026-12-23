@@ -26,7 +26,7 @@ parameter_overrides = [
   "FirebaseProjectId=your-firebase-project-id",
   "TokenEncryptionKey=the-same-key-as-before",
   "ProxySecret=",                 # optional; same value as the frontend's API_PROXY_SECRET
-  "AppUrl=https://app.hemakalyan.dev/gitpulse",
+  "AppUrl=https://gitpulse.hemakalyan.dev",
   "AccessMode=open",              # anyone with a verified email
   "AdminEmails=you@example.com",
   "AdminAppUrl=",                 # the admin console's own site; empty = /admin on the app

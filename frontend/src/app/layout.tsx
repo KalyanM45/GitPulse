@@ -28,7 +28,7 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://app.hemakalyan.dev"),
+  metadataBase: new URL("https://gitpulse.hemakalyan.dev"),
   title: IS_DEV
     ? { default: "[DEV] GitPulse", template: "[DEV] %s · GitPulse" }
     : {

@@ -14,7 +14,7 @@ body:
     attributes:
       label: Where did you see it?
       options:
-        - Hosted app (app.hemakalyan.dev)
+        - Hosted app (gitpulse.hemakalyan.dev)
         - Demo
         - Shared profile link
         - Self-hosted
