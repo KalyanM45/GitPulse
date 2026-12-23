@@ -107,6 +107,11 @@ def _erase(user: dict) -> None:
         for name in ("sessions", "activity", "error_events"):
             db[name].delete_many({"uid": uid})
         db["usage_totals"].delete_one({"_id": uid})
+    gid = (user.get("github_link") or {}).get("id")
+    if gid:
+        # If they asked for no emails, the account's number alone stays, so that holds.
+        db["email_contacts"].delete_many({"github_id": gid, "email_opt_out_at": None})
+        db["email_contacts"].update_many({"github_id": gid}, {"$unset": {"login": ""}})
     if email:
         db["error_events"].delete_many({"email": email})
         for name in ("pro_grants", "admin_invites", "invites", "access_requests"):

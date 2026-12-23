@@ -51,7 +51,7 @@ const SECTIONS = [
     href: "/admin/emails",
     label: "Emails",
     icon: Mail,
-    description: "Write to members about where they are: not connected yet, stuck, back after a problem, or just news.",
+    description: "Write to members about where they are, and invite people who don't have an account yet.",
   },
   {
     href: "/admin/sessions",

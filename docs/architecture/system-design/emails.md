@@ -38,6 +38,29 @@ are in. People deleting their account are left out.
 - **Record.** The log keeps who, when and the subject, until the person's account is
   deleted. The send also appears in Activity.
 
+## Invites
+
+The Invites tab writes an email for someone without an account, from their public GitHub
+activity over the last 365 days. GitPulse never sends it: Resend only allows email to
+people who asked for it, so an admin copies it and sends it from their own mailbox, to
+someone they know.
+
+| Version | Used when |
+|---|---|
+| Active days | 100 or more active days |
+| Contributions | 1,000 or more contributions |
+| Stars | A repository with 20 or more stars |
+| Beginner | One or two repositories and few followers |
+| General | Everyone else |
+
+- **Only true numbers.** A version that isn't true for the person can't be chosen, and
+  small numbers are left out.
+- **On record.** `email_contacts` keeps the person's GitHub id and username, the version
+  and the date. No name and no email address.
+- **Unsubscribing.** Each email has its own signed link. Someone who used it can't be
+  written to again, and gets no console emails if they sign up later. An admin can also
+  do it for someone who replied "stop".
+
 ## Verification and password reset
 
 Firebase makes the link and handles the click; GitPulse sends the email. If Resend

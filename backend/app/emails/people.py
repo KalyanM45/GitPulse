@@ -47,6 +47,8 @@ def everyone() -> list[dict]:
     for m in db["email_log"].find({"status": "sent"}, {"email": 1, "subject": 1, "at": 1}).sort("at", -1):
         last.setdefault(m["email"], {"subject": m["subject"], "at": _iso(m["at"])})
 
+    # Unsubscribed from an invite, before they had an account.
+    stopped = set(db["email_contacts"].distinct("github_id", {"email_opt_out_at": {"$ne": None}}))
     out = []
     for u in db["users"].find({"email": {"$type": "string"}}, {
             "email": 1, "name": 1, "created_at": 1, "last_seen_at": 1, "deletion": 1, "github_link.id": 1, "email_opt_out_at": 1,
@@ -59,6 +61,6 @@ def everyone() -> list[dict]:
             "stage": _stage(u, synced, now),
             "joined_at": _iso(u.get("created_at")), "last_seen_at": _iso(u.get("last_seen_at")),
             "github_login": (u.get("github") or {}).get("login"), "avatar_url": (u.get("github") or {}).get("avatar_url"),
-            "problem": problems.get(email), "last_email": last.get(email), "opted_out": bool(u.get("email_opt_out_at")),
+            "problem": problems.get(email), "last_email": last.get(email), "opted_out": bool(u.get("email_opt_out_at")) or (u.get("github_link") or {}).get("id") in stopped,
         })
     return sorted(out, key=lambda p: p["joined_at"] or "", reverse=True)

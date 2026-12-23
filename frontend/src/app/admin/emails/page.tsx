@@ -1,9 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, FlaskConical, Send } from "lucide-react";
+import { ChevronDown, FlaskConical, Pencil, Send } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Invites } from "@/components/admin/email-invites";
+import { EmailPreview } from "@/components/admin/email-preview";
 import { Avatar } from "@/components/admin/member-bits";
 import { Field, FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
@@ -11,7 +13,7 @@ import { Panel, PanelHeader } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm";
 import { Pagination, usePaged } from "@/components/ui/data-table";
 import { Empty } from "@/components/ui/empty";
-import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from "@/components/ui/overlays";
+import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, Input, SearchInput, Skeleton } from "@/components/ui/primitives";
 import {
   adminApi,
@@ -48,15 +50,40 @@ const toDraft = (t: EmailTemplate): EmailDraft => ({
 });
 
 export default function EmailsAdminPage() {
+  return (
+    <Tabs defaultValue="members">
+      <TabsList className="mb-6">
+        <TabsTrigger value="members" panel>
+          Members
+        </TabsTrigger>
+        <TabsTrigger value="invites" panel>
+          Invites
+        </TabsTrigger>
+        <TabsTrigger value="sent" panel>
+          Sent
+        </TabsTrigger>
+      </TabsList>
+      {/* Members stays in place behind the other tabs, so a half-written message isn't lost. */}
+      <TabsContent value="members" forceMount className="outline-none data-[state=inactive]:hidden">
+        <Suspense fallback={<Skeleton className="h-[36rem] w-full" />}>
+          <Members />
+        </Suspense>
+      </TabsContent>
+      <TabsContent value="invites" className="outline-none">
+        <Invites />
+      </TabsContent>
+      <TabsContent value="sent" className="outline-none">
+        <Sent />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function Members() {
   const { data, isLoading, error } = useQuery({ queryKey: ["admin", "emails"], queryFn: adminApi.emails });
   if (error) return <FormAlert>{authMessage(error)}</FormAlert>;
   if (isLoading || !data) return <Skeleton className="h-[36rem] w-full" />;
-  return (
-    <Suspense fallback={<Skeleton className="h-[36rem] w-full" />}>
-      <Composer data={data} />
-      <Sent />
-    </Suspense>
-  );
+  return <Composer data={data} />;
 }
 
 function Composer({ data }: { data: EmailsPage }) {
@@ -71,6 +98,8 @@ function Composer({ data }: { data: EmailsPage }) {
   );
   const [picked, setPicked] = useState<string[]>(asked && !asked.opted_out ? [asked.email] : []);
   const [draft, setDraft] = useState<EmailDraft>(() => toDraft(suggest(group)));
+  // The preview already shows the words, so the form opens only to change them.
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirm, confirmDialog] = useConfirm();
@@ -158,16 +187,23 @@ function Composer({ data }: { data: EmailsPage }) {
                 </Dropdown>
               }
             />
-            <Editor draft={draft} onChange={setDraft} />
+            {(editing || draft.template === "blank") && <Editor draft={draft} onChange={setDraft} />}
             <div className="space-y-4 border-t border-hairline px-6 py-4">
               <FormAlert>{error}</FormAlert>
               {notice && <FormAlert tone="info">{notice}</FormAlert>}
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {edited && (
-                  <Button variant="ghost" size="sm" className="mr-auto" onClick={() => setDraft(toDraft(template))}>
-                    Undo my changes
-                  </Button>
-                )}
+                <div className="mr-auto flex gap-2">
+                  {draft.template !== "blank" && (
+                    <Button variant="ghost" size="sm" className="gap-1.5" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+                      <Pencil className="size-3.5" /> {editing ? "Close editor" : "Edit message"}
+                    </Button>
+                  )}
+                  {edited && (
+                    <Button variant="ghost" size="sm" onClick={() => setDraft(toDraft(template))}>
+                      Undo my changes
+                    </Button>
+                  )}
+                </div>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -239,6 +275,7 @@ function People({
       <div role="group" aria-label="Where they are" className="flex flex-wrap gap-1.5 px-6 pb-4">
         {GROUPS.map((g) => {
           const n = data.people.filter((p) => inGroup(p, g.id)).length;
+          if (!n && g.id !== group) return null; // groups with nobody in them are only noise
           return (
             <button
               key={g.id}
@@ -393,28 +430,16 @@ function Preview({
     staleTime: Infinity,
   });
   return (
-    <Panel className="overflow-hidden xl:sticky xl:top-6">
-      <PanelHeader title="Preview" description={person ? `As ${person.name || person.email} will see it` : "As they'll see it"} />
-      <dl className="grid grid-cols-[4.5rem_1fr] gap-y-1 border-t border-hairline px-6 py-3 text-[12.5px]">
-        <dt className="text-ink-3">From</dt>
-        <dd className="break-words text-ink-2">GitPulse {from ? `<${from}>` : "(address not set yet)"}</dd>
-        {replyTo && (
-          <>
-            <dt className="text-ink-3">Replies to</dt>
-            <dd className="break-words text-ink-2">{replyTo}</dd>
-          </>
-        )}
-        <dt className="text-ink-3">Subject</dt>
-        <dd className="font-medium break-words text-ink">{data?.subject || "No subject yet"}</dd>
-      </dl>
-      {error ? (
-        <div className="px-6 pb-6">
-          <FormAlert>{authMessage(error)}</FormAlert>
-        </div>
-      ) : (
-        <iframe title="Email preview" sandbox="" srcDoc={data?.html ?? ""} className="block h-[52rem] w-full border-t border-hairline bg-[#f1f1f3]" />
+    <EmailPreview title={person ? `As ${person.name || person.email} will see it` : "As they'll see it"} subject={data?.subject} html={data?.html} error={error}>
+      <dt className="text-ink-3">From</dt>
+      <dd className="break-words text-ink-2">GitPulse {from ? `<${from}>` : "(address not set yet)"}</dd>
+      {replyTo && replyTo !== from && (
+        <>
+          <dt className="text-ink-3">Replies to</dt>
+          <dd className="break-words text-ink-2">{replyTo}</dd>
+        </>
       )}
-    </Panel>
+    </EmailPreview>
   );
 }
 

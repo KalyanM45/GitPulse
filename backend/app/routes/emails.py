@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from .. import access, audit, config
 from ..auth import firebase_admin, sessions
 from ..auth.deps import require_admin, require_session
-from ..emails import account, people, sender, service, templates
+from ..emails import account, invites, people, sender, service, templates
 
 router = APIRouter(tags=["emails"])
 
@@ -83,6 +83,67 @@ def send(body: SendBody, request: Request, admin: dict = Depends(require_admin))
         one = body.emails[0].strip().lower() if len(body.emails) == 1 else ""
         audit.record(request, admin, "email_sent", one or f"{result['sent']} members", body.draft.subject.strip())
     return result
+
+
+# ── Invites: written here, sent from the admin's own mailbox ─────────────────
+
+class InviteBody(BaseModel):
+    login: str = Field(max_length=100)
+    name: str = Field("", max_length=80)
+    version: str = Field(max_length=20)
+
+
+@router.get("/api/admin/emails/invites")
+def invites_page(page: int = Query(1, ge=1, le=5000), admin: dict = Depends(require_admin)):
+    # Its links lead to this copy, which nobody else can use.
+    return {"admins_only": access.admins_only(), "versions": invites.VERSIONS, "written": invites.written(page)}
+
+
+@router.get("/api/admin/emails/invites/person")
+def invite_person(login: str = Query(max_length=100), admin: dict = Depends(require_admin)):
+    try:
+        person = invites.look_up(login, admin)
+    except sender.EmailError as e:
+        _raise(e)
+    return {**person, "fits": invites.fits(person)}
+
+
+class InvitePreview(BaseModel):
+    version: str = Field(max_length=20)
+    name: str = Field("", max_length=80)
+    # What `person` answered; without it, a made-up person.
+    person: dict | None = None
+
+
+@router.post("/api/admin/emails/invites/preview")
+def invite_preview(body: InvitePreview, admin: dict = Depends(require_admin)):
+    try:
+        subject, html = (invites.render(body.version, body.person, body.name, "#") if body.person
+                         else invites.sample(body.version))
+    except sender.EmailError as e:
+        _raise(e)
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, {"code": "bad_person", "message": "Look them up again."})
+    return {"subject": subject, "html": html}
+
+
+@router.post("/api/admin/emails/invites")
+def invite(body: InviteBody, request: Request, admin: dict = Depends(require_admin)):
+    if access.admins_only():
+        raise HTTPException(409, {"code": "admins_only", "message": "This copy is for admins only. Write to people from the live one."})
+    try:
+        out = invites.write(body.login, body.name, body.version, admin)
+    except sender.EmailError as e:
+        _raise(e)
+    audit.record(request, admin, "invite_written", f"@{out['login']}", out["subject"])
+    return out
+
+
+@router.post("/api/admin/emails/invites/{contact_id}/stop")
+def stop_invites(contact_id: str, admin: dict = Depends(require_admin)):
+    if not invites.stop(contact_id):
+        raise HTTPException(404, {"code": "not_found", "message": "They aren't on the list."})
+    return {"ok": True}
 
 
 # ── Stop these emails (no sign-in: the link itself says who) ─────────────────

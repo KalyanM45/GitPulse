@@ -602,6 +602,28 @@ export interface EmailPerson {
   opted_out: boolean;
 }
 
+/** Someone's public activity on GitHub over the last 365 days */
+export interface InvitePerson {
+  github_id: number;
+  login: string;
+  name: string;
+  followers: number;
+  repos: number;
+  active: number;
+  total: number;
+  repo: { name: string; stars: number } | null;
+  /** The versions that are true for them, best first */
+  fits: string[];
+  /** When an invite was last written for them */
+  written_at: string | null;
+}
+
+export interface InvitesPage {
+  admins_only: boolean;
+  versions: { id: string; name: string; about: string }[];
+  written: Paged<{ id: string; login: string; version: string; by: string; at: string; unsubscribed: boolean }>;
+}
+
 export interface EmailDraft {
   template: string;
   subject: string;
@@ -779,6 +801,16 @@ export const adminApi = {
       "/api/admin/emails/send",
       jsonBody({ send_id: sendId, draft, emails }),
     ),
+  invites: (page: number) => apiCall<InvitesPage>(`/api/admin/emails/invites?page=${page}`),
+  invitePerson: (login: string) =>
+    apiCall<InvitePerson>(`/api/admin/emails/invites/person?login=${encodeURIComponent(login)}`),
+  /** Without a person, a made-up one. */
+  previewInvite: (version: string, name: string, person: InvitePerson | null) =>
+    apiCall<{ subject: string; html: string }>("/api/admin/emails/invites/preview", jsonBody({ version, name, person })),
+  /** The finished email, with their unsubscribe link; it goes on record. */
+  writeInvite: (login: string, name: string, version: string) =>
+    apiCall<{ login: string; subject: string; html: string }>("/api/admin/emails/invites", jsonBody({ login, name, version })),
+  stopInvites: (id: string) => apiCall<{ ok: boolean }>(`/api/admin/emails/invites/${id}/stop`, { method: "POST" }),
   overview: () => apiCall<AdminOverview>("/api/admin/overview"),
   /** Who's online, sessions, time spent; days and hours in this browser's time zone. */
   insights: (days: number, includeAdmins: boolean, includeShared = false) =>
