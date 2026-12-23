@@ -12,7 +12,7 @@ from pymongo.errors import DuplicateKeyError
 
 from .. import config, database
 from ..auth.sessions import aware
-from . import people, sender, templates
+from . import invites, people, sender, templates
 from .sender import EmailError
 
 
@@ -35,7 +35,7 @@ def opt_out_token(user_id) -> str:
 
 def set_opt_out(token: str, stop: bool = True) -> bool:
     """Stop (or resume) emails for the person this link was made for: a member, or
-    someone invited (invites.py). Both go together when it's the same GitHub account."""
+    someone invited (invites.py). Both go together when it's the same person."""
     user_id, _, sig = token.partition(".")
     if not hmac.compare_digest(sig.encode(), _signature(user_id).encode()):
         return False
@@ -44,15 +44,15 @@ def set_opt_out(token: str, stop: bool = True) -> bool:
     if not ObjectId.is_valid(user_id):
         return False
     who, contacts = {"_id": ObjectId(user_id)}, database.get_db()["email_contacts"]
-    user = _users().find_one(who, {"github_link.id": 1})
-    contact = None if user else contacts.find_one(who, {"github_id": 1})
+    user = _users().find_one(who, {"email": 1, "github_link.id": 1})
+    contact = None if user else contacts.find_one(who, {"email": 1, "github_id": 1})
     if user is None and contact is None:
         return False
-    gid = (user.get("github_link") or {}).get("id") if user else contact["github_id"]
+    gid = (user.get("github_link") or {}).get("id") if user else contact.get("github_id")
+    email = (user or contact).get("email")
     change = {"$set": {"email_opt_out_at": datetime.now(timezone.utc)}} if stop else {"$unset": {"email_opt_out_at": ""}}
-    _users().update_many({"$or": [who, {"github_link.id": gid}]} if gid else who, change)
-    if gid:
-        contacts.update_one({"github_id": gid}, change)
+    _users().update_many({"$or": [who, *([{"email": email}] if email else []), *([{"github_link.id": gid}] if gid else [])]}, change)
+    contacts.update_many({"$or": [who, *invites.same_person(email, gid)]}, change)
     return True
 
 

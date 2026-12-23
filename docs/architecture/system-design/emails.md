@@ -40,26 +40,31 @@ are in. People deleting their account are left out.
 
 ## Invites
 
-The Invites tab writes an email for someone without an account, from their public GitHub
-activity over the last 365 days. GitPulse never sends it: Resend only allows email to
-people who asked for it, so an admin copies it and sends it from their own mailbox, to
-someone they know.
+The Invites tab emails one person without an account, through Resend like every other
+email. The admin enters an address and, if they know it, a GitHub username. With a
+username the email is written from their public activity over the last 365 days; without
+one it has no numbers.
 
-| Version | Used when |
-|---|---|
-| Active days | 100 or more active days |
-| Contributions | 1,000 or more contributions |
-| Stars | A repository with 20 or more stars |
-| Beginner | One or two repositories and few followers |
-| General | Everyone else |
+| Version | Used when | Needs GitHub |
+|---|---|---|
+| Active days | 100 or more active days | Yes |
+| Contributions | 1,000 or more contributions | Yes |
+| Stars | A repository with 20 or more stars | Yes |
+| Beginner | One or two repositories and few followers | No |
+| General | Everyone else | No |
 
-- **Only true numbers.** A version that isn't true for the person can't be chosen, and
+- **Only with their agreement.** Resend allows email only to people who agreed to it, and
+  the same Resend account sends sign-in emails, so the console asks before each send.
+- **Only true numbers.** A version that isn't true for the person can't be sent, and
   small numbers are left out.
-- **On record.** `email_contacts` keeps the person's GitHub id and username, the version
-  and the date. No name and no email address.
-- **Unsubscribing.** Each email has its own signed link. Someone who used it can't be
-  written to again, and gets no console emails if they sign up later. An admin can also
-  do it for someone who replied "stop".
+- **Not twice.** Someone invited can't be invited again for 30 days, and people with an
+  account are refused.
+- **On record.** `email_contacts` keeps the email address, the GitHub id and username if
+  known, the version and the date.
+- **Unsubscribing.** Someone who unsubscribed can't be invited again, by address or by
+  GitHub account, and gets no console emails if they sign up later. An admin can also do
+  it for someone who replied "stop". If their account is deleted, only a hash of the
+  address and the GitHub id stay, so it still holds.
 
 ## Verification and password reset
 

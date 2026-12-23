@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy } from "lucide-react";
+import { FlaskConical, Send } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Field, FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
@@ -11,11 +11,13 @@ import { Pagination } from "@/components/ui/data-table";
 import { Empty } from "@/components/ui/empty";
 import { Badge, Input, Skeleton } from "@/components/ui/primitives";
 import { adminApi, authMessage, type InvitePerson } from "@/lib/auth";
-import { formatDateTime, relativeTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { EmailPreview } from "./email-preview";
 
-/** Invites for people without an account: written here, sent from the admin's own mailbox. */
+const nameOf = (r: { email: string; login: string }) => r.email || (r.login ? `@${r.login}` : "Deleted account");
+
+/** Invite someone without an account: by email, written from their GitHub activity if known. */
 export function Invites() {
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
@@ -24,11 +26,12 @@ export function Invites() {
     queryFn: () => adminApi.invites(page),
     placeholderData: (previous) => previous,
   });
+  const [email, setEmail] = useState("");
   const [login, setLogin] = useState("");
   const [name, setName] = useState("");
   const [person, setPerson] = useState<InvitePerson | null>(null);
-  const [version, setVersion] = useState("days");
-  const [copied, setCopied] = useState<"subject" | "email" | null>(null);
+  const [version, setVersion] = useState("general");
+  const [done, setDone] = useState("");
   const [error, setError] = useState("");
   const [confirm, confirmDialog] = useConfirm();
 
@@ -36,9 +39,9 @@ export function Invites() {
     mutationFn: () => adminApi.invitePerson(login),
     onSuccess: (p) => {
       setPerson(p);
-      setName(p.name.trim().split(/\s+/)[0]);
+      if (p.name) setName(p.name.trim().split(/\s+/)[0]);
       setVersion(p.fits[0]);
-      setCopied(null);
+      setDone("");
       setError("");
     },
     onError: (e) => {
@@ -53,42 +56,52 @@ export function Invites() {
     staleTime: Infinity,
   });
 
-  const copySubject = async () => {
-    await navigator.clipboard.writeText(preview.data!.subject);
-    setCopied("subject");
+  const failed = (e: unknown) => {
+    setDone("");
+    setError(authMessage(e));
   };
-  const copyEmail = useMutation({
-    mutationFn: async () => {
-      // For a person, the server adds their own unsubscribe link and keeps a record.
-      const email = person
-        ? adminApi.writeInvite(person.login, name, version).then((r) => r.html)
-        : Promise.resolve(preview.data!.html);
-      // The clipboard is asked for now, while the press still counts, and filled when it arrives.
-      await navigator.clipboard.write([
-        new ClipboardItem({ "text/html": email.then((html) => new Blob([html], { type: "text/html" })) }),
-      ]).catch(async (e) => {
-        await email; // its own error says more
-        throw e;
-      });
-    },
-    onSuccess: () => {
+  const test = useMutation({
+    mutationFn: () => adminApi.testInvite(version, name, person),
+    onSuccess: (r) => {
       setError("");
-      setCopied("email");
-      if (person) qc.invalidateQueries({ queryKey: ["admin", "invites"] });
+      setDone(`Test sent to ${r.to}.`);
     },
-    onError: (e) => setError(e instanceof DOMException ? "The browser didn't allow copying. Click the page and try again." : authMessage(e)),
+    onError: failed,
   });
+  const send = useMutation({
+    mutationFn: () => adminApi.sendInvite({ email, login: person?.login ?? "", name, version }),
+    onSuccess: (r) => {
+      setError("");
+      setDone(`Sent to ${r.email}.`);
+      setEmail("");
+      setLogin("");
+      setName("");
+      setPerson(null);
+      setVersion("general");
+      setPage(1);
+      qc.invalidateQueries({ queryKey: ["admin", "invites"] });
+    },
+    onError: failed,
+  });
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const ok = await confirm({
+      title: `Invite ${email.trim()}?`,
+      body: "Only if they agreed to get this email. Resend can close the account for anything else, and your sign-in emails use it too.",
+      confirm: "They agreed, send it",
+    });
+    if (ok) send.mutate();
+  };
 
   const stop = async (id: string, who: string) => {
     const ok = await confirm({
-      title: `Never write to @${who} again?`,
-      body: "For someone who replied “stop”. The console won't write another email for them.",
+      title: `Never write to ${who} again?`,
+      body: "For someone who replied “stop”. The console won't email them again.",
       confirm: "Unsubscribe them",
     });
     if (!ok) return;
     try {
       await adminApi.stopInvites(id);
-      if (person?.login === who) setPerson(null);
       qc.invalidateQueries({ queryKey: ["admin", "invites"] });
     } catch (e) {
       setError(authMessage(e));
@@ -97,47 +110,72 @@ export function Invites() {
 
   if (list.error) return <FormAlert>{authMessage(list.error)}</FormAlert>;
   if (!list.data) return <Skeleton className="h-[36rem] w-full" />;
-  const { versions, written, admins_only } = list.data;
+  const { versions, sent, admins_only, ready, from } = list.data;
+  const typed = login.trim() !== "";
+  const why = !ready
+    ? "Sending isn't set up yet."
+    : admins_only
+      ? "Only tests to yourself can be sent from this copy."
+      : typed && !person
+        ? "Press Look up first, or clear the GitHub username."
+        : !person && versions.find((v) => v.id === version)?.needs_github
+          ? "This one needs their GitHub username. Its numbers here are made up."
+          : "";
 
   return (
     <div className="space-y-6">
       {confirmDialog}
-      {admins_only && (
-        <FormAlert tone="info">
-          This copy is for admins only. Look people up and copy the examples to yourself; write to people from the live one.
-        </FormAlert>
-      )}
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Panel>
-          <PanelHeader
-            title="Who"
-            description="Someone you know, or who asked about GitPulse. GitHub doesn't allow its data in emails to strangers."
-          />
-          <form
-            onSubmit={(e: FormEvent) => {
-              e.preventDefault();
-              find.mutate();
-            }}
-            className="grid items-end gap-3 px-6 pb-5 sm:grid-cols-[1fr_auto]"
-          >
-            <Field label="GitHub username" htmlFor="invite-login">
-              <Input
-                id="invite-login"
-                value={login}
-                onChange={(e) => setLogin(e.target.value)}
-                maxLength={100}
-                required
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="octocat"
-              />
-            </Field>
-            <Button type="submit" variant="secondary" loading={find.isPending}>
-              Look up
-            </Button>
+          <PanelHeader title="Who" description="Someone who agreed to hear about GitPulse. Their GitHub username makes it about them." />
+          <form id="invite" onSubmit={submit} className="space-y-4 px-6 pb-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Email" htmlFor="invite-email">
+                <Input
+                  id="invite-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  maxLength={254}
+                  required
+                  autoComplete="off"
+                  placeholder="sam@example.com"
+                />
+              </Field>
+              <Field label="First name (optional)" htmlFor="invite-name">
+                <Input id="invite-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" />
+              </Field>
+            </div>
+            <div className="grid grid-cols-[1fr_auto] items-end gap-3">
+              <Field label="GitHub username (optional)" htmlFor="invite-login">
+                <Input
+                  id="invite-login"
+                  value={login}
+                  onChange={(e) => {
+                    setLogin(e.target.value);
+                    if (person) {
+                      setPerson(null);
+                      setVersion("general");
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault(); // looks them up instead of sending
+                    if (typed) find.mutate();
+                  }}
+                  maxLength={100}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="octocat"
+                />
+              </Field>
+              <Button type="button" variant="secondary" loading={find.isPending} disabled={!typed} onClick={() => find.mutate()}>
+                Look up
+              </Button>
+            </div>
           </form>
           {person && (
-            <div className="space-y-4 border-t border-hairline px-6 py-4">
+            <div className="border-t border-hairline px-6 py-4">
               <dl className="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5">
                 {(
                   [
@@ -154,19 +192,13 @@ export function Invites() {
                   </div>
                 ))}
               </dl>
-              <Field label="First name" htmlFor="invite-name">
-                <Input id="invite-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" />
-              </Field>
-              {person.written_at && (
-                <p className="text-[12.5px] text-warning">You already wrote to them {relativeTime(person.written_at)}.</p>
-              )}
             </div>
           )}
 
           <fieldset className="border-t border-hairline px-6 py-4">
             <legend className="sr-only">Version</legend>
             <p className="pb-3 text-[12.5px] text-ink-3">
-              {person ? `What fits @${person.login}, best first.` : "Examples with a made-up person. Look someone up to write theirs."}
+              {person ? `What fits @${person.login}, best first.` : "General and Beginner work for anyone. The rest need a GitHub username."}
             </p>
             <div className="space-y-1.5">
               {(person ? person.fits.map((id) => versions.find((v) => v.id === id)!) : versions).map((v, i) => (
@@ -184,7 +216,7 @@ export function Invites() {
                     checked={v.id === version}
                     onChange={() => {
                       setVersion(v.id);
-                      setCopied(null);
+                      setDone("");
                     }}
                     className="size-3.5 shrink-0 accent-indigo-2 outline-none"
                   />
@@ -201,68 +233,55 @@ export function Invites() {
           <div className="space-y-3 border-t border-hairline px-6 py-4">
             <FormAlert>{error}</FormAlert>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button variant="secondary" size="sm" className="gap-1.5" onClick={copySubject} disabled={!preview.data}>
-                {copied === "subject" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} Copy subject
+              <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => test.mutate()} loading={test.isPending} disabled={!ready}>
+                {!test.isPending && <FlaskConical className="size-3.5" />} Send me a test
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                className="gap-1.5"
-                onClick={() => copyEmail.mutate()}
-                loading={copyEmail.isPending}
-                disabled={!preview.data || (admins_only && !!person)}
-              >
-                {!copyEmail.isPending && (copied === "email" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />)}
-                {person ? "Copy email" : "Copy example"}
+              <Button type="submit" form="invite" variant="primary" size="sm" className="gap-1.5" loading={send.isPending} disabled={!!why || !email.trim()}>
+                {!send.isPending && <Send className="size-3.5" />} Send invite
               </Button>
             </div>
             <p role="status" className="text-right text-[12.5px] text-ink-3">
-              {copied === "email"
-                ? person
-                  ? "Copied. Paste it into Gmail and send it yourself."
-                  : "Example copied. Its numbers are made up: send it only to yourself."
-                : copied === "subject"
-                  ? "Subject copied."
-                  : "GitPulse doesn't send these. You paste them into your own Gmail."}
+              {done || why || `Sent from ${from}, with an unsubscribe link.`}
             </p>
           </div>
         </Panel>
         <EmailPreview
-          title={person ? `As ${name || person.login} will see it` : "With a made-up person"}
+          title={person || !versions.find((v) => v.id === version)?.needs_github ? `As ${name || person?.login || "they"} will see it` : "With a made-up person"}
           subject={preview.data?.subject}
-          html={preview.data && `<body style="margin:16px;background:#fff">${preview.data.html}</body>`}
+          html={preview.data?.html}
           error={preview.error}
         />
       </div>
 
       <Panel>
-        <PanelHeader title="Written to" description="Everyone you copied an invite for. Anyone who unsubscribes can't be written to again." />
-        {!written.total ? (
+        <PanelHeader title="Invited" description="Anyone who unsubscribes can't be written to again." />
+        {!sent.total ? (
           <Empty compact art="people" title="No invites yet">
-            People appear here once you copy an invite for them.
+            People appear here once you invite them.
           </Empty>
         ) : (
           <>
             <ul className="divide-y divide-hairline border-t border-hairline">
-              {written.items.map((r) => (
+              {sent.items.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-6 py-3">
                   <div className="min-w-0">
-                    <p className="truncate text-[13.5px] text-ink">{r.login ? `@${r.login}` : "Deleted account"}</p>
+                    <p className="truncate text-[13.5px] text-ink">{nameOf(r)}</p>
                     <p className="text-[12.5px] break-words text-ink-3">
+                      {r.email && r.login && `@${r.login} · `}
                       {r.version} · {formatDateTime(r.at)} · by {r.by}
                     </p>
                   </div>
                   {r.unsubscribed ? (
                     <Badge tone="neutral">unsubscribed</Badge>
                   ) : (
-                    <Button variant="ghost" size="sm" aria-label={`Unsubscribe @${r.login}`} onClick={() => stop(r.id, r.login)}>
+                    <Button variant="ghost" size="sm" aria-label={`Unsubscribe ${nameOf(r)}`} onClick={() => stop(r.id, nameOf(r))}>
                       Unsubscribe
                     </Button>
                   )}
                 </li>
               ))}
             </ul>
-            <Pagination page={page} perPage={10} total={written.total} onPage={setPage} label="Invites" />
+            <Pagination page={page} perPage={10} total={sent.total} onPage={setPage} label="Invites" />
           </>
         )}
       </Panel>
