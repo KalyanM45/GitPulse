@@ -2,6 +2,7 @@
 
 import { FirebaseError } from "firebase/app";
 import { API_BASE, appPathname } from "./base-path";
+import { deviceId } from "./device";
 import { firebaseAuth } from "./firebase";
 
 /**
@@ -25,6 +26,8 @@ async function send(source: string, error: unknown, email?: string | null) {
   const theirs = error instanceof FirebaseError ? (error.customData?.email as string | undefined) : undefined;
 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const device = deviceId(); // most problems happen before sign-in: this is how to tell whose it was
+  if (device) headers["X-Device-Id"] = device;
   const user = firebaseAuth().currentUser;
   const token = user ? await user.getIdToken().catch(() => null) : null;
   if (token) headers.Authorization = `Bearer ${token}`;

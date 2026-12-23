@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Activity, Bug, Cloud, Database, Eye, Github, Globe, KeyRound, Link2, Mail, ShieldCheck, Trash2, User, Users } from "lucide-react";
+import { Activity, Cloud, Database, Eye, Github, Globe, KeyRound, Link2, Mail, RefreshCw, ShieldCheck, Trash2, User, Users } from "lucide-react";
 import { Email, Facts, Highlights, LegalPage, Out, Section, Sections } from "@/components/legal/prose";
 import { OPERATOR } from "@/lib/legal";
 
@@ -33,9 +33,9 @@ export default function PrivacyPage() {
               { icon: User, name: "Account", note: "until you delete it", what: "Name, email, time zone and plan. Your password stays with Google Firebase." },
               { icon: KeyRound, name: "GitHub connection", note: "until you disconnect", what: "Your access token, stored encrypted. Your GitHub username, ID and picture stay with your account." },
               { icon: Github, name: "GitHub data", note: "until you delete your account", what: "Profile, followers, following, repositories (private ones too), traffic, stars, contributions, and titles of open issues and pull requests. Never your code." },
-              { icon: Activity, name: "Usage", note: "until you delete your account", what: "Sign-ins, time spent, IP address, browser and device, and a random ID for your browser." },
+              { icon: Activity, name: "Usage", note: "until you delete your account", what: "Sign-ins, time spent, errors you ran into, IP address, browser and device, and a random ID for your browser." },
               { icon: Mail, name: "Emails", note: "until you delete your account", what: "Which emails we sent you, and when. If we invited you, your email address, your GitHub username if we had it, and whether you unsubscribed. Every email that isn't about your sign-in has a link to stop them." },
-              { icon: Bug, name: "Errors and syncs", note: "90 days", what: "Problems you ran into and when your data synced." },
+              { icon: RefreshCw, name: "Sync history", note: "90 days", what: "When your data synced, and whether it worked." },
               { icon: Link2, name: "Shared-page visits", note: "until the page is removed", what: "The same usage details when you open a private shared link." },
             ]}
           />

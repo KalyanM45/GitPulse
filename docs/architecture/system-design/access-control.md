@@ -73,7 +73,7 @@ A member's page holds statuses and counts only, never what is on their dashboard
 **Errors** (`backend/app/errors.py`). The browser reports a failed sign-in,
 connection or page to `POST /api/errors`; the API records failed syncs and 5xx
 answers itself. Tokens, query strings, request bodies and IP addresses are not
-stored. Reports are rate-limited, capped per day and deleted after 90 days. The same
+stored. Reports are rate-limited, capped per day and kept until the person's account is deleted, fixed or not. The same
 failure is counted as one problem; marked fixed, it reopens if it happens again.
 
 **Activity** (`backend/app/audit.py`) records who did what, to whom, when and from

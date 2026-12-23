@@ -27,6 +27,7 @@ import hmac
 import logging
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
@@ -102,7 +103,7 @@ def _code_fields(code: str) -> dict:
 
 # ── Claimed: the person connected GitHub themselves ───────────────────────────
 
-def _claimed(doc: dict) -> bool:
+def claimed(doc: dict) -> bool:
     if doc.get("claimed_at"):
         return True
     if database.get_db()["users"].find_one({"github.data_id": doc["data_id"]}, {"_id": 1}):
@@ -180,7 +181,7 @@ def add(login: str, admin: dict) -> tuple[dict, str]:
     return public(doc), code
 
 
-def _find(profile_id: str) -> dict:
+def find(profile_id: str) -> dict:
     try:
         doc = _col().find_one({"_id": ObjectId(profile_id)})
     except Exception:
@@ -248,15 +249,34 @@ def public(doc: dict) -> dict:
 def list_all() -> list[dict]:
     out = []
     for doc in _col().find({}, sort=[("added_at", -1)]):
-        _claimed(doc)
+        claimed(doc)
         out.append(public(doc))
     return out
+
+
+def waiting() -> list[dict]:
+    """Shared pages whose person hasn't signed up yet, newest first."""
+    return [d for d in _col().find({"claimed_at": {"$exists": False}}, sort=[("added_at", -1)]) if not claimed(d)]
+
+
+def new_link_code(doc: dict) -> tuple[str, Callable[[], None]]:
+    """A new access code for a link nobody has opened, for an email that carries it,
+    and how to put the old one back if the email couldn't go."""
+    code = new_code()
+    changes = {**_code_fields(code), "failures": 0, "locked_until": None, "link_expires_at": _now() + LINK_TTL}
+    _col().update_one({"_id": doc["_id"]}, {"$set": changes})
+
+    def undo() -> None:
+        old = {k: doc.get(k) for k in changes}
+        _col().update_one({"_id": doc["_id"], "code_hash": changes["code_hash"]}, {"$set": old})
+
+    return code, undo
 
 
 def rotate(profile_id: str, link: bool = False) -> tuple[dict, str]:
     """A new access code (and, with link, a new link: the old one stops working).
     A link not opened yet gets a fresh LINK_TTL to be opened in."""
-    doc = _find(profile_id)
+    doc = find(profile_id)
     code = new_code()
     changes = {**_code_fields(code), "failures": 0, "locked_until": None}
     if link:
@@ -270,8 +290,8 @@ def rotate(profile_id: str, link: bool = False) -> tuple[dict, str]:
 def sync_now(profile_id: str, admin: dict) -> dict:
     from .services import sync_runner
 
-    doc = _find(profile_id)
-    if _claimed(doc):
+    doc = find(profile_id)
+    if claimed(doc):
         raise TrackedError(409, "claimed", f"@{doc['login']} connected GitHub: their own syncs keep it fresh.")
     tenant = tenant_for_tracked(doc["data_id"], prefer=admin)
     if tenant is None:
@@ -286,12 +306,12 @@ def remove(profile_id: str) -> None:
     connected: then the data is theirs and stays)."""
     from .github_account import DATA_COLLECTIONS
 
-    doc = _find(profile_id)
+    doc = find(profile_id)
     from . import share_sessions
 
     _col().delete_one({"_id": doc["_id"]})
     share_sessions.remove(doc["data_id"])
-    if _claimed(doc):
+    if claimed(doc):
         return
     db = database.get_db()
     for name in DATA_COLLECTIONS:
@@ -317,7 +337,7 @@ def tenant_for_tracked(data_id, prefer: dict | None = None) -> Tenant | None:
     from .github_account import tenant_for
 
     doc = _col().find_one({"data_id": data_id})
-    if not doc or _claimed(doc):
+    if not doc or claimed(doc):
         return None
     users = database.get_db()["users"]
     candidates = [prefer] if prefer else []
@@ -349,7 +369,7 @@ def dispatch(now: datetime | None = None, limit: int = 20) -> dict:
         if nxt is None:
             counts["paused"] += 1  # nobody has looked for IDLE_FOR: wait for a visit
             continue
-        if _claimed(doc):
+        if claimed(doc):
             counts["claimed"] += 1
             continue
         tenant = tenant_for_tracked(doc["data_id"])
@@ -405,7 +425,7 @@ def open_share(token: str, code: str, count_view: bool = False) -> dict:
     doc = _col().find_one({"share_token": token})
     if not doc:
         _deny(404, "share_not_found", "This link isn't valid any more. Ask for a new one.")
-    if _claimed(doc):
+    if claimed(doc):
         _deny(410, "share_claimed", f"@{doc['login']} connected GitHub, so this shared page has closed. "
                                     "Sign in to see the full dashboard.")
     now = _now()

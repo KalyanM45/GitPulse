@@ -15,6 +15,17 @@ export default function VerifyEmailPage() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [checking, setChecking] = useState(false);
+  // Until it's known whether they really have to verify (see authApi.restoreVerified).
+  const [asked, setAsked] = useState(false);
+
+  useEffect(() => {
+    if (status !== "unverified" || asked) return;
+    authApi
+      .restoreVerified()
+      .then((verified) => (verified ? refresh() : undefined))
+      .catch(() => undefined)
+      .finally(() => setAsked(true));
+  }, [status, asked, refresh]);
 
   // Notice the click on the link (usually in another tab) without a manual refresh:
   // re-check every few seconds while this tab is visible.
@@ -26,7 +37,7 @@ export default function VerifyEmailPage() {
     return () => clearInterval(t);
   }, [status, refresh]);
 
-  if (status !== "unverified") return <AuthLoading />;
+  if (status !== "unverified" || !asked) return <AuthLoading />;
 
   const check = async () => {
     setError("");

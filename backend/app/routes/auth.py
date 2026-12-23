@@ -235,6 +235,23 @@ def github_sign_in(body: GitHubSignInBody, claims: dict = Depends(require_sessio
     return _connect_and_sync(user, viewer, scopes, body.access_token)
 
 
+@router.post("/api/auth/email/restore")
+def restore_verified_email(claims: dict = Depends(require_session)):
+    """Adding a password to an account made with GitHub makes Firebase forget that its
+    email is verified. An account is only stored here once its email was, so the same
+    sign-in with the same email needs no second check."""
+    uid, email = claims["sub"], (claims.get("email") or "").strip().lower()
+    if not email or not database.get_db()["users"].find_one({"firebase_uid": uid, "email": email}, {"_id": 1}):
+        return {"verified": bool(claims.get("email_verified"))}
+    if not access.allow(f"email-restore:{uid}", 20, 3600):
+        raise HTTPException(429, {"code": "too_many_attempts", "message": "Too many tries. Try again in an hour."})
+    try:
+        firebase_admin.mark_email_verified(uid, email)
+    except firebase_admin.AdminError as e:
+        raise HTTPException(e.status, {"code": e.code, "message": e.message})
+    return {"verified": True}
+
+
 def _connect_and_sync(user: dict, viewer: dict, scopes: set[str], token: str) -> dict:
     """Store a verified GitHub token for this user and start the first sync if due."""
     try:

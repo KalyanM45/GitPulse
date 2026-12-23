@@ -173,15 +173,21 @@ export function PageHeading({
   title,
   description,
   action,
+  aside,
 }: {
   title: string;
   description?: ReactNode;
   action?: ReactNode;
+  /** Right beside the title, such as an info button */
+  aside?: ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-6">
       <div className="space-y-1">
-        <h1 className="text-[22px] font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+        <div className="flex h-8 items-center gap-1.5">
+          <h1 className="text-[22px] font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+          {aside}
+        </div>
         {description && (
           <p className="max-w-xl text-[13px] leading-relaxed text-ink-3">{description}</p>
         )}

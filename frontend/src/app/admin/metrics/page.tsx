@@ -15,7 +15,7 @@ import { Empty } from "@/components/ui/empty";
 import { Switch, Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, SearchInput, Skeleton } from "@/components/ui/primitives";
 import { adminApi, authMessage, type AdminMetrics, type Plan } from "@/lib/auth";
-import { comma, dayLabel, formatDateTime, minutesLabel, relativeTime } from "@/lib/format";
+import { comma, dayLabel, formatDate, formatDateTime, minutesLabel, relativeTime } from "@/lib/format";
 
 const chartLoading = () => <div className="mx-6 mb-4 h-60 animate-pulse rounded-xl bg-white/[0.03]" />;
 const MonthlyChart = dynamic(() => import("@/components/admin/usage-charts").then((m) => m.MonthlyChart), {
@@ -88,8 +88,8 @@ export default function MetricsPage() {
             sub: u ? `${u.avg_sessions_per_person} per person, on average` : undefined,
           },
           {
-            label: "Avg time per person",
-            value: hours(u?.avg_minutes_per_person),
+            label: "Avg minutes per person",
+            value: u ? Math.round(u.avg_minutes_per_person) : undefined,
             icon: Timer,
             sub: u ? `${minutesLabel(Math.round(u.avg_minutes_per_person))} each, among people who used it` : undefined,
           },
@@ -229,15 +229,19 @@ function People({ data }: { data: AdminMetrics | undefined }) {
             </thead>
             <tbody className="tabular-nums">
               {shown.map((p) => (
-                <tr key={p.email} className="border-b border-hairline last:border-0 hover:bg-white/[0.02]">
+                <tr key={`${p.email}${p.first_at}`} className="border-b border-hairline last:border-0 hover:bg-white/[0.02]">
                   <td className="px-6 py-3">
-                    <Link
-                      href={`/admin/members/${encodeURIComponent(p.email)}`}
-                      className="text-ink transition hover:text-indigo-lift"
-                      title="See their sessions and devices"
-                    >
-                      {p.email}
-                    </Link>
+                    {p.has_account ? (
+                      <Link
+                        href={`/admin/members/${encodeURIComponent(p.email)}`}
+                        className="text-ink transition hover:text-indigo-lift"
+                        title="See their sessions and devices"
+                      >
+                        {p.email}
+                      </Link>
+                    ) : (
+                      <span className="text-ink-2">{p.email || "Unknown"}</span>
+                    )}
                     {p.admin && (
                       <Badge tone="brand" className="ml-2">
                         Admin
@@ -249,7 +253,7 @@ function People({ data }: { data: AdminMetrics | undefined }) {
                     {p.plan ? PLAN_LABEL[p.plan] : <span className="text-ink-3">No account</span>}
                   </td>
                   <td className="px-3 py-3 text-ink-3" title={formatDateTime(p.joined_at)}>
-                    {p.joined_at ? dayLabel(p.joined_at) : "—"}
+                    {p.joined_at ? formatDate(p.joined_at) : "—"}
                   </td>
                   <td className="px-3 py-3 text-ink-2" title={formatDateTime(p.last_at)}>
                     {p.last_at ? relativeTime(p.last_at) : "Never"}

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pymongo.errors import DuplicateKeyError
 
 from . import access, database
-from .auth.sessions import SLOT_MINUTES, aware
+from .auth.sessions import SLOT, SLOT_MINUTES, aware
 from .billing import plans
 
 _BACKFILL_ID = "usage_totals_backfill"
@@ -91,8 +91,18 @@ def _months_back(now: datetime, n: int) -> list[str]:
     return list(reversed(out))
 
 
-def compute(include_admins: bool) -> dict:
+def _add(a: dict, b: dict) -> dict:
+    """Two sign-ins' totals as one person's."""
+    out = {**a, **{k: int(a.get(k) or 0) + int(b.get(k) or 0) for k in ("sessions", "minutes", "active_days")}}
+    for k, pick in (("first_at", min), ("last_at", max)):
+        out[k] = pick((aware(x[k]) for x in (a, b) if x.get(k)), default=None)
+    return out
+
+
+def compute(include_admins: bool, tz_minutes: int = 0) -> dict:
+    """Months are the viewer's own (`tz_minutes` east of UTC)."""
     backfill_once()
+    tz = timedelta(minutes=tz_minutes)
     db = database.get_db()
     now = datetime.now(timezone.utc)
 
@@ -102,7 +112,15 @@ def compute(include_admins: bool) -> dict:
         return include_admins or (email or "") not in admins
 
     users = [u for u in db["users"].find({}) if counted(u.get("email", ""))]
-    totals = {t["_id"]: t for t in db["usage_totals"].find({}) if counted(t.get("email", ""))}
+    # Someone who signed up again under the same email has a new Firebase id: the
+    # time spent under the old one is still theirs.
+    now_uid = {u["email"]: u.get("firebase_uid") for u in users if u.get("email")}
+    uids = set(now_uid.values())
+    totals: dict = {}
+    for t in db["usage_totals"].find({}):
+        if counted(t.get("email", "")):
+            uid = t["_id"] if t["_id"] in uids else now_uid.get(t.get("email")) or t["_id"]
+            totals[uid] = _add(totals[uid], t) if uid in totals else t
 
     # ── One row per person: everyone with an account, plus anyone who used it
     # under an account that's gone since.
@@ -138,24 +156,29 @@ def compute(include_admins: bool) -> dict:
     if oldest_day:
         y, m = int(oldest_day["day"][:4]), int(oldest_day["day"][5:7])
         span = max(MONTHS, (now.year - y) * 12 + now.month - m + 1)
-    months = _months_back(now, span)
-    oldest = _day_start(months[0] + "-01").date().isoformat()
-    per_month = {m: {"month": m, "people": set(), "minutes": 0, "person_days": 0, "new_accounts": 0}
+    months = _months_back(now + tz, span)
+    # A day early: it can belong to the next one where the viewer is.
+    oldest = (_day_start(months[0] + "-01") - timedelta(days=1)).date().isoformat()
+    per_month = {m: {"month": m, "people": set(), "minutes": 0, "days": set(), "new_accounts": 0}
                  for m in months}
     for a in db["activity"].find({"day": {"$gte": oldest}}, {"uid": 1, "email": 1, "day": 1, "slots": 1}):
         if not counted(a.get("email", "")):
             continue
-        b = per_month.get(a["day"][:7])
-        if b is None:
-            continue
-        b["people"].add(a.get("uid"))
-        b["minutes"] += len(set(a.get("slots") or [])) * SLOT_MINUTES
-        b["person_days"] += 1
+        who, start = a.get("email") or a.get("uid"), _day_start(a["day"]) + tz
+        for slot in set(a.get("slots") or []):
+            at = start + slot * SLOT
+            b = per_month.get(_month(at))
+            if b is None:
+                continue
+            b["people"].add(who)
+            b["days"].add((who, at.date()))
+            b["minutes"] += SLOT_MINUTES
     for u in users:
         created = aware(u.get("created_at"))
-        if created and _month(created) in per_month:
-            per_month[_month(created)]["new_accounts"] += 1
-    monthly = [{**b, "people": len(b["people"])} for b in per_month.values()]
+        if created and _month(created + tz) in per_month:
+            per_month[_month(created + tz)]["new_accounts"] += 1
+    monthly = [{"month": b["month"], "people": len(b["people"]), "minutes": b["minutes"], "person_days": len(b["days"]),
+                "new_accounts": b["new_accounts"]} for b in per_month.values()]
 
     return {
         "generated_at": now.isoformat(),

@@ -229,3 +229,57 @@ def test_connected_member_shows_health_but_no_dashboard_content(client):
 
 def test_console_time_limit_is_twelve_hours():
     assert sessions.CONSOLE_FOR == timedelta(hours=12)
+
+
+def test_an_error_before_sign_in_names_who_used_that_browser(client):
+    from app import account_deletion
+
+    db, at = database.get_db(), datetime.now(timezone.utc)
+    mine, other = "a" * 32, "b" * 32
+
+    def fail(device, code):
+        client.post("/api/errors", headers={"X-Device-Id": device}, json={"source": "signin", "code": code, "where": "/signup"})
+
+    def session(email, device, start, end):
+        db["sessions"].insert_one({"uid": f"uid-{email}", "email": email, "device_id": device, "signed_in_at": at + start, "last_seen_at": at + end})
+
+    fail(mine, "auth/network-request-failed")
+    fail(other, "auth/popup-blocked")
+    for e in ("near@example.com", "far@example.com"):
+        db["users"].insert_one({"email": e, "firebase_uid": f"uid-{e}"})
+    session("far@example.com", mine, -timedelta(days=3), -timedelta(days=2))
+    session("near@example.com", mine, timedelta(seconds=22), timedelta(minutes=5))
+    session("gone@example.com", other, timedelta(0), timedelta(0))  # has no account any more
+    got = {p["code"]: p for p in client.get("/api/admin/errors", headers=token(ADMIN, now() - 5)).json()["problems"]}
+    p = got["auth/network-request-failed"]
+    assert p["who"] == {"email": "near@example.com", "sure": False} and p["people"] == 1
+    assert got["auth/popup-blocked"]["who"] is None and got["auth/popup-blocked"]["people"] == 0
+    e = client.get(f"/api/admin/errors/{p['id']}", headers=token(ADMIN, now() - 5)).json()["items"][0]
+    assert e["likely_email"] == "near@example.com" and e["email"] is None and "device_id" not in e
+    # Goes with their account.
+    account_deletion.firebase_admin.delete_user, keep = lambda uid: None, account_deletion.firebase_admin.delete_user
+    try:
+        account_deletion._erase(db["users"].find_one({"email": "near@example.com"}))
+    finally:
+        account_deletion.firebase_admin.delete_user = keep
+    assert db["error_events"].count_documents({"device_id": mine}) == 0
+
+
+def test_errors_are_kept_for_good_fixed_or_not(client):
+    from app import indexes
+
+    db, me = database.get_db(), token(ADMIN, now() - 5)
+    db["error_events"].create_index("expires_at", expireAfterSeconds=0)  # the old deletion index
+    indexes.ensure_indexes()
+    assert "expires_at_1" not in db["error_events"].index_information()
+    errors.record("page", message="old one", where="/a", email=MEMBER)
+    errors.record("page", message="new one", where="/b", email=MEMBER)
+    assert "expires_at" not in db["error_events"].find_one()
+    db["error_events"].update_one({"message": "old one"}, {"$set": {"at": datetime.now(timezone.utc) - timedelta(days=400)}})
+    rows = client.get("/api/admin/errors", headers=me).json()["problems"]
+    assert [r["message"] for r in rows] == ["new one", "old one"]
+    assert [r["message"] for r in client.get("/api/admin/errors?days=90", headers=me).json()["problems"]] == ["new one"]
+    assert client.get("/api/admin/overview", headers=me).json()["open_problems"] == 2
+    client.put(f"/api/admin/errors/{rows[1]['id']}", headers=me, json={"fixed": True})
+    old = client.get("/api/admin/errors", headers=me).json()["problems"][1]
+    assert old["status"] == "fixed" and old["fixed_at"] and client.get("/api/admin/overview", headers=me).json()["open_problems"] == 1

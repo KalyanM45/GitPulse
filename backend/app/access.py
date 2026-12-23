@@ -198,9 +198,11 @@ def set_plan(email: str, plan: str, admin_email: str) -> None:
     _set_grant(email, admin_email if plan in ("pro", "pro_max") else None, plan)
 
 
-def list_members() -> list[dict]:
+def list_members(unfinished: dict[str, dict] | None = None) -> list[dict]:
     """Everyone with an account, plus admins and anyone given a plan before
-    signing up: GitHub connected or not, and plan."""
+    signing up: GitHub connected or not, and plan. `unfinished` (unfinished.people)
+    adds those who started signing up and never got in."""
+    unfinished = unfinished or {}
     from .billing import plans  # billing.plans imports this module
     from .auth import firebase_admin
 
@@ -215,6 +217,9 @@ def list_members() -> list[dict]:
         )
         if u.get("email")
     }
+    minutes: dict[str, int] = {}
+    for t in db["usage_totals"].find({}, {"email": 1, "minutes": 1}):
+        minutes[t.get("email", "")] = minutes.get(t.get("email", ""), 0) + int(t.get("minutes") or 0)
     grants = {g["_id"]: g.get("plan") or "pro" for g in db["pro_grants"].find({}, {"_id": 1, "plan": 1})}
     # People let in before sign-up was open are members already, even before
     # their first sign-in.
@@ -226,11 +231,11 @@ def list_members() -> list[dict]:
         if isinstance(r.get("email"), str) and r["email"].strip():
             earlier[normalize_email(r["email"])] = (r.get("name") or "").strip()[:80]
     admins = admin_emails()
-    emails = set(users) | admins | set(grants) | set(earlier)
+    emails = set(users) | admins | set(grants) | set(earlier) | set(unfinished)
 
     out = []
     for email in emails:
-        u = users.get(email) or {}
+        u, begun = users.get(email) or {}, unfinished.get(email) or {}
         granted = bool(u.get("pro_granted")) or email in grants
         gh = u.get("github") or {}
         b = u.get("billing") or {}
@@ -242,13 +247,16 @@ def list_members() -> list[dict]:
             "signed_up": bool(u),
             # An admin can type in a new password (needs the Firebase admin key).
             "can_set_password": bool(u) and firebase_admin.available(),
-            "name": u.get("name") or earlier.get(email) or "",
-            "joined_at": _iso(u.get("created_at")),
+            "name": u.get("name") or earlier.get(email) or begun.get("name") or "",
+            "joined_at": _iso(u.get("created_at") or begun.get("created_at")),
+            # Started signing up and never got in: what they still have to do.
+            "unfinished": ("come_in" if begun["verified"] else "verify") if begun else None,
             "pro_github_login": u.get("pro_github_login"),
             "pro_on_other_github": plans.pro_on_other_github(u) if u else False,
             "github_login": gh.get("login"),
             "avatar_url": gh.get("avatar_url"),
             "last_seen_at": _iso(u.get("last_seen_at")),
+            "minutes": minutes.get(email, 0),
             # The plan they have, or will have once they sign up. "paid" means a
             # subscription grants Pro (as opposed to being an admin or a grant).
             "plan": plans.plan_of({**u, "email": email, "role": "admin" if email in admins else "member",

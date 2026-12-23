@@ -131,13 +131,12 @@ def ensure_indexes() -> None:
     db["sync_runs"].create_index([("account", 1), ("started_at", -1)])
     db["sync_runs"].create_index("expires_at", expireAfterSeconds=0)
 
-    # ── Admin console: problems people ran into (deleted after 90 days) and
-    # what admins did (kept) ──
+    # ── Admin console: problems people ran into and what admins did
+    # (both kept) ──
     ev = db["error_events"]
     ev.create_index([("at", -1)])
     ev.create_index([("fp", 1), ("at", -1)])
     ev.create_index([("email", 1), ("at", -1)])
-    ev.create_index("expires_at", expireAfterSeconds=0)
     db["admin_actions"].create_index([("at", -1)])
     db["admin_actions"].create_index([("target", 1), ("at", -1)])
 
@@ -161,6 +160,7 @@ def ensure_indexes() -> None:
     db["sessions"].create_index([("last_seen_at", -1)])
     db["sessions"].create_index([("signed_in_at", -1)])
     db["sessions"].create_index([("uid", 1), ("device_id", 1)])
+    db["sessions"].create_index("device_id")  # whose browser an error came from
     # ── Time spent, per person per day ──
     db["activity"].create_index([("day", 1)])
     # Shared-page visits (share_sessions.py).
@@ -169,9 +169,9 @@ def ensure_indexes() -> None:
     db["share_activity"].create_index([("day", 1)])
     db["share_activity"].create_index([("data_id", 1)])
 
-    # Usage is kept for good (all-time figures in the admin console): the
+    # Usage and errors are kept for good (all-time figures in the admin console): the
     # deletion indexes these collections once had go.
-    for name in ("sessions", "activity", "share_sessions", "share_activity"):
+    for name in ("sessions", "activity", "share_sessions", "share_activity", "error_events"):
         if "expires_at_1" in db[name].index_information():
             db[name].drop_index("expires_at_1")
 

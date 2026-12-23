@@ -114,3 +114,20 @@ def test_github_sign_in_without_admin_key_says_unavailable(client, monkeypatch, 
 def test_needs_a_session(client):
     r = client.post("/api/auth/github", json={"access_token": "gho_signin_token_123"})
     assert r.status_code == 401
+
+
+def test_adding_a_password_keeps_the_email_verified(client, setup, verify_calls):
+    """Firebase forgets it when a password is added to an account made with GitHub."""
+    def restore(uid, email, verified=False):
+        return client.post("/api/auth/email/restore", headers=gh_token(uid, email, verified=verified)).json()
+
+    make_connected_user("uid-a", "a@x.com", 42, "alice")
+    assert restore("uid-a", "A@x.com") == {"verified": True}
+    assert verify_calls == [("uid-a", "a@x.com", False)]
+    # Never verified here: a new sign-up, someone else's address, a changed one, none.
+    assert restore("uid-new", "new@x.com") == {"verified": False}
+    assert restore("uid-new", "a@x.com") == {"verified": False}
+    assert restore("uid-a", "victim@x.com") == {"verified": False}
+    assert restore("uid-a", None) == {"verified": False}
+    assert len(verify_calls) == 1
+    assert client.post("/api/auth/email/restore").status_code == 401

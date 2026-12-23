@@ -60,14 +60,58 @@ one it has no numbers.
 - **Not twice.** Someone invited can't be invited again for 30 days, and people with an
   account are refused.
 - **On record.** `email_contacts` keeps the email address, the GitHub id and username if
-  known, the version and the date.
+  known, the version and the date. Every send is also in the Sent tab.
 - **Unsubscribing.** Someone who unsubscribed can't be invited again, by address or by
   GitHub account, and gets no console emails if they sign up later. An admin can also do
   it for someone who replied "stop". If their account is deleted, only a hash of the
   address and the GitHub id stay, so it still holds.
 
+## People who didn't finish signing up
+
+An account is stored the first time someone comes in with a verified email, so those who
+stop before that exist only in Firebase. `backend/app/unfinished.py` lists them for the
+Members and Emails pages.
+
+- **One email, once a week.** They can only get "Finish signing up", at most once in 7 days.
+  Like a verification email, it has no unsubscribe link.
+- **Their own link.** The button verifies their email, or opens the dashboard if it already is.
+
+## Shared pages
+
+The Shared pages tab writes to people an admin made a shared page for, until they sign up.
+Which email is true depends on the page, so the other one can't be sent:
+
+| Email | Used when | Its button |
+|---|---|---|
+| Hasn't opened it | Nobody has opened the link | Opens their page, with a new link |
+| Hasn't signed up | The page has been opened | Sign in with GitHub |
+
+- **A new link each time.** Only a hash of a link's access code is stored, so the first
+  email makes a new code and the old link stops. If Resend refuses the email, the old code
+  is put back.
+- **The same rules as invites.** Only with their agreement, never to someone who
+  unsubscribed or has an account, and the same email at most once in 7 days.
+
+## Sent
+
+One list of everything sent from the console, labelled Member, Invite or Shared page. Someone
+without an account who replied "stop" is unsubscribed from here.
+
+## Emails written elsewhere
+
+The info button beside the Emails title gives a prompt for ChatGPT with the whole design:
+colours, sizes, the rules mail apps need, and the HTML of each piece, taken from the code
+that makes our own emails (`emails/custom.py`). The answer is pasted into the Message box
+in Members, which recognises a finished design, and is sent like any other message.
+
+What's pasted is rebuilt from an allowed list of tags and attributes, so scripts, styles,
+images and forms never go out, and only `https:` and `mailto:` links stay. The unsubscribe
+line is added after it. The first line gives the subject: `<!-- Subject: … -->`.
+
 ## Verification and password reset
 
-Firebase makes the link and handles the click; GitPulse sends the email. If Resend
+Firebase makes the code; GitPulse sends the email, and its button opens `/account-link` on
+the app, which gives the code back to Firebase. (Links to a domain other than the
+sender's can count as spam.) The code comes after the `#`, so no server log has it. If Resend
 refuses, Firebase sends its own. A reset request gets the same answer whether or not
 the address has an account, and each address can ask 5 times an hour.

@@ -13,6 +13,7 @@ import json
 import logging
 import threading
 import time
+from datetime import datetime, timezone
 
 import jwt
 import requests
@@ -163,6 +164,32 @@ def mark_email_verified(firebase_uid: str, email: str, set_email: bool = False) 
                          f"{email} already has a GitPulse account. Sign in with its password, then connect GitHub.")
     log.error("Firebase email verification failed: %s %s", r.status_code, reason or r.text[:200])
     raise AdminError(502, "firebase_admin_failed", "Couldn't finish signing in. Please try again.")
+
+
+def list_accounts() -> list[dict]:
+    """Every Firebase account with an email; none without the admin key."""
+    key = _load_key()
+    if key is None:
+        return []
+    project = config.FIREBASE_PROJECT_ID or key.get("project_id")
+    out, page = [], ""
+    while True:
+        try:
+            r = requests.get(f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:batchGet",
+                             params={"maxResults": 1000, **({"nextPageToken": page} if page else {})},
+                             headers={"Authorization": f"Bearer {_access_token(key)}"}, timeout=10)
+        except requests.RequestException:
+            raise AdminError(502, "firebase_admin_failed", "Couldn't reach Firebase. Try again.")
+        if r.status_code != 200:
+            raise AdminError(502, "firebase_admin_failed", f"Firebase answered {r.status_code}.")
+        body = r.json()
+        out += [{"uid": u["localId"], "email": u["email"].lower(), "name": u.get("displayName") or "",
+                 "verified": bool(u.get("emailVerified")),
+                 "created_at": datetime.fromtimestamp(int(u.get("createdAt") or 0) / 1000, timezone.utc)}
+                for u in body.get("users") or [] if u.get("email") and not u.get("disabled")]
+        page = body.get("nextPageToken") or ""
+        if not page:
+            return out
 
 
 def email_link(kind: str, email: str, firebase_sends: bool = False) -> str | None:

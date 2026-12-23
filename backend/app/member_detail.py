@@ -7,7 +7,7 @@ dashboard are never read here.
 
 from datetime import datetime, timezone
 
-from . import access, audit, database, errors
+from . import access, audit, database, errors, unfinished
 from .auth import sessions
 from .auth.crypto import decrypt
 from .auth.sessions import aware
@@ -20,7 +20,7 @@ def _iso(dt) -> str | None:
 
 def get(email: str) -> dict | None:
     db = database.get_db()
-    member = next((m for m in access.list_members() if m["email"] == email), None)
+    member = next((m for m in access.list_members(unfinished.people()) if m["email"] == email), None)
     if member is None:
         return None
     user = db["users"].find_one({"email": email}) or {}
@@ -39,7 +39,7 @@ def get(email: str) -> dict | None:
         "github": _github(db, gh, account) if gh.get("token_enc") else None,
         # Connected once, then disconnected: the account stays linked to them.
         "linked_login": (user.get("github_link") or {}).get("login"),
-        "next_step": _next_step(user, gh, account, db),
+        "next_step": "verify" if member["unfinished"] else _next_step(user, gh, account, db),
         "syncs": [{
             "id": str(r["_id"]), "kind": r.get("kind", "full"), "trigger": r.get("trigger", "scheduled"),
             "status": r.get("status"), "started_at": _iso(r.get("started_at")), "duration_s": r.get("duration_s"),

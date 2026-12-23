@@ -16,6 +16,10 @@ export function actionText(a: AdminAction): string {
       return `Emailed ${who}: ${a.detail}`;
     case "invite_sent":
       return `Invited ${who}: ${a.detail}`;
+    case "shared_emailed":
+      return `Emailed ${who} about their shared page: ${a.detail}`;
+    case "emails_stopped":
+      return `Unsubscribed ${who} from emails`;
     case "invite_written":
       return `Wrote an invite for ${who}: ${a.detail}`;
     case "password_set":
