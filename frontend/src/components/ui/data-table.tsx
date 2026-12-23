@@ -349,6 +349,9 @@ function useHeldHeight(resetKey: string) {
     const el = spacer.current;
     const parent = el?.parentElement;
     if (!el || !parent) return;
+    // Measuring lays the page out. If a short page made it shorter at that moment,
+    // the browser would scroll up, so hold the room open first.
+    el.style.height = `${tallest.current.height}px`;
     const box = parent.getBoundingClientRect();
     const height = el.getBoundingClientRect().top - box.top;
     // Rows wrap differently at another width, so start over there.

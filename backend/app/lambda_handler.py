@@ -10,6 +10,8 @@ The worker takes one of these events:
     {"task": "pulse_generate", "user_id": "<id>", "year": 2026}
                                                Year in Pulse's Generate button
                                                (sync_runner.start_pulse)
+    {"task": "developers"}                     the daily refresh of the shared list
+                                               behind ranks (developers_service)
     {"task": "sync_all"}                       EventBridge, every 5 minutes: start the
                                                full syncs that are due, then run the
                                                due followers & following checks
@@ -23,7 +25,7 @@ from mangum import Mangum
 from . import cron
 from .database import connect
 from .main import app
-from .services import sync_runner
+from .services import developers_service, sync_runner
 from .billing.service import to_object_id
 
 # The Lambda runtime sets up the root logger (JSON lines into CloudWatch Logs, at
@@ -58,6 +60,9 @@ def worker(event: dict, context) -> dict:
             return {"ok": False}
         sync_runner.run_pulse(user_id, event["year"], to_object_id(event.get("token_owner")))
         return {"ok": True}
+
+    if task == "developers":
+        return developers_service.run(lambda: context.get_remaining_time_in_millis() / 1000)
 
     if task == "sync_all":
         return cron.dispatch(context.get_remaining_time_in_millis)

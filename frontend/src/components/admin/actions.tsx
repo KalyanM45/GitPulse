@@ -40,6 +40,8 @@ export function actionText(a: AdminAction): string {
       return `Synced the shared profile ${who}`;
     case "shared_removed":
       return `Removed the shared profile ${who}`;
+    case "ranks_list_updated":
+      return "Started an update of the ranks list";
     case "problem_fixed":
       return `Marked an error as fixed: ${a.detail}`;
     case "problem_reopened":

@@ -1,7 +1,7 @@
 """Profile views from the README's komarev counter: read once a day, our own read
 taken off each day's gain, and never read without the badge."""
 
-from datetime import date, timedelta
+from datetime import datetime, timedelta, timezone
 
 import mongomock
 import pytest
@@ -41,10 +41,10 @@ def test_read_once_a_day_and_own_read_taken_off(monkeypatch, me):
     assert reads == ["alice"]
 
     col = tenant.tenant_db()["profile_views"]
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
     col.update_one({}, {"$set": {"date": yesterday}})
     pv.sync_profile_views()
-    today = col.find_one({"date": date.today().isoformat()})
+    today = col.find_one({"date": datetime.now(timezone.utc).date().isoformat()})
     assert today["count"] == 120 and today["gained"] == 9  # 10 more, one of them ours
 
     section = insights_service.get_insights(7)["profile_views"]
@@ -56,7 +56,7 @@ def test_sync_someone_started_reads_again_and_takes_off_every_own_read(monkeypat
     monkeypatch.setattr(pv, "fetch_profile_readme", lambda login: README)
     monkeypatch.setattr(pv, "read_counter", lambda u: next(counts))
     col = tenant.tenant_db()["profile_views"]
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
     col.insert_one({"date": yesterday, "count": 100, "gained": None})  # an old row: no "reads"
     next(counts)
 
@@ -65,7 +65,7 @@ def test_sync_someone_started_reads_again_and_takes_off_every_own_read(monkeypat
     with pv.read_again_today():
         assert pv.sync_profile_views() == {"profile_views": 160}
         assert pv.sync_profile_views() == {"profile_views": 175}
-    today = col.find_one({"date": date.today().isoformat()})
+    today = col.find_one({"date": datetime.now(timezone.utc).date().isoformat()})
     # 75 more since yesterday's read, 3 of them ours today.
     assert today["count"] == 175 and today["reads"] == 3 and today["gained"] == 72
     assert col.count_documents({}) == 2

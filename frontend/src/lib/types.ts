@@ -664,12 +664,23 @@ export interface PulseRecap {
   archetype: { key: PulseArchetype; reason: string };
 }
 
-/** Places on GitHub (1 = first), from GitHub search counts: close, not exact. */
+/** A place on GitHub (1 = first) within a country, state or language. */
 export interface RankPlace {
   name: string;
   rank: number;
-  /** Accounts in that place, for a share */
-  users?: number;
+}
+
+/** Followers, and followers gained lately */
+export type RankMetric = "followers" | "gained";
+
+/** A place in the shared list of developers. */
+export interface FigureRank {
+  count: number;
+  world: number;
+  /** Developers ranked by it */
+  of: number;
+  country: RankPlace | null;
+  region: RankPlace | null;
 }
 
 export interface Ranks {
@@ -679,11 +690,15 @@ export interface Ranks {
     count: number;
     world: number;
     users: number;
+    /** From your profile's location; null without one, or one that names no country */
     country: RankPlace | null;
+    /** Your state or province */
     region: RankPlace | null;
   } | null;
+  /** By followers gained in growth_days; null without growth, or not in the shared list */
+  gained: FigureRank | null;
   /** Up to three public repositories with enough stars, most starred first */
-  repos: { name: string; stars: number; world: number; language: RankPlace | null }[];
+  repos: { name: string; stars: number; world: number; language: RankPlace | null; forks?: number; by_forks?: number | null }[];
   account: { id: number; created_at: string; newest_id: number } | null;
   /** One row a day, oldest first */
   history: {
@@ -696,12 +711,18 @@ export interface Ranks {
     repos: Record<string, number>;
   }[];
   min_repo_stars: number;
-  /** The top 100 by followers, per place; null before the first time */
-  boards: {
-    world: RankBoard | null;
-    country?: RankBoard | null;
-    region?: RankBoard | null;
-  } | null;
+  /** The followers it takes to be in the shared list */
+  min_followers: number;
+  /** The days growth is counted over (7 to 14); null for the first week */
+  growth_days: number | null;
+  /** False until the shared list has been gathered once */
+  list_ready: boolean;
+  /** When the shared list was last updated (once a day) */
+  list_at?: string | null;
+  /** The shared top 100s ready so far, your row marked; null before the first time */
+  boards: Partial<
+    Record<RankMetric, { world: RankBoardRow[]; country?: RankBoardRow[]; region?: RankBoardRow[] }>
+  > | null;
 }
 
 export interface RankBoardRow {
@@ -709,14 +730,7 @@ export interface RankBoardRow {
   login: string;
   name: string | null;
   avatar_url: string | null;
-  followers: number;
+  value: number;
   /** This row is the signed-in account */
   you?: boolean;
-}
-
-/** The top 100 by followers in one place, you among them when there */
-export interface RankBoard {
-  top: RankBoardRow[];
-  /** False when many accounts share the last follower count and some were left out */
-  complete: boolean;
 }

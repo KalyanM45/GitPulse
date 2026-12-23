@@ -156,7 +156,7 @@ function facts(d: Stargazers) {
 }
 
 function NewestPanel({ d }: { d: Stargazers | undefined }) {
-  const { shown, pager } = usePaged(d?.recent ?? [], PER_PAGE, undefined, { label: "Stargazers pages" });
+  const { shown, pager } = usePaged(d?.recent ?? [], PER_PAGE, undefined, { label: "Stargazers pages", className: "mt-auto" });
   return (
     <Panel className="flex flex-col">
       <PanelHeader title="Stargazers" description={(d && facts(d)) || "The newest people to star it"} />

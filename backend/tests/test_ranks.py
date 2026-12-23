@@ -1,16 +1,14 @@
-"""Ranks: places by followers and repository stars from GitHub search counts,
+"""Ranks: places from GitHub search counts and the shared list of developers,
 refreshed by the sync at most once a day, with a daily history."""
 
 from datetime import date, datetime, timedelta, timezone
-
-import random
-import re
 
 import mongomock
 import pytest
 from bson import ObjectId
 
 from app import database, tenant
+from app.services import developers_service as devs
 from app.services import github_service as gh
 from app.services import insights_service as ins
 from app.services import profile_service
@@ -18,23 +16,40 @@ from app.services import pulse_extras_service as px
 from app.services import rank_service as rk
 
 TODAY = date(2026, 3, 15)
+READY = {"finished_at": datetime(2026, 3, 14, tzinfo=timezone.utc), "growth_days": 7}
 
 COUNTS = {
     "type:user": 1000,
     "type:user followers:>50": 9,
-    'type:user followers:>50 location:"India"': 2,
-    'type:user location:"India"': 300,
-    'type:user followers:>50 location:"Pune"': 0,
-    'type:user location:"Pune"': 40,
+    'type:user followers:51..499 location:"India"': 2,
+    'type:user followers:51..499 location:"Maharashtra"': 0,
     "stars:>120": 400,
     'language:"Python" stars:>120': 30,
     "stars:>15": 9000,
+    "forks:>25": 70,
 }
+
+
+def dev(i, login, followers, gained, cc=None, state=None):
+    return {"_id": i, "login": login, "name": None, "followers": followers,
+            "gained": gained, "cc": cc, "state": state, "run": 1}
+
+
+def shared():
+    """The shared list: IN.16 is Maharashtra, IN.19 Karnataka."""
+    database.get_db()["developers"].insert_many([
+        dev(1, "ann", 9000, 50, "IN", "16"), dev(2, "ben", 5000, 900, "IN", "19"),
+        dev(3, "cat", 5000, -10, "US", "CA"), dev(4, "dan", 600, None),
+        dev(1234, "alice", 700, 40, "IN", "16"),  # last week's figures: never ahead of themselves
+    ])
+    database.get_db()["github_meta"].insert_one({"_id": "developers", **READY})
 
 
 @pytest.fixture
 def db(monkeypatch):
     database._client = mongomock.MongoClient()
+    devs._boards.clear()
+    shared()
     monkeypatch.setattr(ins, "_today", lambda: TODAY)
     t = tenant.Tenant(ObjectId(), 1, "alice", "tok")
     with tenant.use(t):
@@ -51,17 +66,17 @@ def searches(monkeypatch):
         return COUNTS[q]
 
     monkeypatch.setattr(gh, "search_count", count)
-    monkeypatch.setattr(gh, "search_users", lambda q, first=100: (0, []))
+    monkeypatch.setattr(devs, "_ask", lambda *a: {"search": {"nodes": []}})  # nobody to fill a board with
     monkeypatch.setattr(px, "newest_user_id", lambda: 5000)
     monkeypatch.setattr(rk, "newest_user_id", lambda: 5000)
     monkeypatch.setattr(profile_service, "get_profile", lambda: {
-        "id": 1234, "created_at": "2020-05-01T10:00:00Z", "followers": 50, "location": "Pune, Maharashtra, India"})
+        "id": 1234, "login": "alice", "created_at": "2020-05-01T10:00:00Z", "followers": 50, "location": "Pune, Maharashtra, India"})
     return calls
 
 
 def repos(db):
     db["repo_snapshots"].insert_many([
-        {"name": "top", "stars": 120, "language": "Python"},
+        {"name": "top", "stars": 120, "language": "Python", "forks": 25},
         {"name": "small", "stars": 15},
         {"name": "tiny", "stars": 3},
         {"name": "fork", "stars": 900, "is_fork": True},
@@ -75,16 +90,21 @@ def test_a_sync_stores_places_and_a_day_of_history(db, searches):
     out = rk.get_ranks()
     f = out["followers"]
     assert (f["world"], f["users"], f["count"]) == (10, 1000, 50)
-    assert f["country"] == {"name": "India", "rank": 3, "users": 300}
-    assert f["region"] == {"name": "Pune", "rank": 1, "users": 40}
+    # Two in the list are in India, one of them in Maharashtra; search finds two
+    # more in India between 50 followers and the list's minimum.
+    assert f["country"] == {"name": "India", "rank": 5}
+    assert f["region"] == {"name": "Maharashtra", "rank": 2}
+    assert out["gained"] == {"count": 40, "world": 3, "of": 3, "country": {"name": "India", "rank": 3},
+                             "region": {"name": "Maharashtra", "rank": 2}}
     # Public, non-fork repositories with 10+ stars, most starred first.
     assert [r["name"] for r in out["repos"]] == ["top", "small"]
     assert out["repos"][0] == {"name": "top", "stars": 120, "world": 401,
-                               "language": {"name": "Python", "rank": 31}}
+                               "language": {"name": "Python", "rank": 31}, "forks": 25, "by_forks": 71}
+    assert out["repos"][1]["by_forks"] is None  # too few forks to say much
     assert out["repos"][1]["language"] is None
     assert out["account"] == {"id": 1234, "created_at": "2020-05-01T10:00:00Z", "newest_id": 5000}
     assert out["history"] == [{"day": "2026-03-15", "followers": 50, "world": 10, "users": 1000,
-                               "country": 3, "region": 1, "repos": {"top": 401, "small": 9001}}]
+                               "country": 5, "region": 2, "repos": {"top": 401, "small": 9001}}]
     assert out["fetched_at"]
 
 
@@ -108,14 +128,17 @@ def test_a_failing_part_keeps_what_was_stored(db, searches, monkeypatch):
     rk.sync_ranks(force=True)
     out = rk.get_ranks()
     assert out["followers"]["world"] == 10 and out["repos"][0]["world"] == 401
+    assert rk.due()  # and is asked for again at the next sync, not tomorrow
 
 
 def test_ranks_are_per_account(db, searches):
     rk.sync_ranks()
     other = tenant.Tenant(ObjectId(), 2, "bob", "tok")
     with tenant.use(other):
-        assert rk.get_ranks() == {"fetched_at": None, "followers": None, "repos": [], "boards": None, "account": None,
-                                  "history": [], "min_repo_stars": rk.MIN_REPO_STARS}
+        out = rk.get_ranks()
+        assert not any(out[k] for k in ("fetched_at", "followers", "repos", "gained", "boards", "account",
+                                        "history", "list_ready"))
+        assert out["list_at"] == "2026-03-14T00:00:00+00:00"  # the list itself is everyone's
         assert rk.due()
 
 
@@ -139,84 +162,71 @@ def test_ranks_with_too_few_repositories_refresh_at_the_next_sync(db, searches):
     assert rk.due()
 
 
-# ── Leaderboards ────────────────────────────────────────────────────────────
+# ── The shared list ─────────────────────────────────────────────────────────
 
-def population(n=20_000, seed=7):
-    """Accounts whose followers fall off like real ones, many sharing a count."""
-    rnd = random.Random(seed)
-    return [{"login": f"u{i}", "name": None, "avatar_url": None, "followers": int(rnd.paretovariate(1.2)) - 1,
-             "loc": rnd.choice(["India", "Chile"])} for i in range(n)]
-
-
-def fake_search(people, calls):
-    """GraphQL user search over `people`: followers:>N or A..B, an optional
-    location, at most 100 back and in no useful order (like the real one)."""
-    def search(q, first=100):
-        calls.append(q)
-        loc = re.search(r'location:"([^"]+)"', q)
-        gt = re.search(r"followers:>(=?)(\d+)", q)
-        rng = re.search(r"followers:(\d+)\.\.(\d+)", q)
-        hit = [p for p in people
-               if (not loc or p["loc"] == loc.group(1))
-               and (not gt or p["followers"] > int(gt.group(2)) - (gt.group(1) == "="))
-               and (not rng or int(rng.group(1)) <= p["followers"] <= int(rng.group(2)))]
-        shown = sorted(hit, key=lambda p: hash(p["login"]) % 997)[:first]
-        return len(hit), [{k: p[k] for k in ("login", "name", "avatar_url", "followers")} for p in shown]
-    return search
-
-
-def true_rank(people, f, loc=None):
-    return 1 + sum(p["followers"] > f and (loc is None or p["loc"] == loc) for p in people)
-
-
-@pytest.mark.parametrize("pick", [5_000, 200, 3, 0])  # mid-table, high, near the top, the very top
-@pytest.mark.parametrize("loc", [None, "India"])
-def test_boards_hold_the_exact_top_hundred(monkeypatch, pick, loc):
-    people = population()
-    pool = [p for p in people if loc is None or p["loc"] == loc]
-    me = sorted(pool, key=lambda p: -p["followers"])[pick]
-    calls: list[str] = []
-    monkeypatch.setattr(gh, "search_users", fake_search(people, calls))
-    mine = {k: me[k] for k in ("login", "name", "avatar_url", "followers")}
-    board = rk._board(f'location:"{loc}"' if loc else "", mine, true_rank(people, me["followers"], loc))
-    rows = board["top"]
-    assert board["complete"] and len(rows) == rk.BOARD_SIZE
-    best = sorted((p["followers"] for p in pool), reverse=True)[: rk.BOARD_SIZE]
-    assert [r["followers"] for r in rows] == best  # the real top 100, in order
-    for r in rows:
-        assert r["rank"] == true_rank(people, r["followers"], loc)
-    assert [r["login"] for r in rows if r.get("you")] == ([me["login"]] if pick < 100 else [])
-    assert len(calls) <= 8
-
-
-def test_a_crowded_follower_count_is_cut_and_said_so(monkeypatch):
-    people = [{"login": f"z{i}", "name": None, "avatar_url": None, "followers": 0, "loc": "X"} for i in range(300)]
-    people += [{"login": f"a{i}", "name": None, "avatar_url": None, "followers": 5, "loc": "X"} for i in range(20)]
-    monkeypatch.setattr(gh, "search_users", fake_search(people, []))
-    board = rk._board('location:"X"', {"login": "a0", "name": None, "avatar_url": None, "followers": 5}, 1)
-    assert not board["complete"] and len(board["top"]) == rk.BOARD_SIZE
-    assert [r["rank"] for r in board["top"][:20]] == [1] * 20 and board["top"][20]["rank"] == 21
-
-
-def test_a_sync_stores_the_boards(db, searches, monkeypatch):
-    people = [{"login": "alice" if i == 50 else f"p{i}", "name": None, "avatar_url": None, "followers": 100 - i,
-               "loc": "India"} for i in range(60)]
-    monkeypatch.setattr(gh, "search_users", fake_search(people, []))
+def test_with_enough_followers_country_places_need_no_search(db, searches, monkeypatch):
     monkeypatch.setattr(profile_service, "get_profile", lambda: {
-        "login": "alice", "id": 1234, "created_at": "2020-05-01T10:00:00Z", "followers": 50, "location": "India"})
+        "id": 1234, "login": "alice", "created_at": "2020-05-01T10:00:00Z", "followers": 5000, "location": "Pune"})
+    monkeypatch.setitem(COUNTS, "type:user followers:>5000", 1)
+    rk.sync_ranks()
+    out = rk.get_ranks()
+    assert out["followers"]["country"] == {"name": "India", "rank": 2}  # ben has as many: they share it
+    assert not any("location" in q for q in searches)
+
+
+def test_boards_are_the_same_list_for_everyone_with_your_row_marked(db, searches):
     rk.sync_ranks()
     boards = rk.get_ranks()["boards"]
-    assert set(boards) == {"world", "country"}
-    assert any(r.get("you") and r["login"] == "alice" for r in boards["world"]["top"])
+    assert set(boards) == {"followers", "gained"} and set(boards["followers"]) == {"world", "country", "region"}
+    world = boards["followers"]["world"]
+    assert [(r["rank"], r["login"]) for r in world] == [(1, "ann"), (2, "ben"), (2, "cat"), (4, "alice"), (5, "dan")]
+    assert [r["login"] for r in world if r.get("you")] == ["alice"]
+    assert [r["login"] for r in boards["gained"]["world"]] == ["ben", "ann", "alice"]  # only those who grew
+    assert [r["login"] for r in boards["followers"]["region"]] == ["ann", "alice"]
+    assert not any(r.get("you") for r in devs.board("followers"))  # the shared copy stays unmarked
 
 
-def test_ranks_stored_before_the_boards_refresh_at_the_next_sync(db, searches):
+def test_losing_followers_gets_no_growth_place(db, searches):
+    database.get_db()["developers"].update_one({"_id": 1234}, {"$set": {"gained": -3}})
     rk.sync_ranks()
-    db["ranks"].update_one({"kind": "latest"}, {"$unset": {"boards": ""}})
+    assert rk.get_ranks()["gained"] is None
+
+
+def test_before_the_list_exists_only_search_places_show_and_then_they_refresh(db, searches):
+    meta = database.get_db()["github_meta"]
+    meta.delete_many({})
+    rk.sync_ranks()
+    out = rk.get_ranks()
+    assert out["followers"]["world"] == 10 and out["followers"]["country"] is None
+    assert out["boards"] is None and not out["list_ready"] and not rk.due()
+    meta.insert_one({"_id": "developers", **READY})
     assert rk.due()
 
 
-def test_boards_of_the_old_shape_refresh_at_the_next_sync(db, searches):
+def test_growth_opens_after_the_second_refresh(db, searches):
+    meta = database.get_db()["github_meta"]
+    meta.update_one({"_id": "developers"}, {"$set": {"growth_days": None}})
     rk.sync_ranks()
-    db["ranks"].update_one({"kind": "latest"}, {"$set": {"boards": {"world": {"top": [], "near": []}}}})
+    out = rk.get_ranks()
+    assert out["followers"]["country"]["rank"] == 5 and out["gained"] is None
+    assert set(out["boards"]) == {"followers"} and not rk.due()
+    meta.update_one({"_id": "developers"}, {"$set": READY})
     assert rk.due()
+    rk.sync_ranks()
+    assert rk.get_ranks()["gained"]["world"] == 3 and not rk.due()
+
+
+def test_a_small_places_board_fills_at_the_next_sync_and_holds_your_rank(db, searches, monkeypatch):
+    rk.sync_ranks()
+    assert len(rk.get_ranks()["boards"]["followers"]["region"]) == 2
+    database.get_db()["developers"].delete_one({"_id": 1234})  # 50 followers: not in the list any more
+    database.get_db()["developer_places"].delete_many({})
+    monkeypatch.setattr(devs, "_ask", lambda *a: {"search": {"nodes": [
+        {"databaseId": i, "login": login, "name": None, "location": "Pune", "followers": {"totalCount": f}}
+        for i, login, f in ((70, "eve", 300), (1234, "alice", 50), (71, "fay", 20))]}})
+    assert rk.sync_ranks() == {}  # ranked today already, yet the board fills
+    board = rk.get_ranks()["boards"]["followers"]["region"]
+    assert [(r["rank"], r["login"], r.get("you", False)) for r in board] == [
+        (1, "ann", False), (2, "eve", False), (3, "alice", True), (4, "fay", False)]
+    rk.sync_ranks(force=True)
+    assert rk.get_ranks()["followers"]["region"]["rank"] == 3

@@ -2,7 +2,7 @@
 
 from test_tenancy import client, h, make_connected_user, setup  # noqa: F401 (fixtures)
 
-from app import database
+from app import access, database
 from app.auth import firebase_admin
 
 
@@ -48,6 +48,8 @@ def test_skip_password_is_remembered(client):
 def test_one_visitor_guessing_many_usernames_is_limited(client, monkeypatch):
     make_connected_user("uid-a", "a@x.com", 1, "Octo")
     _passwords(monkeypatch, {"a@x.com": "right-pass"})
+    now = access._now()  # guesses are counted per 15 minutes of the clock: don't cross into the next
+    monkeypatch.setattr(access, "_now", lambda: now)
     for i in range(20):
         client.post("/api/auth/username", json={"login": f"user{i}", "password": "nope"})
     r = client.post("/api/auth/username", json={"login": "octo", "password": "right-pass"})

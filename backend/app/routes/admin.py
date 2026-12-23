@@ -17,11 +17,12 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from .. import access, audit, config, database, errors, insights, member_detail, share_sessions, usage
+from .. import access, audit, config, database, errors, insights, live, member_detail, share_sessions, usage
 from ..auth import firebase_admin, sessions
 from ..auth.crypto import decrypt
 from ..auth.deps import require_admin, require_admin_identity, require_session
 from ..auth.sessions import aware
+from ..services import developers_service
 
 router = APIRouter(tags=["admin"])
 log = logging.getLogger(__name__)
@@ -95,6 +96,32 @@ def mark_problem(problem: str, body: ProblemBody, request: Request, admin: dict 
     last = errors.occurrences(problem, limit=1)["items"][0]
     audit.record(request, admin, "problem_fixed" if body.fixed else "problem_reopened",
                  detail=f"{last['code'] or last['message']} · {last['where']}")
+    return {"ok": True}
+
+
+@router.get("/api/admin/live")
+def live_now(admin: dict = Depends(require_admin)):
+    """What is running right now: syncs with their progress and log, followers
+    checks, Year in Pulse, the daily list behind ranks, and what finished lately."""
+    return live.snapshot()
+
+
+_NOT_STARTED = {
+    "running": (409, "It's already updating."),
+    "paused": (409, "GitHub asked us to wait. It carries on by itself."),
+    "too_soon": (429, "It was updated less than an hour ago. Try again later."),
+    "no worker": (503, "The sync worker isn't set up here."),
+}
+
+
+@router.post("/api/admin/live/ranks-list")
+def update_ranks_list(request: Request, admin: dict = Depends(require_admin)):
+    """Update the shared list behind ranks now, instead of waiting for its day."""
+    result = developers_service.ask()
+    if result in _NOT_STARTED:
+        status, message = _NOT_STARTED[result]
+        raise HTTPException(status, {"code": result.replace(" ", "_"), "message": message})
+    audit.record(request, admin, "ranks_list_updated")
     return {"ok": True}
 
 

@@ -41,6 +41,7 @@ STEPS = [
     ("contributions", "Contributions"),
     ("ranks", "Ranks"),
 ]
+LOG_SIZE = 40  # lines of a running sync's log kept on its job
 # Year in Pulse is not part of a sync: its GitHub searches run only when someone
 # presses Generate on its page (start_pulse).
 
@@ -158,7 +159,8 @@ def _sync_everything(progress: Callable[..., None]) -> dict:
     contrib = contributions_service.sync_contributions()
     # GitHub search, once a day (skipped when done in the last 20 hours).
     progress("ranks")
-    extras |= _optional(rank_service.sync_ranks)
+    extras |= _optional(lambda: rank_service.sync_ranks(
+        on_repo=lambda done, total, name: progress("ranks", {"done": done, "total": total, "item": name})))
 
     # Stamped last, so it only moves when every step above actually finished.
     synced_at = sync_state.mark_synced(full=True)
@@ -408,7 +410,8 @@ def _launch(tenant: Tenant, trigger: str, started_by) -> None:
     # Logged only once the job is ours and starting, so a refused start leaves no
     # entry and the run's duration doesn't include the wait in line.
     run_id = sync_log.start(tenant.user_id, trigger, started_by=started_by)
-    _jobs().update_one({"_id": tenant.user_id, "status": "running", "run_id": None}, {"$set": {"run_id": run_id}})
+    _jobs().update_one({"_id": tenant.user_id, "status": "running", "run_id": None},
+                       {"$set": {"run_id": run_id, "log": []}})
 
     if SYNC_WORKER_FUNCTION:
         try:
@@ -463,6 +466,17 @@ def run_pulse(account, year: int, prefer=None) -> None:
         return
     with use(tenants[0]):
         pulse_extras_service.run_generate(year)
+
+
+def start_developers() -> str:
+    """Refresh the shared list of developers (developers_service) on the worker Lambda."""
+    if not SYNC_WORKER_FUNCTION:
+        return "no worker"  # locally: python -m app.services.developers_service
+    import boto3
+
+    boto3.client("lambda").invoke(FunctionName=SYNC_WORKER_FUNCTION, InvocationType="Event",
+                                  Payload=json.dumps({"task": "developers"}).encode())
+    return "started"
 
 
 def run_job(account, prefer=None) -> None:
@@ -524,7 +538,11 @@ def _run(tenant: Tenant, last_try: bool = True) -> str:
         """Enter a step; detail ({"done", "total", "item"}) says how far into it."""
         now = datetime.now(timezone.utc)
         last_beat[0] = now
-        jobs.update_one(mine, {"$set": {"step": step, "detail": detail, "progress_at": now}})
+        # The log is for the admin console (live.py): counts, never a name.
+        label = dict(STEPS).get(step, step)
+        text = f"{label}: {detail['done']} of {detail['total']}" if detail else f"{label}: started"
+        jobs.update_one(mine, {"$set": {"step": step, "detail": detail, "progress_at": now},
+                               "$push": {"log": {"$each": [{"at": now, "text": text}], "$slice": -LOG_SIZE}}})
 
     def heartbeat() -> None:
         now = datetime.now(timezone.utc)

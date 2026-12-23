@@ -44,6 +44,16 @@ Parameters:
     Type: String
     Default: ""
     Description: Shown on the Upgrade dialog for asking for a paid plan while billing is off. Empty = the first of AdminEmails.
+  RanksGithubKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional. GitHub token (no permissions needed) that gathers the shared list behind ranks; without it an admin's connection is used
+  RanksGithubKeyBackup:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional. Used when GitHub refuses RanksGithubKey
   ResendApiKey:
     Type: String
     Default: ""
@@ -222,6 +232,8 @@ Globals:
         ADMIN_APP_URL: !Ref AdminAppUrl
         CONTACT_EMAIL: !Ref ContactEmail
         RESEND_API_KEY: !Ref ResendApiKey
+        RANKS_GITHUB_KEY: !Ref RanksGithubKey
+        RANKS_GITHUB_KEY_BACKUP: !Ref RanksGithubKeyBackup
         EMAIL_FROM: !Ref EmailFrom
         EMAIL_REPLY_TO: !Ref EmailReplyTo
         GITHUB_USERNAME: !Ref GithubUsername

@@ -329,30 +329,37 @@ def _sync_tenant(doc: dict, token_tenant: Tenant) -> Tenant:
                    github_login=doc["login"], public_repos=None, public_only=True)
 
 
-def tenant_for_tracked(data_id, prefer: dict | None = None) -> Tenant | None:
-    """The sync tenant of a tracked (unclaimed) account: the admin who added it,
-    or else any admin with a working GitHub connection."""
+def admin_tenants(first: list | None = None):
+    """Admins with a working GitHub connection, `first` ones first. Only admins
+    lend their token (to tracked profiles and the shared list of developers), so
+    only they are read."""
     from . import access
     from .config import ADMIN_EMAILS
     from .github_account import tenant_for
 
-    doc = _col().find_one({"data_id": data_id})
-    if not doc or claimed(doc):
-        return None
-    users = database.get_db()["users"]
-    candidates = [prefer] if prefer else []
-    candidates.append(users.find_one({"_id": doc["added_by"]}))
-    # Only admins can lend their token, so only they are read.
-    candidates += list(users.find({"$or": [{"email": {"$in": sorted(ADMIN_EMAILS)}}, {"role": "admin"}],
-                                   "github.token_enc": {"$exists": True},
-                                   "github.token_revoked_at": {"$exists": False}}))
+    candidates = list(first or [])
+    candidates += list(database.get_db()["users"].find(
+        {"$or": [{"email": {"$in": sorted(ADMIN_EMAILS)}}, {"role": "admin"}],
+         "github.token_enc": {"$exists": True},
+         "github.token_revoked_at": {"$exists": False}}))
     for u in candidates:
         if not u or (u.get("github") or {}).get("token_revoked_at") or not access.is_admin_user(u):
             continue
         t = tenant_for(u)
         if t:
-            return _sync_tenant(doc, t)
-    return None
+            yield t
+
+
+def tenant_for_tracked(data_id, prefer: dict | None = None) -> Tenant | None:
+    """The sync tenant of a tracked (unclaimed) account: the admin who added it,
+    or else any admin with a working GitHub connection."""
+    doc = _col().find_one({"data_id": data_id})
+    if not doc or claimed(doc):
+        return None
+    first = [prefer] if prefer else []
+    first.append(database.get_db()["users"].find_one({"_id": doc["added_by"]}))
+    t = next(admin_tenants(first), None)
+    return _sync_tenant(doc, t) if t else None
 
 
 def dispatch(now: datetime | None = None, limit: int = 20) -> dict:

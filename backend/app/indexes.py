@@ -113,6 +113,11 @@ def ensure_indexes() -> None:
     db["pulse_jobs"].create_index([O, ("year", 1)], unique=True)
     db["ranks"].create_index([O, ("kind", 1)], unique=True)
     db["rank_history"].create_index([O, ("day", 1)], unique=True)
+    # The shared list behind ranks and leaderboards (developers_service): not per user.
+    devs = db["developers"]
+    for metric in ("followers", "gained"):
+        devs.create_index([(metric, -1)])
+        devs.create_index([("cc", 1), (metric, -1)])
     db["profile_views"].create_index([O, ("date", 1)], unique=True)
     db["attention_items"].create_index([O, ("waiting_since", 1)])
 

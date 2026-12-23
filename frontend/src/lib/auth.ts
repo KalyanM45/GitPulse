@@ -793,6 +793,65 @@ async function openConsole(signIn: () => Promise<{ user: User; isNew: boolean }>
   }
 }
 
+export interface LiveLog {
+  at: string;
+  text: string;
+}
+
+/** A sync that is running or waiting in line, as the admin console sees it: counts, no names. */
+export interface LiveSync {
+  login: string;
+  status: "running" | "queued";
+  trigger: string | null;
+  step: string | null;
+  steps: { id: string; label: string }[];
+  detail: { done: number; total: number } | null;
+  started_at: string | null;
+  progress_at: string | null;
+  queue: SyncQueue | null;
+  log: LiveLog[];
+}
+
+/** The daily update of the shared list behind ranks. */
+export interface LiveList {
+  /** waiting: started, and carrying on at the next run */
+  status: "running" | "paused" | "waiting" | "idle";
+  /** 0 to 1 */
+  progress: number;
+  /** Developers read so far */
+  read: number;
+  expected: number | null;
+  count: number | null;
+  /** Which GitHub key it used last: "main", "backup" or "admin" */
+  key: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  next_at: string | null;
+  paused_until: string | null;
+  /** When an admin may ask for an update; null = any time */
+  ask_from: string | null;
+  log: LiveLog[];
+}
+
+export interface LiveNow {
+  now: string;
+  max_running: number;
+  syncs: LiveSync[];
+  checks: { login: string; started_at: string }[];
+  pulses: { login: string; year: number; started_at: string | null }[];
+  list: LiveList;
+  recent: {
+    id: string;
+    login: string;
+    kind: "full" | "followers";
+    trigger: string | null;
+    status: "done" | "failed";
+    finished_at: string | null;
+    duration_s: number | null;
+    error: string | null;
+  }[];
+}
+
 export const adminApi = {
   openWithGitHub: () => openConsole(signInToConsoleWithGitHub),
   openWithPassword: (identifier: string, password: string) =>
@@ -817,6 +876,9 @@ export const adminApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fixed }),
     }),
+  /** What is running right now (Live page) */
+  live: () => apiCall<LiveNow>("/api/admin/live"),
+  updateRanksList: () => apiCall<{ ok: boolean }>("/api/admin/live/ranks-list", { method: "POST" }),
   activity: (page: number) => apiCall<Paged<AdminAction>>(`/api/admin/activity?page=${page}`),
   member: (email: string) => apiCall<MemberDetail>(`/api/admin/members/${encodeURIComponent(email)}`),
   /** Firebase emails the reset link; the activity log is told it was sent. */
