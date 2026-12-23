@@ -176,7 +176,7 @@ def invite(client, login="sam-dev", version="days", email="Sam@Example.com"):
 def test_an_invite_is_about_them_and_can_be_stopped(client, github, outbox):
     p = client.get("/api/admin/emails/invites/person?login=@sam-dev", headers=h(ADMIN)).json()
     assert (p["active"], p["gone"], p["streak"], p["total"]) == (214, 200, 214, 1284)
-    assert p["fits"] == ["days", "contributions", "stars", "general", "beginner"]
+    assert p["fits"] == ["days", "contributions", "stars", "general", "beginner", "typo"]
     assert invite(client).json() == {"email": "sam@example.com", "subject": "Your 214 days on GitHub"}
     (_, m), = outbox
     assert m["to"] == ["sam@example.com"] and m["from"] == "GitPulse <hello@mail.example.com>"
@@ -288,7 +288,7 @@ def test_someone_who_replied_stop(client, github, outbox):
 
 
 def test_invites_follow_the_calendar():
-    for v in invites.VERSIONS:
+    for v in (v for v in invites.VERSIONS if v["id"] != "typo"):
         dec, _ = invites.render(v["id"], invites._SAM, "", "#", datetime(2026, 12, 23, tzinfo=timezone.utc)), None
         may, _ = invites.render(v["id"], invites._SAM, "", "#", datetime(2027, 5, 1, tzinfo=timezone.utc)), None
         assert "before 1 January" in dec[1] and "Start my 2027 record" in dec[1] and len(dec[1]) < 30_000
@@ -634,3 +634,13 @@ def test_sent_opens_whatever_resend_answers(client, outbox, monkeypatch):
     monkeypatch.setattr(delivery, "_asked", None)
     monkeypatch.setattr(delivery.requests, "get", down)
     assert client.get("/api/admin/emails/log", headers=h(ADMIN)).status_code == 200
+
+
+def test_the_email_for_a_mistyped_address(client, outbox):
+    assert invite(client, "", "typo", "right@example.com").status_code == 200
+    m = outbox[0][1]
+    assert m["subject"] == "Your GitPulse sign-up didn't go through" and "Unsubscribe" in m["html"] and "List-Unsubscribe" in m["headers"]
+    assert m["html"].count("/signup") == 1 and "/demo" not in m["html"]  # one thing to do
+    dec, may = (invites.render("typo", invites._SAM, "", "#", datetime(*d, tzinfo=timezone.utc))[2] for d in ((2026, 12, 23), (2027, 5, 1)))
+    assert "Join before 1 January and you'll have all of 2027" in dec and "Join today and you'll have the rest of 2027" in may
+    assert "sam" not in dec.lower() and len(dec.split()) < 110

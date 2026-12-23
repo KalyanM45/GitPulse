@@ -36,9 +36,10 @@ VERSIONS = [
     {"id": "stars", "name": "Stars", "about": f"Less active, with a repository of {STARS} stars or more"},
     {"id": "beginner", "name": "Beginner", "about": "One or two repositories, just starting"},
     {"id": "general", "name": "General", "about": "Everyone else: no numbers"},
+    {"id": "typo", "name": "Mistyped email", "about": "They signed up with an address that doesn't exist"},
 ]
 _IDS = [v["id"] for v in VERSIONS]
-NO_GITHUB = ["general", "beginner"]  # true for anyone: they have no numbers
+NO_GITHUB = ["general", "beginner", "typo"]  # true for anyone: they have no numbers
 
 _QUERY = """query($u:String!,$f:DateTime!,$t:DateTime!){user(login:$u){databaseId login name followers{totalCount}
  contributionsCollection(from:$f,to:$t){totalCommitContributions
@@ -113,7 +114,7 @@ def fits(p: dict) -> list[str]:
         out.append("stars")
     if not out and p["repos"] <= FEW_REPOS and p["followers"] < FEW_FOLLOWERS:
         out.append("beginner")
-    return out + [v for v in ("general", "beginner") if v not in out]
+    return out + [v for v in ("general", "beginner", "typo") if v not in out]
 
 
 _SAM = {"github_id": 0, "login": "sam-dev", "name": "Sam", "followers": 900, "repos": 14, "active": 214, "gone": 205, "streak": 23,
@@ -333,6 +334,21 @@ def greeting(today: datetime) -> str:
     return f", and Happy New Year {today.year}!" if today.month == 1 else ","
 
 
+def _typo(name: str, unsubscribe: str, year: int, soon: bool) -> tuple[str, str, str]:
+    """Short, with one thing to do. It may reach a stranger: it names nobody."""
+    subject = "Your GitPulse sign-up didn't go through"
+    story = [f"Hi {escape(first_name(name))},",
+             "Someone signed up for GitPulse, but the email address had a typo, so our verification email never arrived. "
+             "We think it was you.",
+             "GitPulse saves how many people visit your GitHub, and who stars and follows you. GitHub itself shows visits for only 14 "
+             f"days. {'Join before 1 January' if soon else 'Join today'} and you'll have {'all' if soon else 'the rest'} of {year} to look back on."]
+    note, stranger = "It takes a minute, and there's nothing to verify.", "Not you? Ignore this, and we won't write again."
+    html = page(subject, heading("Your sign-up didn't go through") + "".join(paragraph(x) for x in story)
+                + _button("Sign up with GitHub", "/signup", True) + small_print(note) + paragraph(stranger), unsubscribe)
+    text = "\n\n".join(unescape(x) for x in [*story, f"Sign up with GitHub: {config.APP_URL}/signup", note, stranger, stop_text(unsubscribe)])
+    return subject, html, text
+
+
 def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime | None = None) -> tuple[str, str, str]:
     """(subject, html, text). In November and December it's about the year
     ahead; from 15 December to the end of January it wishes them a happy new year."""
@@ -341,6 +357,8 @@ def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime |
     today = today or datetime.now(timezone.utc)
     soon = today.month >= 11
     year = today.year + soon
+    if version == "typo":
+        return _typo(name, unsubscribe, year, soon)
     repo = p["repo"] if p["repo"] and p["repo"]["stars"] >= STARS else None
     noticed = f'And people noticed: <b {INK}>{escape(repo["name"])}</b> has {repo["stars"]:,} stars.' if repo else ""
     forgets = "GitHub shows visits and clones for only the last 14 days. After that they're gone, and you're never told who unfollowed you."

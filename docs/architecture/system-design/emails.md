@@ -52,6 +52,7 @@ one it has no numbers.
 | Stars | A repository with 20 or more stars | Yes |
 | Beginner | One or two repositories and few followers | No |
 | General | Everyone else | No |
+| Mistyped email | They signed up with an address that doesn't exist | No |
 
 - **Only with their agreement.** Resend allows email only to people who agreed to it, and
   the same Resend account sends sign-in emails, so the console asks before each send.
