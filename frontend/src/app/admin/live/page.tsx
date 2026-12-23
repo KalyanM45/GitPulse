@@ -236,7 +236,7 @@ function RanksList({ l, now }: { l: LiveList; now: string }) {
   const facts = [
     l.status !== "idle" &&
       l.expected &&
-      `${comma(l.read)} of ${comma(l.expected)} ${l.step === "owners" ? "repositories" : "developers"}`,
+      `${comma(l.read)} of ${comma(l.expected)} developers`,
     l.count != null && l.status === "idle" && `${comma(l.count)} developers`,
     l.finished_at && `last finished ${relativeTime(l.finished_at)}`,
     l.next_at && `next ${formatDateTime(l.next_at)}`,

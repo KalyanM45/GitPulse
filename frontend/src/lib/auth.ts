@@ -819,7 +819,7 @@ export interface LiveList {
   step: string | null;
   /** 0 to 1 */
   progress: number;
-  /** Of the current step: developers, then repositories */
+  /** Developers read so far */
   read: number;
   expected: number | null;
   count: number | null;

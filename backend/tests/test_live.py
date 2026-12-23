@@ -79,10 +79,10 @@ def test_waiting_checks_and_finished(db):
 
 
 @pytest.mark.parametrize("fields, status, progress", [
-    ({"step": "followers", "read": 50, "expected": 100, "lock_until": NOW + timedelta(minutes=9)}, "running", 0.125),
-    ({"step": "owners", "read": 50, "expected": 100, "lock_until": NOW + timedelta(minutes=9),
-      "paused_until": NOW + timedelta(minutes=9)}, "paused", 0.625),
-    ({"step": "owners", "read": 100, "expected": 100, "lock_until": None}, "waiting", 0.99),
+    ({"step": "followers", "read": 50, "expected": 100, "lock_until": NOW + timedelta(minutes=9)}, "running", 0.5),
+    ({"step": "followers", "read": 50, "expected": 100, "lock_until": NOW + timedelta(minutes=9),
+      "paused_until": NOW + timedelta(minutes=9)}, "paused", 0.5),
+    ({"step": "followers", "read": 100, "expected": 100, "lock_until": None}, "waiting", 0.99),
     ({"step": None, "finished_at": NOW}, "idle", 1),
 ])
 def test_where_the_ranks_list_is(db, fields, status, progress):
@@ -94,7 +94,7 @@ def test_where_the_ranks_list_is(db, fields, status, progress):
 def test_the_ranks_list_moves_with_every_page(db, monkeypatch):
     pages = [{"nodes": [{}, {"a": 1}], "pageInfo": {"hasNextPage": i == 0, "endCursor": "x"}} for i in range(2)]
     monkeypatch.setattr(devs, "_ask", lambda *a: {"search": pages.pop(0)})
-    db["github_meta"].insert_one({"_id": "developers", "step": "owners", "read": 6, "expected": 20})
+    db["github_meta"].insert_one({"_id": "developers", "step": "followers", "read": 6, "expected": 20})
     devs._pages("q", "stars:1..2")
     assert devs.progress(NOW)["read"] == 10
 

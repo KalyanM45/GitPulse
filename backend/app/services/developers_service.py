@@ -1,21 +1,19 @@
 """The shared list of developers that ranks and leaderboards are read from.
 
 One list for everyone, not one per account: every GitHub account with
-MIN_FOLLOWERS+ followers, plus the owners of every repository with MIN_REPO_STARS+
-stars. Each developer is stored once with their followers, how many they gained
-since the refresh before, their most starred repository, and the country and state
-their profile's location means (places.py). A leaderboard is the top of this list,
+MIN_FOLLOWERS+ followers, stored with how many they gained since the refresh before
+and the country and state their profile's location means (places.py). A leaderboard is the top of this list,
 the same for everyone; a person's rank is how many developers in it are ahead of
 them, plus one.
 
-Refreshed once a week with its own GitHub key (_tenant), about 1,000 searches. A run
+Refreshed once a week with its own GitHub key (_tenant), a few hundred searches. A run
 works until its time is up, or GitHub asks for a pause, and the next one carries on
 from there (`refresh`). Figures change in place while it runs; nobody leaves the
-list until the end. Total stars and commits aren't here on purpose: GitHub needs
-about 0.4 s of work a person for them, hours for the whole list.
+list until the end. Stars and commits aren't here on purpose: gathering them for
+everyone takes many times as long. A repository's own rank needs no list (rank_service).
 
 Collection `developers`: {_id: GitHub id, login, name, followers, base, gained,
-top, top_repo, top_run, cc, state, run}; `base` is their followers at the refresh
+cc, state, run}; `base` is their followers at the refresh
 before. Progress is in github_meta "developers".
 """
 
@@ -39,7 +37,6 @@ from .places import place
 log = logging.getLogger(__name__)
 
 MIN_FOLLOWERS = 500
-MIN_REPO_STARS = 1000
 BOARD_SIZE = 100
 
 EVERY = timedelta(days=7)
@@ -52,10 +49,10 @@ _LOG_SIZE = 40
 _LONGEST_WAIT = 600  # seconds a run sits out a pause; longer ones are left for the next start
 _ASK_AGAIN = timedelta(days=1)  # between a finished update and one an admin asks for
 _AFTER_ERROR = timedelta(minutes=30)  # any other failure: not again on the next 5-minute tick
-_STEPS = ("followers", "owners")
+_STEPS = ("followers",)
 
-# What can be ranked: followers, stars of the most starred repository, followers gained.
-METRICS = ("followers", "top", "gained")
+# What can be ranked: followers, and followers gained.
+METRICS = ("followers", "gained")
 
 
 def _col():
@@ -127,14 +124,13 @@ def board(metric: str, cc: str | None = None, st: str | None = None) -> list[dic
     if hit and time.monotonic() - hit[0] < _BOARD_TTL:
         return hit[1]
     rows: list[dict] = []
-    found = _col().find(_scope(metric, cc, st), {"login": 1, "name": 1, "top_repo": 1, metric: 1}).sort(
+    found = _col().find(_scope(metric, cc, st), {"login": 1, "name": 1, metric: 1}).sort(
         [(metric, -1), ("_id", 1)]).limit(BOARD_SIZE)
     for i, d in enumerate(found):
         value = d[metric]
         rows.append({
             "rank": rows[-1]["rank"] if rows and rows[-1]["value"] == value else i + 1,
             "login": d["login"], "name": d.get("name"), "value": value,
-            **({"repo": d.get("top_repo")} if metric == "top" else {}),
             "avatar_url": f"https://avatars.githubusercontent.com/u/{d['_id']}?v=4",
         })
     if len(_boards) > 500:
@@ -149,10 +145,9 @@ def progress(now: datetime | None = None) -> dict:
     step, lock, pause = s.get("step"), _utc(s.get("lock_until")), _utc(s.get("paused_until"))
     status = ("idle" if not step else "paused" if pause and pause > now
               else "running" if lock and lock > now else "waiting")
-    # The owners step reads about three times as much as the followers one.
     read = (s.get("read") or 0) + (s.get("reading") or 0)
     within = min(read / s["expected"], 1) if s.get("expected") else 0
-    share = {"followers": 0.25 * within, "owners": 0.25 + 0.75 * within}.get(step, 1 if s.get("finished_at") else 0)
+    share = within if step else 1 if s.get("finished_at") else 0
     done = _utc(s.get("finished_at"))
 
     def iso(dt):
@@ -174,11 +169,6 @@ def progress(now: datetime | None = None) -> dict:
 _USER = "databaseId login name location followers { totalCount }"
 _FIND_USERS = f"""query($q: String!, $after: String) {{ search(query: $q, type: USER, first: 100, after: $after) {{
   userCount pageInfo {{ hasNextPage endCursor }} nodes {{ ... on User {{ {_USER} }} }} }} }}"""
-_FIND_OWNERS = f"""query($q: String!, $after: String) {{ search(query: $q, type: REPOSITORY, first: 100, after: $after) {{
-  repositoryCount pageInfo {{ hasNextPage endCursor }}
-  nodes {{ ... on Repository {{ name stargazerCount owner {{ __typename ... on User {{ {_USER} }} }} }} }} }} }}"""
-
-
 def _ask(query: str, variables: dict | None = None) -> dict:
     """One GraphQL query, tried again when GitHub times out (it does, under load)."""
     for attempt in range(4):
@@ -205,8 +195,7 @@ def _parallel(fn: Callable, items: list) -> list:
 
 def _count(count: str, q: str) -> int:
     """How many results a search has, without fetching any: 10 times as quick."""
-    kind = "USER" if count == "userCount" else "REPOSITORY"
-    return _ask(f"query($q: String!) {{ search(query: $q, type: {kind}, first: 1) {{ {count} }} }}",
+    return _ask(f"query($q: String!) {{ search(query: $q, type: USER, first: 1) {{ {count} }} }}",
                 {"q": q})["search"][count]
 
 
@@ -247,8 +236,8 @@ def _pages(query: str, q: str) -> list[dict]:
 
 
 def _store(users: list[dict], run: int) -> None:
-    """Store people a search found. The same person can come up many times in a run
-    (each popular repository of theirs): `base` stays what it was before the run, and
+    """Store people a search found. The same person can come up again in a run (their
+    followers changed meanwhile): `base` stays what it was before the run, and
     through a run that started early."""
     found = {u["databaseId"]: u for u in users if u.get("databaseId")}
     if not found:
@@ -263,22 +252,6 @@ def _store(users: list[dict], run: int) -> None:
             "login": u["login"], "name": u.get("name") or None, "followers": now, "base": base,
             "gained": None if base is None else now - base, "cc": p.country, "state": p.state, "run": run}}, upsert=True))
     _col().bulk_write(ops, ordered=False)
-
-
-def _store_owners(nodes: list[dict], run: int) -> None:
-    """Store repositories' owners. Searches go from the most starred down, so the
-    first repository of someone's to come up in a run is their most starred."""
-    best: dict[int, dict] = {}
-    for n in nodes:
-        owner = n.get("owner") or {}
-        if owner.get("__typename") == "User" and owner.get("databaseId"):
-            if n["stargazerCount"] > best.get(owner["databaseId"], {}).get("stargazerCount", -1):
-                best[owner["databaseId"]] = n
-    if not best:
-        return
-    _store([n["owner"] for n in best.values()], run)
-    _col().bulk_write([UpdateOne({"_id": gid, "top_run": {"$ne": run}}, {"$set": {
-        "top": n["stargazerCount"], "top_repo": n["name"], "top_run": run}}) for gid, n in best.items()], ordered=False)
 
 
 # ── Refreshing ──────────────────────────────────────────────────────────────
@@ -325,6 +298,8 @@ def refresh(seconds_left: Callable[[], float] = lambda: 1e9) -> dict:
     if s is None:
         return {"developers": "not due"}
     run, step, cursor = s["run"], s["step"], s.get("cursor")
+    if step not in _STEPS:  # one an earlier version had: its work isn't needed any more
+        step = None
     until = None
     try:
         while step:
@@ -337,9 +312,7 @@ def refresh(seconds_left: Callable[[], float] = lambda: 1e9) -> dict:
             step = _STEPS[i] if i < len(_STEPS) else None
             if step:
                 _save(step=step, cursor=None)
-        gone = _col().delete_many({"run": {"$ne": run}}).deleted_count
-        _col().update_many({"top": {"$exists": True}, "top_run": {"$ne": run}},
-                           {"$unset": {"top": "", "top_repo": "", "top_run": ""}})
+        gone = _col().delete_many({"$or": [{"run": {"$ne": run}}, {"followers": {"$lt": MIN_FOLLOWERS}}]}).deleted_count
         # Followers gained span the time between the two refreshes' starts.
         before = _utc(s.get("before"))
         days = max(1, round((_utc(s["started_at"]) - before) / timedelta(days=1))) if before else None
@@ -399,8 +372,6 @@ def _gather(query: str, count: str, field: str, low: int, store: Callable, thing
 
 _STEP = {
     "followers": _gather(_FIND_USERS, "userCount", "followers", MIN_FOLLOWERS, _store, "developers"),
-    "owners": _gather(_FIND_OWNERS, "repositoryCount", "stars", MIN_REPO_STARS, _store_owners,
-                      "repositories"),
 }
 
 

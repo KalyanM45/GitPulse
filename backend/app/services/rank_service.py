@@ -4,7 +4,7 @@ GitHub has no rank API. Places come from two sources:
 
 - The shared list of developers (developers_service), the same for everyone: a
   person's place is how many developers in it are ahead of them, plus one. It gives
-  the places by followers in a country and state, by most starred repository and
+  the places by followers in a country and state and
   by followers gained, and the leaderboards, which are simply the top of the list. Country and state
   come from the location people write on their profile (places.py), so someone
   who writes none counts only in the world.
@@ -104,17 +104,10 @@ def _in_list(profile: dict, metric: str, value: int) -> dict:
 
 
 def _figures(profile: dict) -> dict:
-    """Places by most starred repository and by followers gained; None for one the
-    list can't answer, or whose figure is too small to be in it."""
-    opened, out = devs.ready(), {"top": None, "gained": None}
-    best = get_db()["repo_snapshots"].find_one(
-        {**_eligible(), "stars": {"$gte": devs.MIN_REPO_STARS}}, {"name": 1, "stars": 1}, sort=[("stars", -1)])
-    if "top" in opened and best:
-        out["top"] = {**_in_list(profile, "top", int(best["stars"])), "repo": best["name"]}
-    gained = devs.one(profile.get("id")).get("gained") if "gained" in opened else None
-    if gained and gained > 0:
-        out["gained"] = _in_list(profile, "gained", gained)
-    return out
+    """The place by followers gained; None before growth is known, and for
+    someone who isn't in the list or didn't grow."""
+    gained = devs.one(profile.get("id")).get("gained") if "gained" in devs.ready() else None
+    return {"gained": _in_list(profile, "gained", gained) if gained and gained > 0 else None}
 
 
 def _boards(p: Place) -> dict | None:
@@ -189,7 +182,7 @@ def sync_ranks(force: bool = False, on_repo: Callable[[int, int, str], None] | N
     out["place"] = place(profile.get("location"))._asdict()
     db["ranks"].update_one({"kind": "latest"}, {"$set": out, "$unset": {"boards": ""}}, upsert=True)
 
-    f, figures = out.get("followers") or {}, out.get("figures") or {}
+    f = out.get("followers") or {}
     day = ins._today().isoformat()
     db["rank_history"].update_one({"day": day}, {"$set": {
         "day": day,
@@ -198,7 +191,6 @@ def sync_ranks(force: bool = False, on_repo: Callable[[int, int, str], None] | N
         "users": f.get("users"),
         "country": (f.get("country") or {}).get("rank"),
         "region": (f.get("region") or {}).get("rank"),
-        "top": (figures.get("top") or {}).get("world"),
         "repos": {r["name"]: r["world"] for r in out.get("repos") or []},
     }}, upsert=True)
     return {"ranks_updated": True}
@@ -215,13 +207,11 @@ def get_ranks() -> dict:
         "fetched_at": _iso(doc.get("fetched_at")),
         "followers": doc.get("followers"),
         "repos": doc.get("repos") or [],
-        "top": figures.get("top"),
         "gained": figures.get("gained"),
         "boards": _boards(Place(**doc["place"])) if doc.get("place") else None,
         # False while the shared list is being gathered for the first time.
         "list_ready": bool(doc.get("open")),
         "min_followers": devs.MIN_FOLLOWERS,
-        "min_top_stars": devs.MIN_REPO_STARS,
         "growth_days": shared.get("growth_days"),
         "list_at": _iso(shared.get("finished_at")),
         "account": doc.get("account"),

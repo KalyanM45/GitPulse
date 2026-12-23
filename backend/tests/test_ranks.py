@@ -27,21 +27,20 @@ COUNTS = {
     'language:"Python" stars:>120': 30,
     "stars:>15": 9000,
     "forks:>25": 70,
-    "stars:>5000": 90,
 }
 
 
-def dev(i, login, followers, top, gained, cc=None, state=None):
-    return {"_id": i, "login": login, "name": None, "followers": followers, "top": top, "top_repo": f"{login}-repo",
+def dev(i, login, followers, gained, cc=None, state=None):
+    return {"_id": i, "login": login, "name": None, "followers": followers,
             "gained": gained, "cc": cc, "state": state, "run": 1}
 
 
 def shared():
     """The shared list: IN.16 is Maharashtra, IN.19 Karnataka."""
     database.get_db()["developers"].insert_many([
-        dev(1, "ann", 9000, 1000, 50, "IN", "16"), dev(2, "ben", 5000, 90_000, 900, "IN", "19"),
-        dev(3, "cat", 5000, 7000, -10, "US", "CA"), dev(4, "dan", 600, 6000, None),
-        dev(1234, "alice", 700, 9999, 40, "IN", "16"),  # last week's figures: never ahead of themselves
+        dev(1, "ann", 9000, 50, "IN", "16"), dev(2, "ben", 5000, 900, "IN", "19"),
+        dev(3, "cat", 5000, -10, "US", "CA"), dev(4, "dan", 600, None),
+        dev(1234, "alice", 700, 40, "IN", "16"),  # last week's figures: never ahead of themselves
     ])
     database.get_db()["github_meta"].insert_one({"_id": "developers", **READY})
 
@@ -94,7 +93,6 @@ def test_a_sync_stores_places_and_a_day_of_history(db, searches):
     # more in India between 50 followers and the list's minimum.
     assert f["country"] == {"name": "India", "rank": 5}
     assert f["region"] == {"name": "Maharashtra", "rank": 2}
-    assert out["top"] is None  # no repository with 1,000 stars
     assert out["gained"] == {"count": 40, "world": 3, "of": 3, "country": {"name": "India", "rank": 3},
                              "region": {"name": "Maharashtra", "rank": 2}}
     # Public, non-fork repositories with 10+ stars, most starred first.
@@ -105,7 +103,7 @@ def test_a_sync_stores_places_and_a_day_of_history(db, searches):
     assert out["repos"][1]["language"] is None
     assert out["account"] == {"id": 1234, "created_at": "2020-05-01T10:00:00Z", "newest_id": 5000}
     assert out["history"] == [{"day": "2026-03-15", "followers": 50, "world": 10, "users": 1000,
-                               "country": 5, "region": 2, "top": None, "repos": {"top": 401, "small": 9001}}]
+                               "country": 5, "region": 2, "repos": {"top": 401, "small": 9001}}]
     assert out["fetched_at"]
 
 
@@ -137,7 +135,7 @@ def test_ranks_are_per_account(db, searches):
     other = tenant.Tenant(ObjectId(), 2, "bob", "tok")
     with tenant.use(other):
         out = rk.get_ranks()
-        assert not any(out[k] for k in ("fetched_at", "followers", "repos", "top", "gained", "boards", "account",
+        assert not any(out[k] for k in ("fetched_at", "followers", "repos", "gained", "boards", "account",
                                         "history", "list_ready"))
         assert out["list_at"] == "2026-03-14T00:00:00+00:00"  # the list itself is everyone's
         assert rk.due()
@@ -178,21 +176,13 @@ def test_with_enough_followers_country_places_need_no_search(db, searches, monke
 def test_boards_are_the_same_list_for_everyone_with_your_row_marked(db, searches):
     rk.sync_ranks()
     boards = rk.get_ranks()["boards"]
-    assert set(boards) == {"followers", "top", "gained"} and set(boards["top"]) == {"world", "country", "region"}
+    assert set(boards) == {"followers", "gained"} and set(boards["followers"]) == {"world", "country", "region"}
     world = boards["followers"]["world"]
     assert [(r["rank"], r["login"]) for r in world] == [(1, "ann"), (2, "ben"), (2, "cat"), (4, "alice"), (5, "dan")]
     assert [r["login"] for r in world if r.get("you")] == ["alice"]
     assert [r["login"] for r in boards["gained"]["world"]] == ["ben", "ann", "alice"]  # only those who grew
-    assert boards["top"]["world"][0]["repo"] == "ben-repo"
     assert [r["login"] for r in boards["followers"]["region"]] == ["ann", "alice"]
     assert not any(r.get("you") for r in devs.board("followers"))  # the shared copy stays unmarked
-
-
-def test_your_most_starred_repository_is_ranked_against_other_peoples(db, searches):
-    db["repo_snapshots"].insert_many([{"name": "big", "stars": 5000}, {"name": "fork", "stars": 9000, "is_fork": True}])
-    rk.sync_ranks()
-    assert rk.get_ranks()["top"] == {"count": 5000, "world": 4, "of": 5, "repo": "big",
-                                     "country": {"name": "India", "rank": 2}, "region": {"name": "Maharashtra", "rank": 1}}
 
 
 def test_losing_followers_gets_no_growth_place(db, searches):
@@ -218,7 +208,7 @@ def test_growth_opens_after_the_second_refresh(db, searches):
     rk.sync_ranks()
     out = rk.get_ranks()
     assert out["followers"]["country"]["rank"] == 5 and out["gained"] is None
-    assert set(out["boards"]) == {"followers", "top"} and not rk.due()
+    assert set(out["boards"]) == {"followers"} and not rk.due()
     meta.update_one({"_id": "developers"}, {"$set": READY})
     assert rk.due()
     rk.sync_ranks()

@@ -670,8 +670,8 @@ export interface RankPlace {
   rank: number;
 }
 
-/** Followers, stars of the most starred repository, followers gained lately */
-export type RankMetric = "followers" | "top" | "gained";
+/** Followers, and followers gained lately */
+export type RankMetric = "followers" | "gained";
 
 /** A place in the shared list of developers. */
 export interface FigureRank {
@@ -695,8 +695,6 @@ export interface Ranks {
     /** Your state or province */
     region: RankPlace | null;
   } | null;
-  /** By your most starred repository; null below min_top_stars */
-  top: (FigureRank & { repo: string }) | null;
   /** By followers gained in growth_days; null without growth, or not in the shared list */
   gained: FigureRank | null;
   /** Up to three public repositories with enough stars, most starred first */
@@ -713,9 +711,8 @@ export interface Ranks {
     repos: Record<string, number>;
   }[];
   min_repo_stars: number;
-  /** What it takes to be in the shared list: followers, or stars on one repository */
+  /** The followers it takes to be in the shared list */
   min_followers: number;
-  min_top_stars: number;
   /** Days between the last two weekly updates of the list; null before the second */
   growth_days: number | null;
   /** False until the shared list has been gathered once */
@@ -734,8 +731,6 @@ export interface RankBoardRow {
   name: string | null;
   avatar_url: string | null;
   value: number;
-  /** The repository, when ranked by most starred repository */
-  repo?: string | null;
   /** This row is the signed-in account */
   you?: boolean;
 }

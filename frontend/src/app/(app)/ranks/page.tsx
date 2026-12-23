@@ -120,14 +120,6 @@ function Content({ r }: { r: Ranks }) {
         });
     }
   }
-  if (r.top)
-    tiles.push({
-      icon: Star,
-      label: "World, by top repository",
-      value: `#${comma(r.top.world)}`,
-      sub: `${r.top.repo} · ${comma(r.top.count)} stars`,
-      hint: `Your most starred repository against everyone else's, among ${comma(r.top.of)} developers with a repository of ${comma(r.min_top_stars)}+ stars.`,
-    });
   if (r.gained && r.growth_days)
     tiles.push({
       icon: TrendingUp,
@@ -212,14 +204,13 @@ const BOARD_PAGE = 10;
 
 const METRICS: { key: RankMetric; label: string; title: string; unit: string }[] = [
   { key: "followers", label: "Followers", title: "followers", unit: "followers" },
-  { key: "top", label: "Top repository", title: "most starred repository", unit: "stars on one repository" },
   { key: "gained", label: "Growth", title: "followers gained", unit: "new followers" },
 ];
 
 const SCOPES = ["world", "country", "region"] as const;
 
 /**
- * The top 100, by followers, most starred repository or followers gained, in the
+ * The top 100, by followers or followers gained, in the
  * world, your country or your state, ten a page. The lists are the same for everyone; your own place sits on
  * top: where you are in the list, or how far it is to get in.
  */
@@ -255,7 +246,6 @@ function Leaderboard({ r }: { r: Ranks }) {
   const where = scope === "world" ? "" : ` in ${names[scope]}`;
   const about = {
     followers: `Developers with ${comma(r.min_followers)}+ followers${where}`,
-    top: `Each developer's most starred repository${where}`,
     gained: `Followers gained in the last ${r.growth_days ?? 7} days${where}`,
   }[metric];
 
@@ -332,8 +322,6 @@ function Leaderboard({ r }: { r: Ranks }) {
               <span className="figure font-medium text-ink">{comma(Math.max(1, last.value - own.count + 1))}</span> more{" "}
               {unit} to enter this list
             </>
-          ) : metric === "top" ? (
-            `Ranked from ${comma(r.min_top_stars)} stars on one repository`
           ) : (
             `Ranked from ${comma(r.min_followers)} followers, when you gain some`
           )}
@@ -387,9 +375,7 @@ function BoardRow({ u, lead }: { u: RankBoardRow; lead: number }) {
         className="group min-w-0 flex-1 truncate text-[13px]"
       >
         <span className="text-ink group-hover:underline">{u.name || u.login}</span>
-        {u.repo ? (
-          <span className="ml-1.5 text-ink-3">{u.repo}</span>
-        ) : u.name && u.name !== u.login && <span className="ml-1.5 hidden text-ink-3 sm:inline">@{u.login}</span>}
+        {u.name && u.name !== u.login && <span className="ml-1.5 hidden text-ink-3 sm:inline">@{u.login}</span>}
         {u.you && (
           <span className="ml-2 rounded-full bg-indigo-lift/15 px-1.5 py-px text-[11px] font-medium text-indigo-lift">
             You
@@ -541,16 +527,6 @@ function Insights({ r }: { r: Ranks }) {
         best.day === last?.day
           ? `Your best world rank so far is today's: #${comma(best.world!)}.`
           : `Your best world rank was #${comma(best.world!)}, on ${dayLabel(best.day)}.`,
-    });
-  }
-  if (r.top) {
-    const best = r.top.region ?? r.top.country;
-    items.push({
-      key: "top",
-      icon: <MapPin className="size-3.5 text-indigo-lift" />,
-      text: best
-        ? `${r.top.repo} puts you #${comma(best.rank)} in ${best.name} by most starred repository.`
-        : `${r.top.repo} puts you #${comma(r.top.world)} in the world by most starred repository.`,
     });
   }
   if (r.account && r.account.newest_id) {
