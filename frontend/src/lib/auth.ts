@@ -819,6 +819,9 @@ export interface LiveList {
   step: string | null;
   /** 0 to 1 */
   progress: number;
+  /** Of the current step: developers, then repositories */
+  read: number;
+  expected: number | null;
   count: number | null;
   /** Which GitHub key it used last: "main", "backup" or "admin" */
   key: string | null;

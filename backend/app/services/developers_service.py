@@ -150,7 +150,8 @@ def progress(now: datetime | None = None) -> dict:
     status = ("idle" if not step else "paused" if pause and pause > now
               else "running" if lock and lock > now else "waiting")
     # The owners step reads about three times as much as the followers one.
-    within = min((s.get("read") or 0) / s["expected"], 1) if s.get("expected") else 0
+    read = (s.get("read") or 0) + (s.get("reading") or 0)
+    within = min(read / s["expected"], 1) if s.get("expected") else 0
     share = {"followers": 0.25 * within, "owners": 0.25 + 0.75 * within}.get(step, 1 if s.get("finished_at") else 0)
     done = _utc(s.get("finished_at"))
 
@@ -159,7 +160,7 @@ def progress(now: datetime | None = None) -> dict:
 
     return {
         "status": status, "step": step, "progress": min(share, 0.99) if step else share,
-        "read": s.get("read"), "expected": s.get("expected"), "count": s.get("count"), "key": s.get("key"),
+        "read": min(read, s.get("expected") or 0), "expected": s.get("expected"), "count": s.get("count"), "key": s.get("key"),
         "started_at": iso(_utc(s.get("started_at"))), "finished_at": iso(done),
         "next_at": iso(done + EVERY if done and not step else None),
         "ask_from": iso(_ask_from(s)),
@@ -202,11 +203,18 @@ def _parallel(fn: Callable, items: list) -> list:
         return [f.result() for f in futures]
 
 
-def _bands(query: str, count: str, field: str, low: int, hi: int | None) -> list[tuple[int, int | None]]:
+def _count(count: str, q: str) -> int:
+    """How many results a search has, without fetching any: 10 times as quick."""
+    kind = "USER" if count == "userCount" else "REPOSITORY"
+    return _ask(f"query($q: String!) {{ search(query: $q, type: {kind}, first: 1) {{ {count} }} }}",
+                {"q": q})["search"][count]
+
+
+def _bands(count: str, field: str, low: int, hi: int | None) -> list[tuple[int, int | None]]:
     """Split field:low..hi into ranges a search can serve whole, highest first."""
     todo, out = [(low, hi)], []
     while todo:
-        counts = _parallel(lambda b: _ask(query, {"q": _range(field, *b)})["search"][count], todo)
+        counts = _parallel(lambda b: _count(count, _range(field, *b)), todo)
         nxt = []
         for (lo, top), n in zip(todo, counts):
             if n > _BAND and lo != top:
@@ -226,10 +234,13 @@ def _range(field: str, lo: int, hi: int | None) -> str:
 
 
 def _pages(query: str, q: str) -> list[dict]:
+    """Everything a search finds. Each page moves the progress on (`reading`), so it
+    is seen moving between saves."""
     nodes, after = [], None
     while True:
         s = _ask(query, {"q": q, "after": after})["search"]
         nodes += [n for n in s["nodes"] if n]
+        _meta().update_one({"_id": "developers"}, {"$inc": {"reading": len(s["nodes"])}})
         if not s["pageInfo"]["hasNextPage"]:
             return nodes
         after = s["pageInfo"]["endCursor"]
@@ -365,18 +376,20 @@ def _gather(query: str, count: str, field: str, low: int, store: Callable, thing
     down it got."""
     def step(run: int, cursor, seconds_left):
         if cursor is None or not state().get("expected"):  # how much there is to read, for the progress
-            expected = _ask(query, {"q": _range(field, low, cursor)})["search"][count]
+            expected = _count(count, _range(field, low, cursor))
             _save(read=0, expected=expected)
             _say(f"Reading {expected:,} {things}.")
+        _save(reading=0)
         read, expected = (state().get(k) or 0 for k in ("read", "expected"))
-        bands = _bands(query, count, field, low, cursor)
-        for i in range(0, len(bands), _PARALLEL * 2):
-            some = bands[i:i + _PARALLEL * 2]
+        _say("Splitting it into small searches.")
+        bands = _bands(count, field, low, cursor)
+        for i in range(0, len(bands), _PARALLEL):
+            some = bands[i:i + _PARALLEL]
             for nodes in _parallel(lambda b: _pages(query, _range(field, *b)), some):
                 store(nodes, run)
                 read += len(nodes)
             left = some[-1][0] - 1
-            _save(cursor=left, read=read)
+            _save(cursor=left, read=read, reading=0)
             _say(f"{min(read, expected):,} of {expected:,} {things} read, down to {left + 1:,} {field}.")
             if _short(seconds_left) and left >= low:
                 return left

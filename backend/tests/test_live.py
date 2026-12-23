@@ -91,6 +91,14 @@ def test_where_the_ranks_list_is(db, fields, status, progress):
     assert (p["status"], p["progress"]) == (status, progress)
 
 
+def test_the_ranks_list_moves_with_every_page(db, monkeypatch):
+    pages = [{"nodes": [{}, {"a": 1}], "pageInfo": {"hasNextPage": i == 0, "endCursor": "x"}} for i in range(2)]
+    monkeypatch.setattr(devs, "_ask", lambda *a: {"search": pages.pop(0)})
+    db["github_meta"].insert_one({"_id": "developers", "step": "owners", "read": 6, "expected": 20})
+    devs._pages("q", "stars:1..2")
+    assert devs.progress(NOW)["read"] == 10
+
+
 def test_only_admins_see_it(client):
     assert client.get("/api/admin/live", headers=token(MEMBER, int(time.time()) - 60)).status_code == 403
     assert client.get("/api/admin/live", headers=token(ADMIN, int(time.time()) - 60)).status_code == 200

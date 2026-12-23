@@ -32,14 +32,14 @@ function since(at: string | null, now: string) {
 
 /**
  * What is running right now: every sync with its progress and log, the weekly list
- * behind ranks, and what finished lately. Asks again every 3 seconds while
+ * behind ranks, and what finished lately. Asks again every 2 seconds while
  * something runs, every 10 when nothing does, and not at all in a hidden tab.
  */
 export default function LivePage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin", "live"],
     queryFn: adminApi.live,
-    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? 3_000 : 10_000),
+    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? 2_000 : 10_000),
   });
   if (error && !data) return <FormAlert>{authMessage(error, "Couldn't load what's running.")}</FormAlert>;
   if (isLoading || !data)
@@ -234,6 +234,9 @@ function UpdateNow({ l, now }: { l: LiveList; now: string }) {
 function RanksList({ l, now }: { l: LiveList; now: string }) {
   const never = l.status === "idle" && !l.finished_at;
   const facts = [
+    l.status !== "idle" &&
+      l.expected &&
+      `${comma(l.read)} of ${comma(l.expected)} ${l.step === "owners" ? "repositories" : "developers"}`,
     l.count != null && l.status === "idle" && `${comma(l.count)} developers`,
     l.finished_at && `last finished ${relativeTime(l.finished_at)}`,
     l.next_at && `next ${formatDateTime(l.next_at)}`,
