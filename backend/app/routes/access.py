@@ -10,7 +10,7 @@ from .. import access, audit
 from ..access import AccessError
 from .. import database
 from ..auth import firebase_admin, sessions
-from ..auth.deps import require_admin, require_identity
+from ..auth.deps import require_admin, require_identity, require_owner
 
 router = APIRouter(tags=["access"])
 log = logging.getLogger(__name__)
@@ -54,6 +54,23 @@ def admin_set_plan(email: str, body: PlanBody, request: Request, admin: dict = D
         _raise(e)
     audit.record(request, admin, "plan_changed", access.normalize_email(email), PLAN_NAMES[body.plan])
     return {"status": "ok"}
+
+
+class RoleBody(BaseModel):
+    role: Literal["admin", "member"]
+
+
+@router.put("/api/admin/members/{email}/role")
+def admin_set_role(email: str, body: RoleBody, request: Request, owner: dict = Depends(require_owner)):
+    """Make someone an admin, or a member again. Works from their next request."""
+    try:
+        changed = access.set_admin(email, body.role == "admin", owner["email"])
+    except AccessError as e:
+        _raise(e)
+    if changed:
+        audit.record(request, owner, "admin_added" if body.role == "admin" else "admin_removed",
+                     access.normalize_email(email))
+    return {"changed": changed}
 
 
 class PasswordBody(BaseModel):

@@ -8,15 +8,18 @@ import {
   canChangePlan,
   PlanBadge,
   PlanPicker,
+  RoleBadge,
   subscriptionText,
   useMemberActions,
   useMembers,
 } from "@/components/admin/member-bits";
+import { AddAdmin } from "@/components/admin/add-admin";
+import { useConsole } from "@/components/admin/console";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { usePaged } from "@/components/ui/data-table";
 import { Empty } from "@/components/ui/empty";
-import { Badge, SearchInput, Skeleton } from "@/components/ui/primitives";
+import { SearchInput, Skeleton } from "@/components/ui/primitives";
 import type { Member, Plan } from "@/lib/auth";
 import { relativeTime } from "@/lib/format";
 
@@ -24,6 +27,7 @@ import { relativeTime } from "@/lib/format";
  * people with an account. Each opens their own page. */
 export default function MembersPage() {
   const { data, isLoading } = useMembers();
+  const { owner } = useConsole();
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const { setPlan } = useMemberActions(setError);
@@ -44,7 +48,12 @@ export default function MembersPage() {
       <PanelHeader
         title="Members"
         description="Everyone with an account. Anyone can sign up; give someone a plan without paying here."
-        action={<SearchInput value={query} onChange={setQuery} placeholder="Search members" />}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchInput value={query} onChange={setQuery} placeholder="Search members" />
+            {owner && <AddAdmin />}
+          </div>
+        }
       />
       <div className="space-y-4 px-6 pb-6">
         <FormAlert>{error}</FormAlert>
@@ -88,12 +97,14 @@ function MemberRow({
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-[13.5px] font-medium text-ink">{m.name || m.email}</span>
             {m.name && <span className="truncate text-[12.5px] text-ink-3">{m.email}</span>}
-            {m.role === "admin" && <Badge tone="brand">admin</Badge>}
+            <RoleBadge m={m} />
             {m.plan && <PlanBadge m={m} />}
           </div>
           <div className="text-[12.5px] text-ink-3">
             {!m.signed_up
-              ? m.granted
+              ? m.role === "admin"
+                ? "Admin, hasn't signed up yet"
+                : m.granted
                 ? "Plan given, hasn't signed up yet"
                 : "Member, hasn't signed up yet"
               : m.github_login

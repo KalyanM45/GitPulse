@@ -322,12 +322,12 @@ def tenant_for_tracked(data_id, prefer: dict | None = None) -> Tenant | None:
     users = database.get_db()["users"]
     candidates = [prefer] if prefer else []
     candidates.append(users.find_one({"_id": doc["added_by"]}))
-    # Only admins can lend their token, so only they are read (by email, which is indexed).
-    candidates += list(users.find({"email": {"$in": sorted(ADMIN_EMAILS)},
+    # Only admins can lend their token, so only they are read.
+    candidates += list(users.find({"$or": [{"email": {"$in": sorted(ADMIN_EMAILS)}}, {"role": "admin"}],
                                    "github.token_enc": {"$exists": True},
                                    "github.token_revoked_at": {"$exists": False}}))
     for u in candidates:
-        if not u or (u.get("github") or {}).get("token_revoked_at") or not access.is_admin(u.get("email", "")):
+        if not u or (u.get("github") or {}).get("token_revoked_at") or not access.is_admin_user(u):
             continue
         t = tenant_for(u)
         if t:

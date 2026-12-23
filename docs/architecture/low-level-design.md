@@ -76,7 +76,7 @@ flowchart LR
     ses --> id[require_identity<br/>verified email]
     id --> usr[require_user<br/>let in? load user row]
     usr --> ten[require_tenant<br/>GitHub connected? set tenant]
-    usr --> adm[require_admin<br/>email in ADMIN_EMAILS]
+    usr --> adm[require_admin<br/>role owner or admin]
     req --> demo[require_demo_tenant<br/>no sign-in, GET only, tenant = demo account]
 ```
 

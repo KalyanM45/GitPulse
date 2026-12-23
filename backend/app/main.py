@@ -21,6 +21,7 @@ from .routes.access import router as access_router
 from .routes.admin import router as admin_router
 from .routes.auth import router as auth_router
 from .routes.billing import router as billing_router
+from .routes.emails import router as emails_router
 from .routes.errors import router as errors_router
 from .routes.settings import router as settings_router
 from .routes.contributions import router as contributions_router
@@ -128,6 +129,7 @@ app.include_router(access_router)
 app.include_router(admin_router)
 app.include_router(tracked_router)
 app.include_router(errors_router)
+app.include_router(emails_router)
 app.include_router(billing_router)
 app.include_router(settings_router)
 _protected = [Depends(require_tenant)]

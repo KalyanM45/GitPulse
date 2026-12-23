@@ -8,6 +8,12 @@ export function actionText(a: AdminAction): string {
       return `Signed in to the console${a.detail ? ` ${a.detail}` : ""}`;
     case "plan_changed":
       return `Changed the plan of ${who} to ${a.detail}`;
+    case "admin_added":
+      return `Made ${who} an admin`;
+    case "admin_removed":
+      return `Removed ${who} as an admin`;
+    case "email_sent":
+      return `Emailed ${who}: ${a.detail}`;
     case "password_set":
       return `Set a new password for ${who}`;
     case "password_reset_sent":

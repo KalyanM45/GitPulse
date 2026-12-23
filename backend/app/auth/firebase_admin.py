@@ -165,6 +165,28 @@ def mark_email_verified(firebase_uid: str, email: str, set_email: bool = False) 
     raise AdminError(502, "firebase_admin_failed", "Couldn't finish signing in. Please try again.")
 
 
+def email_link(kind: str, email: str, firebase_sends: bool = False) -> str | None:
+    """The link for a VERIFY_EMAIL or PASSWORD_RESET email, to send ourselves; with
+    `firebase_sends`, Firebase emails it instead. None when there's no such account."""
+    key = _load_key()
+    if key is None:
+        raise AdminError(503, "email_unavailable", "The Firebase admin key isn't set.")
+    project = config.FIREBASE_PROJECT_ID or key.get("project_id")
+    try:
+        r = requests.post(
+            f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:sendOobCode",
+            json={"requestType": kind, "email": email, **({} if firebase_sends else {"returnOobLink": True})},
+            headers={"Authorization": f"Bearer {_access_token(key)}"}, timeout=10)
+    except requests.RequestException:
+        raise AdminError(502, "firebase_admin_failed", "Couldn't reach Firebase. Try again.")
+    if r.status_code == 200:
+        return r.json().get("oobLink", "")
+    if "EMAIL_NOT_FOUND" in r.text or "USER_NOT_FOUND" in r.text:
+        return None
+    log.error("Firebase didn't make a %s link: %s %s", kind, r.status_code, r.text[:200])
+    raise AdminError(502, "firebase_admin_failed", "Couldn't send the email. Try again.")
+
+
 def delete_user(firebase_uid: str) -> None:
     """Delete an account's sign-in. Fine if it's already gone."""
     key = _load_key()

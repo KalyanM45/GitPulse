@@ -1,11 +1,12 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, KeyRound, LogOut } from "lucide-react";
+import { ArrowLeft, Check, KeyRound, LogOut, Mail, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { actionText } from "@/components/admin/actions";
+import { useConsole } from "@/components/admin/console";
 import {
   Avatar,
   canChangePlan,
@@ -15,6 +16,7 @@ import {
   PlanPicker,
   subscriptionText,
   useMemberActions,
+  RoleBadge,
 } from "@/components/admin/member-bits";
 import { problemTitle, SOURCE_LABEL } from "@/components/admin/problems";
 import { SessionState } from "@/components/admin/session-bits";
@@ -64,10 +66,17 @@ function Loaded({ d }: { d: MemberDetail }) {
           <h1 className="text-[20px] font-semibold break-words text-ink">{m.name || m.email}</h1>
           <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-3">
             {m.name && <span className="break-all">{m.email}</span>}
-            {m.role === "admin" && <Badge tone="brand">admin</Badge>}
+            <RoleBadge m={m} />
             <PlanBadge m={m} />
           </div>
         </div>
+        {m.signed_up && (
+          <Button asChild variant="secondary" size="sm" className="ml-auto shrink-0 gap-1.5">
+            <Link href={`/admin/emails?to=${encodeURIComponent(m.email)}`}>
+              <Mail className="size-3.5" /> Email
+            </Link>
+          </Button>
+        )}
       </div>
 
       <Steps d={d} />
@@ -307,7 +316,8 @@ function Account({ d }: { d: MemberDetail }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const { setPlan } = useMemberActions(setError);
+  const { setPlan, setRole } = useMemberActions(setError);
+  const { owner } = useConsole();
   const [confirm, confirmDialog] = useConfirm();
   const done = (message: string) => {
     setError("");
@@ -356,6 +366,49 @@ function Account({ d }: { d: MemberDetail }) {
                 loading={setPlan.isPending}
               >
                 Move plan to @{m.github_login}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {owner && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-ink">Admin access</p>
+              <p className="text-[12.5px] leading-relaxed text-ink-3">
+                {m.owner
+                  ? "An owner. Set when GitPulse is deployed, so it can't be changed here."
+                  : m.role === "admin"
+                    ? "Can use this console: members, plans, passwords and sessions."
+                    : "A regular member. Can't open this console."}
+              </p>
+            </div>
+            {!m.owner && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="gap-1.5"
+                loading={setRole.isPending}
+                onClick={async () => {
+                  const making = m.role !== "admin";
+                  const ok = await confirm({
+                    title: making ? "Make them an admin?" : "Remove admin access?",
+                    body: making
+                      ? `${m.email} will be able to open this console, see every member, and change plans and passwords.`
+                      : `${m.email} will lose this console right away. Their own account and data stay.`,
+                    confirm: making ? "Make admin" : "Remove admin",
+                    danger: !making,
+                  });
+                  if (!ok) return;
+                  setError("");
+                  setRole.mutate(
+                    { email: m.email, role: making ? "admin" : "member" },
+                    { onSuccess: () => setNotice(making ? `${m.email} is an admin now.` : `${m.email} is no longer an admin.`) },
+                  );
+                }}
+              >
+                {!setRole.isPending && <ShieldCheck className="size-3.5" />}
+                {m.role === "admin" ? "Remove admin" : "Make admin"}
               </Button>
             )}
           </div>

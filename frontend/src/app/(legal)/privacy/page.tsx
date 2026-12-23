@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Activity, Bug, Cloud, Database, Eye, Github, Globe, KeyRound, Link2, ShieldCheck, Trash2, User, Users } from "lucide-react";
+import { Activity, Bug, Cloud, Database, Eye, Github, Globe, KeyRound, Link2, Mail, ShieldCheck, Trash2, User, Users } from "lucide-react";
 import { Email, Facts, Highlights, LegalPage, Out, Section, Sections } from "@/components/legal/prose";
 import { OPERATOR } from "@/lib/legal";
 
@@ -13,6 +13,7 @@ const COMPANIES = [
   { icon: Cloud, name: "Amazon Web Services", what: "Server" },
   { icon: Database, name: "MongoDB Atlas", what: "Database" },
   { icon: Globe, name: "Vercel", what: "Website, visitor counts" },
+  { icon: Mail, name: "Resend", what: "Sending emails" },
 ];
 
 export default function PrivacyPage() {
@@ -33,6 +34,7 @@ export default function PrivacyPage() {
               { icon: KeyRound, name: "GitHub connection", note: "until you disconnect", what: "Your access token, stored encrypted. Your GitHub username, ID and picture stay with your account." },
               { icon: Github, name: "GitHub data", note: "until you delete your account", what: "Profile, followers, following, repositories (private ones too), traffic, stars, contributions, and titles of open issues and pull requests. Never your code." },
               { icon: Activity, name: "Usage", note: "until you delete your account", what: "Sign-ins, time spent, IP address, browser and device, and a random ID for your browser." },
+              { icon: Mail, name: "Emails", note: "until you delete your account", what: "Which emails we sent you, and when. Every email that isn't about your sign-in has a link to stop them." },
               { icon: Bug, name: "Errors and syncs", note: "90 days", what: "Problems you ran into and when your data synced." },
               { icon: Link2, name: "Shared-page visits", note: "until the page is removed", what: "The same usage details when you open a private shared link." },
             ]}
@@ -58,7 +60,7 @@ export default function PrivacyPage() {
           <p>These companies handle data for us, sometimes outside your country:</p>
           <ul className="grid gap-px overflow-hidden rounded-panel border border-hairline bg-hairline sm:grid-cols-2">
             {COMPANIES.map(({ icon: Icon, name, what }) => (
-              <li key={name} className="flex items-center gap-3.5 bg-surface px-4 py-3.5 sm:px-5">
+              <li key={name} className="flex items-center gap-3.5 bg-surface px-4 py-3.5 sm:px-5 sm:last:odd:col-span-2">
                 <Icon className="size-4 shrink-0 text-indigo-lift" aria-hidden />
                 <span className="text-[13.5px] font-medium text-ink">{name}</span>
                 <span className="ml-auto text-right text-[12.5px] text-ink-3">{what}</span>

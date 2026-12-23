@@ -15,7 +15,7 @@ export function useMembers() {
   return useQuery({ queryKey: ["admin", "members"], queryFn: adminApi.members });
 }
 
-/** Give a plan, shared by the member rows and the member page. */
+/** Give a plan or admin rights, shared by the member rows and the member page. */
 export function useMemberActions(setError: (msg: string) => void) {
   const qc = useQueryClient();
   const setPlan = useMutation({
@@ -23,13 +23,22 @@ export function useMemberActions(setError: (msg: string) => void) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
     onError: (e) => setError(authMessage(e)),
   });
-  return { setPlan };
+  const setRole = useMutation({
+    mutationFn: ({ email, role }: { email: string; role: Member["role"] }) => adminApi.setRole(email, role),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
+    onError: (e) => setError(authMessage(e)),
+  });
+  return { setPlan, setRole };
 }
 
 // Admins are always Pro Max; a paying member keeps their paid plan whatever is set here.
 export const canChangePlan = (m: Member) => m.role !== "admin" && !m.paid;
 
-export function Avatar({ m, size = 32 }: { m: Member; size?: number }) {
+export function RoleBadge({ m }: { m: Member }) {
+  return m.role === "admin" ? <Badge tone="brand">{m.owner ? "owner" : "admin"}</Badge> : null;
+}
+
+export function Avatar({ m, size = 32 }: { m: Pick<Member, "avatar_url" | "name" | "email">; size?: number }) {
   return m.avatar_url ? (
     <Image
       src={sizedAvatar(m.avatar_url, size)}

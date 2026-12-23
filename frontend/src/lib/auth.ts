@@ -367,11 +367,40 @@ async function apiCall<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+const jsonBody = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/**
+ * Ask GitPulse to send an account email; false when it isn't set up to, and
+ * Firebase should send its own.
+ */
+async function sentByUs(path: string, body?: unknown): Promise<boolean> {
+  try {
+    await apiCall(path, body ? jsonBody(body) : { method: "POST" });
+    return true;
+  } catch (e) {
+    if (e instanceof AuthApiError && e.code !== "too_many_attempts") return false;
+    throw e;
+  }
+}
+
+/** The "Stop these emails" link: it says who, so there's no sign-in. */
+export const emailApi = {
+  stop: (token: string) => apiCall<{ stopped: boolean }>(`/api/email/stop?t=${encodeURIComponent(token)}`, { method: "POST" }),
+  resume: (token: string) =>
+    apiCall<{ stopped: boolean }>(`/api/email/resume?t=${encodeURIComponent(token)}`, { method: "POST" }),
+};
+
 // ── Access and members ──────────────────────────────────────────────────────
 
 export interface Member {
   email: string;
   role: "admin" | "member";
+  /** An admin set at deploy, who can't be removed here and who chooses the others */
+  owner: boolean;
   signed_up: boolean;
   /** An admin can type in a new password for them */
   can_set_password: boolean;
@@ -511,6 +540,8 @@ export interface AdminMetrics {
 export interface ConsoleSession {
   email: string;
   name: string;
+  /** Owners choose the other admins */
+  owner: boolean;
   /** When it runs out (ISO) */
   until: string;
   /** The app's address, when the console is on a different site */
@@ -550,6 +581,62 @@ export interface ProblemEvent {
   browser: string | null;
   status: number | null;
   trace: string[];
+  at: string;
+}
+
+export type EmailStage = "connect" | "reconnect" | "first_sync" | "quiet" | "active";
+
+export interface EmailPerson {
+  email: string;
+  name: string;
+  admin: boolean;
+  stage: EmailStage;
+  joined_at: string | null;
+  last_seen_at: string | null;
+  github_login: string | null;
+  avatar_url: string | null;
+  /** The last thing that went wrong for them in the past 30 days */
+  problem: { source: string; what: string; at: string } | null;
+  last_email: { subject: string; at: string } | null;
+  /** They asked not to get these emails */
+  opted_out: boolean;
+}
+
+export interface EmailDraft {
+  template: string;
+  subject: string;
+  heading: string;
+  message: string;
+  button: string;
+  /** A page of the app ("/connect") or an https address */
+  link: string;
+}
+
+export interface EmailTemplate extends Omit<EmailDraft, "template"> {
+  id: string;
+  name: string;
+  about: string;
+  group: EmailStage | "issue" | "all";
+}
+
+export interface EmailsPage {
+  /** The Resend key and sender address are set */
+  ready: boolean;
+  from: string | null;
+  reply_to: string | null;
+  max_per_send: number;
+  people: EmailPerson[];
+  templates: EmailTemplate[];
+}
+
+export interface SentEmail {
+  id: string;
+  email: string;
+  subject: string;
+  template: string;
+  by: string;
+  status: "sending" | "sent" | "failed";
+  error: string | null;
   at: string;
 }
 
@@ -675,6 +762,23 @@ export const adminApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ plan }),
     }),
+  setRole: (email: string, role: Member["role"]) =>
+    apiCall<{ changed: boolean }>(`/api/admin/members/${encodeURIComponent(email)}/role`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role }),
+    }),
+  emails: () => apiCall<EmailsPage>("/api/admin/emails"),
+  emailLog: (page: number) => apiCall<Paged<SentEmail>>(`/api/admin/emails/log?page=${page}`),
+  previewEmail: (draft: EmailDraft, name: string) =>
+    apiCall<{ subject: string; html: string }>("/api/admin/emails/preview", jsonBody({ draft, name })),
+  testEmail: (draft: EmailDraft) => apiCall<{ to: string }>("/api/admin/emails/test", jsonBody({ draft })),
+  /** `sendId` stays the same when a send is tried again, so nobody gets it twice. */
+  sendEmail: (sendId: string, draft: EmailDraft, emails: string[]) =>
+    apiCall<{ sent: number; skipped: { email: string; why: string }[] }>(
+      "/api/admin/emails/send",
+      jsonBody({ send_id: sendId, draft, emails }),
+    ),
   overview: () => apiCall<AdminOverview>("/api/admin/overview"),
   /** Who's online, sessions, time spent; days and hours in this browser's time zone. */
   insights: (days: number, includeAdmins: boolean, includeShared = false) =>
@@ -890,7 +994,7 @@ export const authApi = {
   signUp: async (email: string, password: string, name: string) => {
     const cred = await createUserWithEmailAndPassword(firebaseAuth(), email.trim(), password);
     if (name.trim()) await updateProfile(cred.user, { displayName: name.trim() }).catch(() => undefined);
-    await sendEmailVerification(cred.user);
+    if (!(await sentByUs("/api/auth/email/verification"))) await sendEmailVerification(cred.user);
     return cred.user;
   },
 
@@ -980,11 +1084,14 @@ export const authApi = {
 
   resendVerification: async () => {
     const user = firebaseAuth().currentUser;
-    if (user) await sendEmailVerification(user);
+    if (user && !(await sentByUs("/api/auth/email/verification"))) await sendEmailVerification(user);
   },
 
-  /** Firebase replies the same whether or not the email has an account. */
-  sendPasswordReset: (email: string) => sendPasswordResetEmail(firebaseAuth(), email.trim()),
+  /** The answer is the same whether or not the email has an account. */
+  sendPasswordReset: async (email: string) => {
+    if (!(await sentByUs("/api/auth/email/reset", { email: email.trim() })))
+      await sendPasswordResetEmail(firebaseAuth(), email.trim());
+  },
 
   /**
    * End this device's session on the server first, so a copy of its token stops

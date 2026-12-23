@@ -67,6 +67,14 @@ ADMIN_APP_URL = os.getenv("ADMIN_APP_URL", "").strip().rstrip("/")
 CONTACT_EMAIL = (os.getenv("CONTACT_EMAIL", "").strip()
                  or next((e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()), ""))
 
+# ── Email (Resend) ──
+# Emails from the admin console, verification and password resets. EMAIL_FROM is an
+# address on a domain verified in Resend. Without all three, Firebase sends the account
+# emails and the console can only preview.
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+EMAIL_FROM = os.getenv("EMAIL_FROM", "").strip()
+EMAIL_REPLY_TO = os.getenv("EMAIL_REPLY_TO", "").strip()  # where replies go
+
 # Encrypts users' GitHub tokens at rest. Any long random string; MUST stay the same
 # once set (changing it makes every stored token unreadable, so users would have to
 # reconnect GitHub).

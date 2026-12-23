@@ -53,7 +53,7 @@ def public(user: dict) -> dict | None:
 
 
 def request(user: dict) -> dict:
-    if access.is_admin(user.get("email", "")):
+    if access.is_admin_user(user):
         raise DeletionError(409, "admin_account", "This is an admin account, so it can't be deleted here.")
     if _paying(user):
         raise DeletionError(409, "subscription_active",
@@ -109,9 +109,10 @@ def _erase(user: dict) -> None:
         db["usage_totals"].delete_one({"_id": uid})
     if email:
         db["error_events"].delete_many({"email": email})
-        for name in ("pro_grants", "invites", "access_requests"):
+        for name in ("pro_grants", "admin_invites", "invites", "access_requests"):
             db[name].delete_one({"_id": email})
         db["access_requests"].delete_many({"email": email})
+        db["email_log"].delete_many({"email": email})
         # What admins did stays on record, without saying to whom.
         db["admin_actions"].update_many({"target": email}, {"$set": {"target": "deleted account"}})
     db["sync_runs"].update_many({"started_by": user["_id"]}, {"$unset": {"started_by": ""}})

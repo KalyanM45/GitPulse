@@ -141,6 +141,10 @@ def ensure_indexes() -> None:
     db["admin_actions"].create_index([("at", -1)])
     db["admin_actions"].create_index([("target", 1), ("at", -1)])
 
+    # Emails sent from the console, newest first; one person's go with their account.
+    db["email_log"].create_index([("at", -1)])
+    db["email_log"].create_index("email")
+
     # ── Rate limits ──
     db["rate_limits"].create_index("expires_at", expireAfterSeconds=0)
 
@@ -174,6 +178,7 @@ def ensure_user_indexes() -> None:
     users.create_index("firebase_uid", unique=True, sparse=True)
     # One account per email: plans, admin tools and billing all look people up by it.
     users.create_index("email", unique=True)
+    users.create_index("role")
     # Several users may now connect one GitHub account (they share its data), so
     # the old one-user-per-GitHub-account index goes.
     old = users.index_information().get("github.id_1")

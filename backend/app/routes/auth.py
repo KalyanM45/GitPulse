@@ -47,7 +47,7 @@ def _me(user: dict) -> dict:
         "sync": sync_runner.job_status(account_id(user)),
         # Set once any sync has completed: the dashboard has something to show.
         "last_synced_at": _last_synced_at(user),
-        "is_admin": access.is_admin(user.get("email", "")),
+        "is_admin": access.is_admin_user(user),
         "billing": public_billing(user),
         # Chosen in Settings (an IANA zone such as "America/New_York"); null = the browser's own.
         "timezone": user.get("timezone"),

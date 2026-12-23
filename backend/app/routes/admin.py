@@ -44,6 +44,8 @@ def _origin(url: str) -> str:
 
 def _console_info(admin: dict, until: datetime) -> dict:
     return {"email": admin.get("email", ""), "name": admin.get("name", ""), "until": _iso(until),
+            # Owners choose the other admins.
+            "owner": access.is_owner(admin.get("email", "")),
             # The app's address, for links out of the console, when it's a different site.
             "app_url": config.APP_URL if config.ADMIN_APP_URL else None}
 

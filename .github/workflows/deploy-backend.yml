@@ -7,7 +7,8 @@
 # addresses of the app and the admin console) and holds two secrets (docs/developer/environments.md):
 #   AWS_DEPLOY_ROLE_ARN  the role from infra/github-deploy-role.yaml
 #   SAMCONFIG            a whole samconfig.toml for that environment ([default.*])
-# and optionally ADMIN_EMAILS (comma-separated), used instead of SAMCONFIG's AdminEmails.
+# and optionally RESEND_API_KEY (with the variables EMAIL_FROM and EMAIL_REPLY_TO)
+# and ADMIN_EMAILS (comma-separated), used instead of SAMCONFIG's AdminEmails.
 name: Deploy backend
 
 on:
@@ -58,11 +59,14 @@ jobs:
             exit 1
           fi
 
-      - name: Set the site addresses
-        # Optional. Not secrets, so they're variables and SAMCONFIG stays as it is.
+      - name: Set the site addresses and email
+        # All optional, so SAMCONFIG stays as it is. Only the Resend key is a secret.
         env:
           ADMIN_APP_URL: ${{ vars.ADMIN_APP_URL }}
           APP_URL: ${{ vars.APP_URL }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          EMAIL_REPLY_TO: ${{ vars.EMAIL_REPLY_TO }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
           set_param() {
             if [ -z "$2" ]; then return 0; fi
@@ -74,6 +78,9 @@ jobs:
           }
           set_param AdminAppUrl "$ADMIN_APP_URL"
           set_param AppUrl "$APP_URL"
+          set_param EmailFrom "$EMAIL_FROM"
+          set_param EmailReplyTo "$EMAIL_REPLY_TO"
+          set_param ResendApiKey "$RESEND_API_KEY"
 
       - name: Set the admins
         # Optional: replaces SAMCONFIG's AdminEmails. A secret so the logs hide it.

@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Github,
   LogOut,
+  Mail,
   MonitorSmartphone,
   ScrollText,
   Share2,
@@ -45,6 +46,12 @@ const SECTIONS = [
     label: "Members",
     icon: UserCheck,
     description: "Everyone with an account. Open someone to see how their connection and syncs are doing.",
+  },
+  {
+    href: "/admin/emails",
+    label: "Emails",
+    icon: Mail,
+    description: "Write to members about where they are: not connected yet, stuck, back after a problem, or just news.",
   },
   {
     href: "/admin/sessions",
