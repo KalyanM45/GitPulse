@@ -1145,8 +1145,16 @@ export const authApi = {
         throw e;
       }
     }
+    // Firebase now calls the email unverified, though GitHub vouched for it. If this
+    // fails, /verify-email tries again.
+    await authApi.restoreVerified().catch(() => false);
     await user.reload();
+    await user.getIdToken(true);
   },
+
+  /** True when this account's email was verified before, and is marked so again. */
+  restoreVerified: async () =>
+    (await apiCall<{ verified: boolean }>("/api/auth/email/restore", { method: "POST" })).verified,
 
   /**
    * Sign in with an email, or a GitHub username, and the password. A username is
@@ -1182,13 +1190,13 @@ export const authApi = {
     if (user && !(await sentByUs("/api/auth/email/verification"))) await sendEmailVerification(user);
   },
 
-  /** The answer is the same whether or not the email has an account. */
   /** The code from a link in our emails; each works once. */
   confirmEmail: (code: string) => applyActionCode(firebaseAuth(), code),
   /** Whose password this code resets. */
   checkResetCode: (code: string) => verifyPasswordResetCode(firebaseAuth(), code),
   resetPassword: (code: string, password: string) => confirmPasswordReset(firebaseAuth(), code, password),
 
+  /** The answer is the same whether or not the email has an account. */
   sendPasswordReset: async (email: string) => {
     if (!(await sentByUs("/api/auth/email/reset", { email: email.trim() })))
       await sendPasswordResetEmail(firebaseAuth(), email.trim());
