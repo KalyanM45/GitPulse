@@ -165,3 +165,33 @@ def test_the_backup_key_is_used_only_when_github_refuses_the_main_one(github, mo
     assert devs._tenant().github_token == "backup"
     refused["backup"] = True
     assert devs._tenant() is None and devs.run() == {"developers": "no token"}
+
+
+@pytest.mark.parametrize("fields, answer", [
+    ({}, "started"),                                                                        # never gathered
+    ({"step": "owners"}, "started"),                                                        # waiting for its next run
+    ({"step": "owners", "lock_until": NOW + timedelta(minutes=9)}, "running"),
+    ({"step": "owners", "lock_until": NOW + timedelta(minutes=9), "paused_until": NOW + timedelta(minutes=9)}, "paused"),
+    ({"finished_at": NOW - timedelta(hours=3)}, "too_soon"),
+    ({"finished_at": NOW - timedelta(days=2)}, "started"),
+])
+def test_an_admin_can_ask_for_an_update(github, monkeypatch, fields, answer):
+    from app.services import sync_runner
+
+    monkeypatch.setattr(sync_runner, "start_developers", lambda: "started")
+    database.get_db()["github_meta"].insert_one({"_id": "developers", **fields})
+    assert devs.ask() == answer
+    if answer == "started":
+        assert devs.due()
+
+
+def test_an_early_update_keeps_counting_growth_from_the_same_start(github):
+    before = NOW - timedelta(days=9)
+    database.get_db()["developers"].insert_one({"_id": 1, "login": "p1", "followers": 650, "base": 600, "run": 5})
+    database.get_db()["github_meta"].insert_one({"_id": "developers", "asked": True, "run": 5, "before": before,
+        "started_at": NOW - timedelta(days=2, minutes=9), "finished_at": NOW - timedelta(days=2)})
+    run = devs._claim(NOW)["run"]
+    devs._store([{"databaseId": 1, "login": "p1", "location": "India", "followers": {"totalCount": 700}}], run)
+    assert devs.one(1)["gained"] == 100  # since the 600, not the 650
+    s = devs.state()
+    assert s["early"] and not s["asked"] and devs._utc(s["before"]).date() == before.date()

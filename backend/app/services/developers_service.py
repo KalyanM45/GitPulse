@@ -49,6 +49,7 @@ _BAND = 900
 _PARALLEL = 2                  # searches at once: at 4, GitHub asks for pauses
 _COOL_OFF = 300                # seconds to stay away when GitHub says "too much", at least
 _LOG_SIZE = 40
+_ASK_AGAIN = timedelta(days=1)  # between a finished update and one an admin asks for
 _AFTER_ERROR = timedelta(minutes=30)  # any other failure: not again on the next 5-minute tick
 _STEPS = ("followers", "owners")
 
@@ -160,6 +161,7 @@ def progress(now: datetime | None = None) -> dict:
         "read": s.get("read"), "expected": s.get("expected"), "count": s.get("count"), "key": s.get("key"),
         "started_at": iso(_utc(s.get("started_at"))), "finished_at": iso(done),
         "next_at": iso(done + EVERY if done and not step else None),
+        "ask_from": iso(_ask_from(s)),
         "paused_until": iso(pause) if status == "paused" else None,
         "log": [{"at": iso(_utc(r["at"])), "text": r["text"]} for r in s.get("log") or []],
     }
@@ -234,15 +236,17 @@ def _pages(query: str, q: str) -> list[dict]:
 
 def _store(users: list[dict], run: int) -> None:
     """Store people a search found. The same person can come up many times in a run
-    (each popular repository of theirs): `base` stays what it was before the run."""
+    (each popular repository of theirs): `base` stays what it was before the run, and
+    through a run that started early."""
     found = {u["databaseId"]: u for u in users if u.get("databaseId")}
     if not found:
         return
     old = {d["_id"]: d for d in _col().find({"_id": {"$in": list(found)}}, {"followers": 1, "base": 1, "run": 1})}
+    early = bool(state().get("early"))
     ops = []
     for gid, u in found.items():
         p, was, now = place(u.get("location")), old.get(gid), u["followers"]["totalCount"]
-        base = None if was is None else was.get("base") if was.get("run") == run else was.get("followers")
+        base = None if was is None else was.get("base") if early or was.get("run") == run else was.get("followers")
         ops.append(UpdateOne({"_id": gid}, {"$set": {
             "login": u["login"], "name": u.get("name") or None, "followers": now, "base": base,
             "gained": None if base is None else now - base, "cc": p.country, "state": p.state, "run": run}}, upsert=True))
@@ -273,16 +277,19 @@ def due(now: datetime | None = None) -> bool:
         return False
     if s.get("step"):  # started and not finished: carry on
         return True
-    return not s.get("finished_at") or now - _utc(s["finished_at"]) >= EVERY
+    return bool(s.get("asked")) or not s.get("finished_at") or now - _utc(s["finished_at"]) >= EVERY
 
 
 def _claim(now: datetime) -> dict | None:
     if not due(now):
         return None
     s = state()
+    # Asked for before its week is up: growth keeps counting from where it did.
+    early = bool(s.get("asked") and s.get("finished_at") and now - _utc(s["finished_at"]) < EVERY)
     fresh = {} if s.get("step") else {
+        "asked": False, "early": early,
         "run": int(now.timestamp()), "step": _STEPS[0], "cursor": None, "started_at": now, "log": [],
-        "before": s.get("started_at") if s.get("finished_at") else None}
+        "before": s.get("before") if early else s.get("started_at") if s.get("finished_at") else None}
     _meta().update_one({"_id": "developers"}, {"$setOnInsert": {"lock_until": None}}, upsert=True)
     got = _meta().update_one({"_id": "developers", "lock_until": s.get("lock_until")},
                              {"$set": {**fresh, "lock_until": now + _LOCK, "paused_until": None}})
@@ -389,6 +396,28 @@ def dispatch() -> str:
 
     if not due():
         return "not due"
+    return sync_runner.start_developers()
+
+
+def _ask_from(s: dict) -> datetime | None:
+    """When an admin may ask for an update; None = any time (one that is only
+    waiting for its next run can always be hurried along)."""
+    return None if s.get("step") or not s.get("finished_at") else _utc(s["finished_at"]) + _ASK_AGAIN
+
+
+def ask() -> str:
+    """An admin wants an update now. "started", or why not: "running", "paused"
+    (GitHub asked us to wait), "too_soon" or "no worker"."""
+    from . import sync_runner
+
+    now, s = _now(), state()
+    if s.get("lock_until") and _utc(s["lock_until"]) > now:
+        return "paused" if s.get("paused_until") else "running"
+    allowed = _ask_from(s)
+    if allowed and allowed > now:
+        return "too_soon"
+    if allowed:
+        _meta().update_one({"_id": "developers"}, {"$set": {"asked": True}})
     return sync_runner.start_developers()
 
 

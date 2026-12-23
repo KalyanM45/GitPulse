@@ -22,6 +22,7 @@ from ..auth import firebase_admin, sessions
 from ..auth.crypto import decrypt
 from ..auth.deps import require_admin, require_admin_identity, require_session
 from ..auth.sessions import aware
+from ..services import developers_service
 
 router = APIRouter(tags=["admin"])
 log = logging.getLogger(__name__)
@@ -103,6 +104,25 @@ def live_now(admin: dict = Depends(require_admin)):
     """What is running right now: syncs with their progress and log, followers
     checks, Year in Pulse, the weekly list behind ranks, and what finished lately."""
     return live.snapshot()
+
+
+_NOT_STARTED = {
+    "running": (409, "It's already updating."),
+    "paused": (409, "GitHub asked us to wait. It carries on by itself."),
+    "too_soon": (429, "It was updated in the last 24 hours. Try again later."),
+    "no worker": (503, "The sync worker isn't set up here."),
+}
+
+
+@router.post("/api/admin/live/ranks-list")
+def update_ranks_list(request: Request, admin: dict = Depends(require_admin)):
+    """Update the shared list behind ranks now, instead of waiting for its week."""
+    result = developers_service.ask()
+    if result in _NOT_STARTED:
+        status, message = _NOT_STARTED[result]
+        raise HTTPException(status, {"code": result.replace(" ", "_"), "message": message})
+    audit.record(request, admin, "ranks_list_updated")
+    return {"ok": True}
 
 
 @router.get("/api/admin/activity")

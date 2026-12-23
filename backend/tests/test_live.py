@@ -94,3 +94,15 @@ def test_where_the_ranks_list_is(db, fields, status, progress):
 def test_only_admins_see_it(client):
     assert client.get("/api/admin/live", headers=token(MEMBER, int(time.time()) - 60)).status_code == 403
     assert client.get("/api/admin/live", headers=token(ADMIN, int(time.time()) - 60)).status_code == 200
+
+
+def test_only_admins_can_start_the_ranks_list(client, monkeypatch):
+    from app.services import sync_runner
+
+    monkeypatch.setattr(sync_runner, "start_developers", lambda: "started")
+    url, now = "/api/admin/live/ranks-list", int(time.time()) - 60
+    assert client.post(url, headers=token(MEMBER, now)).status_code == 403
+    assert client.post(url, headers=token(ADMIN, now)).json() == {"ok": True}
+    database.get_db()["github_meta"].insert_one({"_id": "developers", "finished_at": NOW})
+    r = client.post(url, headers=token(ADMIN, now))
+    assert r.status_code == 429 and r.json()["detail"]["code"] == "too_soon"

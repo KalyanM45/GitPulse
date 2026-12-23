@@ -1,9 +1,11 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { progressOf, waitLabel } from "@/components/shell/sync-progress";
+import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { EmptyState, Skeleton } from "@/components/ui/primitives";
 import { adminApi, authMessage, type LiveList, type LiveLog, type LiveNow, type LiveSync } from "@/lib/auth";
@@ -184,6 +186,51 @@ const LIST_STATUS: Record<LiveList["status"], string> = {
 };
 const KEY: Record<string, string> = { main: "main key", backup: "backup key", admin: "an admin's connection" };
 
+/** Starts the weekly update now. Off while it runs, and for a day after it finished. */
+function UpdateNow({ l, now }: { l: LiveList; now: string }) {
+  const qc = useQueryClient();
+  const [asked, setAsked] = useState(false);
+  const [problem, setProblem] = useState("");
+  // The worker takes a few seconds to pick it up: wait for that, not forever.
+  useEffect(() => {
+    if (!asked) return;
+    if (l.status === "running") return setAsked(false);
+    const again = setInterval(() => qc.invalidateQueries({ queryKey: ["admin", "live"] }), 2_000);
+    const stop = setTimeout(() => {
+      setAsked(false);
+      setProblem("It hasn't started yet. It's tried again within 5 minutes.");
+    }, 30_000);
+    return () => {
+      clearInterval(again);
+      clearTimeout(stop);
+    };
+  }, [asked, l.status, qc]);
+
+  if (l.status === "running" || l.status === "paused") return null;
+  const early = l.ask_from != null && new Date(l.ask_from) > new Date(now);
+  const start = async () => {
+    setProblem("");
+    setAsked(true);
+    try {
+      await adminApi.updateRanksList();
+    } catch (e) {
+      setAsked(false);
+      setProblem(authMessage(e, "Couldn't start it. Please try again."));
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button variant="secondary" size="sm" className="gap-2" onClick={start} loading={asked} disabled={asked || early}>
+        {!asked && <RefreshCw className="size-3.5" />}
+        {asked ? "Starting…" : l.status === "waiting" ? "Carry on now" : "Update now"}
+      </Button>
+      <span role="status" className={cn("text-[12.5px]", problem ? "text-negative" : "text-ink-3")}>
+        {problem || (early ? `Can be updated again from ${formatDateTime(l.ask_from!)}` : "")}
+      </span>
+    </div>
+  );
+}
+
 function RanksList({ l, now }: { l: LiveList; now: string }) {
   const never = l.status === "idle" && !l.finished_at;
   const facts = [
@@ -205,6 +252,7 @@ function RanksList({ l, now }: { l: LiveList; now: string }) {
         </div>
         {!never && <Bar value={l.progress} label="Ranks list" still={l.status !== "running"} />}
         <Log rows={l.log} label="Log of the ranks list" />
+        <UpdateNow l={l} now={now} />
       </div>
     </Panel>
   );

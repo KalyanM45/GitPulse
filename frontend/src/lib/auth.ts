@@ -826,6 +826,8 @@ export interface LiveList {
   finished_at: string | null;
   next_at: string | null;
   paused_until: string | null;
+  /** When an admin may ask for an update; null = any time */
+  ask_from: string | null;
   log: LiveLog[];
 }
 
@@ -874,6 +876,7 @@ export const adminApi = {
     }),
   /** What is running right now (Live page) */
   live: () => apiCall<LiveNow>("/api/admin/live"),
+  updateRanksList: () => apiCall<{ ok: boolean }>("/api/admin/live/ranks-list", { method: "POST" }),
   activity: (page: number) => apiCall<Paged<AdminAction>>(`/api/admin/activity?page=${page}`),
   member: (email: string) => apiCall<MemberDetail>(`/api/admin/members/${encodeURIComponent(email)}`),
   /** Firebase emails the reset link; the activity log is told it was sent. */
