@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from .. import access, database, unfinished
 from ..auth.crypto import decrypt
 from ..auth.sessions import aware
+from . import delivery
 from .invites import email_hash
 
 QUIET_AFTER = timedelta(days=14)
@@ -52,7 +53,7 @@ def everyone() -> list[dict]:
     # Unsubscribed from an invite, before they had an account.
     stopped = list(db["email_contacts"].find({"email_opt_out_at": {"$ne": None}}, {"github_id": 1, "email": 1, "email_hash": 1}))
     ids, emails, hashes = ({r[k] for r in stopped if r.get(k)} for k in ("github_id", "email", "email_hash"))
-    begun, out = unfinished.people(), []
+    begun, dead, out = unfinished.people(), delivery.dead(), []
     for u in db["users"].find({"email": {"$type": "string"}}, {
             "email": 1, "name": 1, "created_at": 1, "last_seen_at": 1, "deletion": 1, "github_link.id": 1, "email_opt_out_at": 1,
             "github.login": 1, "github.avatar_url": 1, "github.data_id": 1, "github.token_enc": 1, "github.token_revoked_at": 1}):
@@ -64,7 +65,7 @@ def everyone() -> list[dict]:
             "stage": "verify" if email in begun else _stage(u, synced, now),
             "joined_at": _iso(u.get("created_at")), "last_seen_at": _iso(u.get("last_seen_at")),
             "github_login": (u.get("github") or {}).get("login"), "avatar_url": (u.get("github") or {}).get("avatar_url"),
-            "problem": problems.get(email), "last_email": last.get(email),
+            "problem": problems.get(email), "last_email": last.get(email), "undeliverable": dead.get(email),
             "opted_out": bool(u.get("email_opt_out_at")) or (u.get("github_link") or {}).get("id") in ids
                          or email in emails or bool(hashes and email_hash(email) in hashes),
         })
@@ -75,6 +76,6 @@ def everyone() -> list[dict]:
         out.append({
             "email": email, "name": b["name"], "admin": email in admins, "stage": "verify", "joined_at": _iso(b["created_at"]),
             "last_seen_at": None, "github_login": None, "avatar_url": None, "problem": problems.get(email),
-            "last_email": last.get(email), "opted_out": email in emails or bool(hashes and email_hash(email) in hashes),
+            "last_email": last.get(email), "undeliverable": dead.get(email), "opted_out": email in emails or bool(hashes and email_hash(email) in hashes),
         })
     return sorted(out, key=lambda p: p["joined_at"] or "", reverse=True)

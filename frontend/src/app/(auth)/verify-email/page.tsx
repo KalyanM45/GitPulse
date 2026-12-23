@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { AuthLoading, AuthShell, FormAlert, ResendButton, useAuthRedirect } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { authApi, authMessage } from "@/lib/auth";
+import { BASE_PATH } from "@/lib/base-path";
 import { firebaseAuth } from "@/lib/firebase";
 
 export default function VerifyEmailPage() {
@@ -39,6 +40,12 @@ export default function VerifyEmailPage() {
 
   if (status !== "unverified" || !asked) return <AuthLoading />;
 
+  // A full page load, so the sign-in page's own redirect can't win.
+  const startOver = async () => {
+    await signOut();
+    window.location.assign(`${BASE_PATH}/signup`);
+  };
+
   const check = async () => {
     setError("");
     setChecking(true);
@@ -58,28 +65,22 @@ export default function VerifyEmailPage() {
       title="Check your email"
       subtitle={
         <>
-          We sent a verification link to <span className="font-medium text-ink-2">{user?.email}</span>. Click it,
-          then come back here.
-        </>
-      }
-      footer={
-        <>
-          Wrong email?{" "}
-          <button
-            type="button"
-            onClick={() => signOut()}
-            className="font-medium text-indigo-lift transition hover:text-white"
-          >
-            Sign out and start over
-          </button>
+          We sent you a verification link. Click it, then come back here.
         </>
       }
     >
       <div className="space-y-5">
-        <div className="flex justify-center">
-          <span className="flex size-14 items-center justify-center rounded-2xl border border-hairline bg-glass">
-            <MailCheck className="size-6 text-indigo-lift" />
-          </span>
+        <div className="rounded-control border border-hairline-strong bg-glass px-4 py-3.5">
+          <p className="flex items-center gap-2 text-[12.5px] text-ink-3">
+            <MailCheck className="size-4 shrink-0 text-indigo-lift" /> Sent to
+          </p>
+          <p className="mt-1 text-[16px] font-semibold break-all text-ink">{user?.email}</p>
+          <p className="mt-2 text-[12.5px] text-ink-3">
+            One wrong letter and it never arrives.{" "}
+            <button type="button" onClick={startOver} className="font-medium text-indigo-lift transition hover:text-white">
+              Use a different email
+            </button>
+          </p>
         </div>
 
         <FormAlert>{error}</FormAlert>

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from .. import access, audit, config, tracked
 from ..auth import firebase_admin, sessions
 from ..auth.deps import require_admin, require_session
-from ..emails import account, custom, invites, people, sender, service, shared, templates
+from ..emails import account, custom, delivery, invites, people, sender, service, shared, templates
 
 router = APIRouter(tags=["emails"])
 
@@ -41,6 +41,7 @@ class SendBody(BaseModel):
 
 @router.get("/api/admin/emails")
 def emails_page(admin: dict = Depends(require_admin)):
+    delivery.refresh()
     return {"ready": sender.available(), "from": config.EMAIL_FROM or None, "reply_to": config.EMAIL_REPLY_TO or None,
             "max_per_send": sender.MAX_PER_SEND, "people": people.everyone(),
             "templates": [{k: v for k, v in t.items() if k != "steps"} for t in templates.TEMPLATES]}
@@ -55,7 +56,8 @@ def emails_prompt(admin: dict = Depends(require_admin)):
 @router.get("/api/admin/emails/log")
 def emails_log(page: int = Query(1, ge=1, le=5000), kind: Literal["member", "invite", "shared"] | None = None,
                admin: dict = Depends(require_admin)):
-    return service.history(page, kind)
+    sees = delivery.refresh()
+    return {**service.history(page, kind), "sees_delivery": sees}
 
 
 class PreviewBody(BaseModel):

@@ -614,6 +614,8 @@ export interface EmailPerson {
   last_email: { subject: string; at: string } | null;
   /** They asked not to get these emails */
   opted_out: boolean;
+  /** Why their address can't be written to, if an email bounced or was marked as spam */
+  undeliverable: string | null;
 }
 
 /** Someone's public activity on GitHub over the last 365 days */
@@ -708,6 +710,8 @@ export interface SentEmail {
   by: string;
   status: "sending" | "sent" | "failed";
   error: string | null;
+  /** The last thing Resend saw happen to it, e.g. "delivered" or "bounced" */
+  delivery: string | null;
   at: string;
 }
 
@@ -842,7 +846,7 @@ export const adminApi = {
     }),
   emails: () => apiCall<EmailsPage>("/api/admin/emails"),
   emailLog: (page: number, kind: SentKind | "all") =>
-    apiCall<Paged<SentEmail>>(`/api/admin/emails/log?page=${page}${kind === "all" ? "" : `&kind=${kind}`}`),
+    apiCall<Paged<SentEmail> & { sees_delivery: boolean }>(`/api/admin/emails/log?page=${page}${kind === "all" ? "" : `&kind=${kind}`}`),
   /** What to give ChatGPT so it writes an email in our design. */
   emailPrompt: () => apiCall<{ prompt: string }>("/api/admin/emails/prompt"),
   previewEmail: (draft: EmailDraft, name: string) =>

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import access, config, database
 from app.auth import crypto, firebase_admin
-from app.emails import invites, sender, service, templates
+from app.emails import delivery, invites, sender, service, templates
 from app.main import app
 from tests.test_access import ADMIN, h, setup  # noqa: F401  (setup is the autouse fixture)
 
@@ -43,7 +43,21 @@ def outbox(monkeypatch):
         return Ok(len(json))
 
     monkeypatch.setattr(sender.requests, "post", post)
+    resend_says(monkeypatch, {})
     return out
+
+
+def resend_says(monkeypatch, events, status=200):
+    """What Resend lists: {id: last event}."""
+    class R:
+        status_code = status
+
+        def json(self):
+            return {"has_more": False, "data": [{"id": i, "last_event": e} for i, e in events.items()]}
+
+    monkeypatch.setattr(delivery, "_asked", None)
+    monkeypatch.setattr(delivery, "_can_see", True)
+    monkeypatch.setattr(delivery.requests, "get", lambda url, params, headers, timeout: R())
 
 
 def add(email, **extra):
@@ -579,3 +593,44 @@ def test_firebase_accounts_are_read_page_by_page(monkeypatch):
     monkeypatch.setattr(firebase_admin, "_access_token", lambda key: "t")
     monkeypatch.setattr(firebase_admin.requests, "get", lambda url, params, headers, timeout: R(pages[params.get("nextPageToken", "")]))
     assert [(a["email"], a["verified"]) for a in firebase_admin.list_accounts()] == [("a@x.com", False), ("b@x.com", True)]
+
+
+def test_a_bounced_address_is_not_written_to_again(client, outbox, monkeypatch):
+    add("a@example.com"), add("b@example.com")
+    send(client, ["a@example.com", "b@example.com"])  # ids are id-0 and id-1, in that order
+    log = lambda: client.get("/api/admin/emails/log", headers=h(ADMIN)).json()  # noqa: E731
+    resend_says(monkeypatch, {"id-0": "bounced", "id-1": "delivered", "someone-else": "bounced"})
+    assert {i["email"]: i["delivery"] for i in log()["items"]} == {"a@example.com": "bounced", "b@example.com": "delivered"}
+    people = {p["email"]: p["undeliverable"] for p in client.get("/api/admin/emails", headers=h(ADMIN)).json()["people"]}
+    assert people["a@example.com"] and not people["b@example.com"]
+    r = send(client, ["a@example.com", "b@example.com"], sid="send-again-0123456789").json()
+    assert r["sent"] == 1 and r["skipped"] == [{"email": "a@example.com", "why": "Their address didn't accept an email"}]
+    # Delivered can still become a spam report.
+    resend_says(monkeypatch, {"id-1": "complained"})
+    assert "complained" in {i["delivery"] for i in log()["items"]}
+
+
+def test_an_invite_to_a_bounced_address(client, outbox, monkeypatch):
+    body = {"email": "x@example.com", "login": "", "name": "", "version": "general"}
+    versions = [v["id"] for v in client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["versions"] if not v["needs_github"]]
+    assert client.post("/api/admin/emails/invites", headers=h(ADMIN), json={**body, "version": versions[0]}).status_code == 200
+    resend_says(monkeypatch, {"id-0": "bounced"})
+    client.get("/api/admin/emails/log", headers=h(ADMIN))
+    r = client.post("/api/admin/emails/invites", headers=h(ADMIN), json={**body, "version": versions[-1]})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "undeliverable"
+
+
+def test_sent_opens_whatever_resend_answers(client, outbox, monkeypatch):
+    add("a@example.com")
+    send(client, ["a@example.com"])
+    resend_says(monkeypatch, {}, status=401)  # a key that may only send
+    r = client.get("/api/admin/emails/log", headers=h(ADMIN)).json()
+    assert r["sees_delivery"] is False and r["items"][0]["delivery"] is None
+    resend_says(monkeypatch, {}, status=500)
+    assert client.get("/api/admin/emails/log", headers=h(ADMIN)).status_code == 200
+
+    def down(*a, **k):
+        raise delivery.requests.ConnectionError()
+    monkeypatch.setattr(delivery, "_asked", None)
+    monkeypatch.setattr(delivery.requests, "get", down)
+    assert client.get("/api/admin/emails/log", headers=h(ADMIN)).status_code == 200

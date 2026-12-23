@@ -97,6 +97,11 @@ Which email is true depends on the page, so the other one can't be sent:
 One list of everything sent from the console, labelled Member, Invite or Shared page. Someone
 without an account who replied "stop" is unsubscribed from here.
 
+**Whether it arrived** (`backend/app/emails/delivery.py`). Opening the Emails page asks
+Resend what became of recent emails: delivered, delayed, bounced, marked as spam. An
+address that bounced or reported spam isn't written to again. This needs a Resend key with
+full access; with a send-only key, everything else works and Sent says it can't tell.
+
 ## Emails written elsewhere
 
 The info button beside the Emails title gives a prompt for ChatGPT with the whole design:

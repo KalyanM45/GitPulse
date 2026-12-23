@@ -15,7 +15,7 @@ from pymongo.errors import DuplicateKeyError
 from .. import config, database, unfinished
 from ..auth import firebase_admin
 from ..auth.sessions import aware
-from . import account, custom, invites, people, sender, shared, templates
+from . import account, custom, delivery, invites, people, sender, shared, templates
 from .sender import EmailError
 
 
@@ -143,6 +143,9 @@ def send(send_id: str, draft: dict, emails: list[str], admin: dict) -> dict:
         if p is None or p["opted_out"]:
             skipped.append({"email": email, "why": "Stopped emails" if p else "Can't be emailed"})
             continue
+        if p["undeliverable"]:
+            skipped.append({"email": email, "why": p["undeliverable"]})
+            continue
         why = (("Already signed up" if p["stage"] != "verify" else "Reminded in the last 7 days" if email in reminded
                 else "Couldn't make their link" if not links.get(email) else "") if draft["template"] == SIGN_UP
                else "Hasn't finished signing up" if p["stage"] == "verify" else "")
@@ -202,6 +205,7 @@ def history(page: int = 1, kind: str | None = None, limit: int = 20) -> dict:
     return {"page": page, "total": _log().count_documents(q) + len(old), "items": [{
         "id": d["_id"], "kind": d.get("kind", "member"), "email": d["email"], "login": d.get("login") or "",
         "subject": d["subject"], "by": d.get("by", ""), "status": d["status"], "error": d.get("error"),
+        "delivery": d.get("delivery"),
         "template": names[d.get("kind", "member")].get(d.get("template"), ""),
         # Set for people without an account: how the console unsubscribes them.
         "contact_id": str(d["contact_id"]) if d.get("contact_id") else None,
