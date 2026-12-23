@@ -46,6 +46,8 @@ const GROUPS: { id: Group; label: string; none: string }[] = [
 const inGroup = (p: EmailPerson, g: Group) =>
   p.stage === "verify" || g === "verify" ? p.stage === g : g === "all" ? true : g === "issue" ? !!p.problem : p.stage === g;
 
+const canGet = (p: EmailPerson) => !p.opted_out && !p.undeliverable;
+
 const toDraft = (t: EmailTemplate): EmailDraft => ({
   template: t.id,
   subject: t.subject,
@@ -124,7 +126,7 @@ function Composer({ data }: { data: EmailsPage }) {
   const [group, setGroup] = useState<Group>(
     () => asked?.stage ?? GROUPS.find((g) => data.people.some((p) => inGroup(p, g.id)))?.id ?? "connect",
   );
-  const [picked, setPicked] = useState<string[]>(asked && !asked.opted_out ? [asked.email] : []);
+  const [picked, setPicked] = useState<string[]>(asked && canGet(asked) ? [asked.email] : []);
   const [draft, setDraft] = useState<EmailDraft>(() => toDraft(suggest(group)));
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
@@ -309,7 +311,7 @@ function People({
   }, [data, group, query]);
   const { shown, pager } = usePaged(rows, 25, `${group}|${query}`, { label: "People" });
   const count = (g: Group) => data.people.filter((p) => inGroup(p, g)).length;
-  const open = rows.filter((p) => !p.opted_out).map((p) => p.email);
+  const open = rows.filter(canGet).map((p) => p.email);
   const all = open.length > 0 && open.every((e) => picked.includes(e));
 
   return (
@@ -357,12 +359,12 @@ function People({
                 <label
                   className={cn(
                     "flex items-center gap-3 px-5 py-2",
-                    p.opted_out ? "cursor-not-allowed" : "cursor-pointer hover:bg-glass-hover",
+                    !canGet(p) ? "cursor-not-allowed" : "cursor-pointer hover:bg-glass-hover",
                   )}
                 >
                   <Check
                     checked={picked.includes(p.email)}
-                    disabled={p.opted_out}
+                    disabled={!canGet(p)}
                     onChange={() =>
                       onPick(picked.includes(p.email) ? picked.filter((e) => e !== p.email) : [...picked, p.email])
                     }
@@ -374,6 +376,7 @@ function People({
                       {p.name && <span className="truncate text-[12.5px] text-ink-3">{p.email}</span>}
                       {p.admin && <Badge tone="brand">admin</Badge>}
                       {p.opted_out && <Badge tone="neutral">stopped emails</Badge>}
+                      {p.undeliverable && <Badge tone="negative">{p.undeliverable.toLowerCase()}</Badge>}
                     </span>
                     <span className="block truncate text-[12.5px] text-ink-3">
                       {group === "issue" && p.problem
@@ -479,6 +482,17 @@ const KIND_BADGE: Record<SentKind, { label: string; tone: "neutral" | "brand" | 
   shared: { label: "Shared page", tone: "warning" },
 };
 
+const DELIVERY: Record<string, { label: string; tone: "positive" | "negative" | "warning"; hint: string }> = {
+  delivered: { label: "Delivered", tone: "positive", hint: "Their mail server accepted it. It may still be in spam." },
+  opened: { label: "Delivered", tone: "positive", hint: "Their mail server accepted it." },
+  clicked: { label: "Delivered", tone: "positive", hint: "Their mail server accepted it." },
+  delivery_delayed: { label: "Delayed", tone: "warning", hint: "Their mail server isn't answering. Resend keeps trying for up to 14 hours." },
+  bounced: { label: "Bounced", tone: "negative", hint: "Their mail server refused it. Usually the address is wrong." },
+  suppressed: { label: "Not sent", tone: "negative", hint: "Resend won't write to this address after an earlier bounce or spam report." },
+  complained: { label: "Marked as spam", tone: "negative", hint: "They reported it as spam." },
+  failed: { label: "Failed", tone: "negative", hint: "Resend couldn't send it." },
+};
+
 /** Everything sent from the console, whoever it was to. */
 function Sent() {
   const qc = useQueryClient();
@@ -535,6 +549,13 @@ function Sent() {
           <FormAlert>{authMessage(failed)}</FormAlert>
         </div>
       )}
+      {data && !data.sees_delivery && (
+        <div className="px-6 pb-4">
+          <FormAlert tone="info">
+            Whether emails arrived isn&apos;t shown: the Resend key can only send. Use one with full access.
+          </FormAlert>
+        </div>
+      )}
       {!data ? (
         !error && (
           <div className="px-6 pb-6">
@@ -555,6 +576,11 @@ function Sent() {
                     <span className="break-all">{m.email}</span>
                     <Badge tone={KIND_BADGE[m.kind].tone}>{KIND_BADGE[m.kind].label}</Badge>
                     {m.status !== "sent" && <Badge tone={m.status === "failed" ? "negative" : "neutral"}>{m.status}</Badge>}
+                    {m.status === "sent" && m.delivery && DELIVERY[m.delivery] && (
+                      <span title={DELIVERY[m.delivery].hint}>
+                        <Badge tone={DELIVERY[m.delivery].tone}>{DELIVERY[m.delivery].label}</Badge>
+                      </span>
+                    )}
                     {m.unsubscribed && <Badge tone="neutral">unsubscribed</Badge>}
                   </p>
                   <p className="mt-0.5 text-[12.5px] break-words text-ink-3">

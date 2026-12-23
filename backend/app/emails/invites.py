@@ -179,6 +179,10 @@ def reach(email: str, github_id: int | None) -> tuple[dict | None, list[dict]]:
     written to: they have an account, or unsubscribed."""
     if database.get_db()["users"].find_one({"email": email}, {"_id": 1}):
         raise EmailError(409, "already_member", f"{email} already has an account. Write to them from Members.")
+    from . import delivery
+
+    if email in delivery.dead([email]):
+        raise EmailError(409, "undeliverable", f"{email} didn't accept an earlier email, or marked it as spam. Check the address.")
     before = list(_contacts().find({"$or": same_person(email, github_id)}))
     if any(r.get("email_opt_out_at") for r in before):
         raise EmailError(409, "unsubscribed", f"{email} unsubscribed. Don't write to them.")
