@@ -3,6 +3,7 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { FirebaseError } from "firebase/app";
 import {
+  getAdditionalUserInfo,
   getAuth,
   GithubAuthProvider,
   linkWithPopup,
@@ -62,6 +63,18 @@ export async function signInWithGitHubPopup(): Promise<{ user: User; token: stri
   const token = GithubAuthProvider.credentialFromResult(result)?.accessToken;
   if (!token) throw new Error("GitHub didn't return access. Please try again.");
   return { user: result.user, token };
+}
+
+/**
+ * Signs in to the admin console with GitHub. Asks GitHub for no permissions: this
+ * only proves who it is. `isNew`: this GitHub account had no GitPulse account, and
+ * Firebase has just made one.
+ */
+export async function signInToConsoleWithGitHub(): Promise<{ user: User; isNew: boolean }> {
+  const provider = new GithubAuthProvider();
+  provider.setCustomParameters({ allow_signup: "false", prompt: "select_account" });
+  const result = await signInWithPopup(firebaseAuth(), provider);
+  return { user: result.user, isNew: !!getAdditionalUserInfo(result)?.isNewUser };
 }
 
 /**

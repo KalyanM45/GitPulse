@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, Link2, RefreshCw, Trash2, UserPlus } from "lucide-react";
 import Image from "next/image";
 import { useState, type FormEvent } from "react";
+import { useConsole } from "@/components/admin/console";
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
@@ -18,8 +19,8 @@ import { shareLink as linkFor } from "@/lib/share";
 const KEY = ["admin", "tracked"] as const;
 
 /** The link to send: token and code after the #, so they never reach a server log. */
-function shareLink(p: TrackedProfile, code: string): string {
-  return linkFor(`${window.location.origin}${BASE_PATH}`, p.share_token, code);
+function shareLink(appUrl: string | null | undefined, p: TrackedProfile, code: string): string {
+  return linkFor(appUrl || `${window.location.origin}${BASE_PATH}`, p.share_token, code);
 }
 
 type Tone = "neutral" | "brand" | "positive" | "negative" | "warning";
@@ -57,6 +58,7 @@ type Reveal = { profile: TrackedProfile; code: string; fresh: "added" | "code" |
  */
 export default function TrackedPage() {
   const qc = useQueryClient();
+  const { app_url } = useConsole();
   const [login, setLogin] = useState("");
   const [error, setError] = useState("");
   const [reveal, setReveal] = useState<Reveal>(null);
@@ -180,7 +182,7 @@ export default function TrackedPage() {
             description="Send this link: it opens their dashboard directly. It carries the access code, so it's shown only now."
           >
             <div className="space-y-4 px-6 py-5">
-              <CopyField label="Link" value={shareLink(reveal.profile, reveal.code)} />
+              <CopyField label="Link" value={shareLink(app_url, reveal.profile, reveal.code)} />
               {reveal.fresh !== "added" && (
                 <p className="text-[12.5px] text-ink-3">The old link no longer works.</p>
               )}

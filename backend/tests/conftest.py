@@ -31,6 +31,23 @@ def _github_recheck_refuses(monkeypatch):
     monkeypatch.setattr(github_service, "token_rejected", lambda token: True)
 
 
+@pytest.fixture(autouse=True)
+def _console_already_open(request, monkeypatch):
+    """Admin routes need the console's own sign-in. Tests about what those routes
+    do skip that step; tests marked `console_sign_in` are about the step itself."""
+    if "console_sign_in" in request.keywords:
+        return
+    from datetime import datetime, timedelta, timezone
+
+    from app.auth import sessions
+
+    monkeypatch.setattr(sessions, "console_open", lambda sid: datetime.now(timezone.utc) + timedelta(hours=1))
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "console_sign_in: the admin console's sign-in check is on")
+
+
 # pymongo 4.11+ passes `sort` to the bulk builder for UpdateOne; mongomock's
 # builder predates it. Tests never use a sorted bulk update, so drop it.
 import mongomock.collection as _mm  # noqa: E402

@@ -36,6 +36,10 @@ Parameters:
     Description: open (prod; anyone with a verified email) or admins (dev; only AdminEmails get in)
   AdminEmails:
     Type: String
+  AdminAppUrl:
+    Type: String
+    Default: ""
+    Description: The admin console's own site; its sign-in is accepted from there only. Empty = /admin on the app's site.
   ContactEmail:
     Type: String
     Default: ""
@@ -202,6 +206,7 @@ Globals:
         PROXY_SECRET: !Ref ProxySecret
         ACCESS_MODE: !Ref AccessMode
         ADMIN_EMAILS: !Ref AdminEmails
+        ADMIN_APP_URL: !Ref AdminAppUrl
         CONTACT_EMAIL: !Ref ContactEmail
         GITHUB_USERNAME: !Ref GithubUsername
         DEMO_GITHUB_LOGIN: !Ref DemoGithubLogin

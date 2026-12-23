@@ -201,6 +201,26 @@ def touch(claims: dict, request: Request) -> bool:
     return True
 
 
+# ── Admin console sign-in ────────────────────────────────────────────────────
+# Opening the console is recorded on the sign-in it was opened with, so ending
+# that session (or signing out) closes the console too.
+
+CONSOLE_FOR = timedelta(hours=12)
+
+
+def open_console(sid: str) -> datetime:
+    until = _now() + CONSOLE_FOR
+    _col().update_one({"_id": sid}, {"$set": {"console_until": until}})
+    return until
+
+
+def console_open(sid: str) -> datetime | None:
+    """When this sign-in's console access runs out, or None if it has none."""
+    doc = _col().find_one({"_id": sid, "ended_at": None}, {"console_until": 1}) or {}
+    until = aware(doc.get("console_until"))
+    return until if until and until > _now() else None
+
+
 def end(sid: str, by: str) -> bool:
     """End one session. `by` is "self", "admin:<email>", "password" or "replaced"."""
     res = _col().update_one({"_id": sid, "ended_at": None}, {"$set": {"ended_at": _now(), "ended_by": by}})

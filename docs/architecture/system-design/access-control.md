@@ -30,13 +30,37 @@ Signing up is not the same as seeing someone else's data: every request is scope
 to the caller's own account (see [multi-tenancy](multi-tenancy.md) and
 [security](security.md)).
 
-## Admin page (`/admin/access`)
+## Admin console (`/admin`)
 
-Lists everyone with an account, plus admins and anyone given a plan before signing
-up. For each person an admin can:
+The console is separate from the app: nothing in the app links to it, and an admin
+using the app sees what every member sees. Give it its own site by setting
+`ADMIN_HOST` on the frontend and `ADMIN_APP_URL` on the API; the console and its API
+then answer only there. Without them it stays at `/admin` on the app's site.
 
-- give Free, Pro or Pro Max without paying (`pro_grants`, applied when they sign up);
-- set a new password or email a reset link;
-- see their devices and sign them out everywhere.
+It has its own sign-in. A fresh sign-in calls `POST /api/admin/session`, which opens
+the console for that session for 12 hours if the email is in `ADMIN_EMAILS`, the
+sign-in is less than 10 minutes old and, with `ADMIN_APP_URL` set, the request comes
+from the console's site. Every other `/api/admin/*` route needs an open console, so
+a session from the app can't be used for admin work.
 
-Admins (`ADMIN_EMAILS`) always have Pro Max and can open `/admin`.
+| Page | What it's for |
+|---|---|
+| Overview | What needs attention: open errors, broken connections, failed syncs |
+| Errors | Failed sign-ins, GitHub connections, syncs, API requests and page crashes |
+| Members | Everyone with an account, and a page per person: connection and sync health, errors, timeline, devices, plan, password, sign-out |
+| Sessions, Metrics | Use over a period, and all-time totals |
+| Shared | Public profiles shared by link |
+| Activity | Every change an admin made |
+
+A member's page holds statuses and counts only, never what is on their dashboard.
+
+**Errors** (`backend/app/errors.py`). The browser reports a failed sign-in,
+connection or page to `POST /api/errors`; the API records failed syncs and 5xx
+answers itself. Tokens, query strings, request bodies and IP addresses are not
+stored. Reports are rate-limited, capped per day and deleted after 90 days. The same
+failure is counted as one problem; marked fixed, it reopens if it happens again.
+
+**Activity** (`backend/app/audit.py`) records who did what, to whom, when and from
+which device. The app never edits or deletes it.
+
+Admins (`ADMIN_EMAILS`) always have Pro Max.

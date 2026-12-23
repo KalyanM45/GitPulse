@@ -4,6 +4,7 @@ import { AlertTriangle, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { reportProblem } from "@/lib/report";
 import { isStaleBuildError, reloadForNewBuild } from "@/lib/stale-build";
 
 /** Any page that crashes shows this, inside the app's shell, instead of a bare "Application error". */
@@ -13,7 +14,8 @@ export default function PageError({ error, reset }: { error: Error & { digest?: 
 
   useEffect(() => {
     console.error(error);
-    if (stale && !reloadForNewBuild()) setReloading(false);
+    if (!stale) reportProblem("page", error);
+    else if (!reloadForNewBuild()) setReloading(false);
   }, [error, stale]);
 
   if (reloading)

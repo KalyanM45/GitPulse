@@ -231,7 +231,7 @@ function People({ data }: { data: AdminMetrics | undefined }) {
                 <tr key={p.email} className="border-b border-hairline last:border-0 hover:bg-white/[0.02]">
                   <td className="px-6 py-3">
                     <Link
-                      href={`/admin/sessions?email=${encodeURIComponent(p.email)}`}
+                      href={`/admin/members/${encodeURIComponent(p.email)}`}
                       className="text-ink transition hover:text-indigo-lift"
                       title="See their sessions and devices"
                     >

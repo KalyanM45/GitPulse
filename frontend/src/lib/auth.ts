@@ -25,7 +25,8 @@ import {
   validatePassword,
   type User,
 } from "firebase/auth";
-import { firebaseAuth, githubProvider, signInWithGitHubPopup } from "./firebase";
+import { firebaseAuth, githubProvider, signInToConsoleWithGitHub, signInWithGitHubPopup } from "./firebase";
+import { reportProblem } from "./report";
 
 import { deviceId } from "./device";
 import { API_BASE } from "./base-path";
@@ -176,6 +177,14 @@ export function onAccessChanged(fn: () => void): () => void {
   return () => accessListeners.delete(fn);
 }
 
+const consoleListeners = new Set<() => void>();
+
+/** Called when the API says the admin console's own sign-in has run out. */
+export function onConsoleClosed(fn: () => void): () => void {
+  consoleListeners.add(fn);
+  return () => consoleListeners.delete(fn);
+}
+
 const ACCESS_CODES = new Set(["admins_only", "github_reconnect_required", "github_not_connected"]);
 
 function watchAccess(res: Response): Response {
@@ -185,6 +194,7 @@ function watchAccess(res: Response): Response {
     .json()
     .then((body) => {
       if (ACCESS_CODES.has(body?.detail?.code)) accessListeners.forEach((fn) => fn());
+      if (body?.detail?.code === "admin_session_required") consoleListeners.forEach((fn) => fn());
     })
     .catch(() => undefined);
   return res;
@@ -492,7 +502,160 @@ export interface AdminMetrics {
   }[];
 }
 
+/** The console's own sign-in (GET/POST /api/admin/session). */
+export interface ConsoleSession {
+  email: string;
+  name: string;
+  /** When it runs out (ISO) */
+  until: string;
+  /** The app's address, when the console is on a different site */
+  app_url: string | null;
+}
+
+export type ProblemSource = "signin" | "connect" | "sync" | "api" | "page";
+
+/** The same failure, however many times it happened. */
+export interface Problem {
+  id: string;
+  source: ProblemSource;
+  code: string;
+  message: string;
+  where: string;
+  count: number;
+  people: number;
+  first_at: string;
+  last_at: string;
+  status: "open" | "fixed";
+  /** Marked fixed once, then happened again */
+  came_back: boolean;
+  fixed_by: string | null;
+}
+
+export interface ProblemEvent {
+  id: string;
+  problem: string;
+  source: ProblemSource;
+  code: string;
+  message: string;
+  where: string;
+  email: string | null;
+  /** False: the email is what the browser said before anyone was signed in */
+  email_verified: boolean;
+  login: string | null;
+  browser: string | null;
+  status: number | null;
+  trace: string[];
+  at: string;
+}
+
+export interface AdminAction {
+  id: string;
+  at: string;
+  admin: string;
+  action: string;
+  target: string;
+  detail: string;
+  ip: string;
+  browser: string;
+}
+
+export interface Paged<T> {
+  items: T[];
+  total: number;
+  page: number;
+}
+
+/** One member's account health: statuses and counts, nothing from their dashboard. */
+export interface MemberDetail {
+  member: Member;
+  github: {
+    login: string;
+    connected_at: string | null;
+    working: boolean;
+    stopped_at: string | null;
+    scopes: string[];
+    last_sync_at: string | null;
+    next_sync_at: string | null;
+    sync_status: string;
+    sync_error: string | null;
+    repositories: number;
+    followers: number;
+  } | null;
+  linked_login: string | null;
+  next_step: "sign_up" | "connect" | "reconnect" | "first_sync" | "done";
+  syncs: {
+    id: string;
+    kind: "full" | "followers";
+    trigger: string;
+    status: "running" | "done" | "failed";
+    started_at: string | null;
+    duration_s: number | null;
+    error: string | null;
+  }[];
+  sessions: Session[];
+  usage: { sessions: number; minutes: number; active_days: number };
+  problems: ProblemEvent[];
+  actions: AdminAction[];
+  timeline: { at: string; kind: string; detail: string }[];
+}
+
+/**
+ * Sign in to the admin console: a fresh sign-in, then the API opens the console
+ * for it. If the API refuses, the sign-in is undone, along with the account
+ * Firebase made if this GitHub account had none.
+ */
+async function openConsole(signIn: () => Promise<{ user: User; isNew: boolean }>): Promise<ConsoleSession> {
+  const run = (async () => {
+    const { user, isNew } = await signIn();
+    try {
+      return await apiCall<ConsoleSession>("/api/admin/session", { method: "POST" });
+    } catch (e) {
+      if (isNew) await user.delete().catch(() => undefined);
+      await authApi.signOut();
+      throw e;
+    }
+  })();
+  // The auth provider waits for this, as for a GitHub sign-in to the app.
+  const settled = run.then(() => undefined);
+  settled.catch(() => undefined);
+  githubSignIn = settled;
+  try {
+    return await run;
+  } finally {
+    if (githubSignIn === settled) githubSignIn = null;
+  }
+}
+
 export const adminApi = {
+  openWithGitHub: () => openConsole(signInToConsoleWithGitHub),
+  openWithPassword: (identifier: string, password: string) =>
+    openConsole(async () => ({ user: await authApi.signIn(identifier, password), isNew: false })),
+  /** The open console, or null when it needs signing in to. */
+  session: async (): Promise<ConsoleSession | null> => {
+    try {
+      return await apiCall<ConsoleSession>("/api/admin/session");
+    } catch (e) {
+      if (e instanceof AuthApiError && (e.status === 401 || e.status === 403)) return null;
+      throw e;
+    }
+  },
+  problems: (days: number, source: ProblemSource | "all") =>
+    apiCall<{ problems: Problem[] }>(`/api/admin/errors?days=${days}${source === "all" ? "" : `&source=${source}`}`),
+  problemEvents: (id: string, page: number) =>
+    apiCall<Paged<ProblemEvent>>(`/api/admin/errors/${encodeURIComponent(id)}?page=${page}`),
+  markProblem: (id: string, fixed: boolean) =>
+    apiCall<{ ok: boolean }>(`/api/admin/errors/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fixed }),
+    }),
+  activity: (page: number) => apiCall<Paged<AdminAction>>(`/api/admin/activity?page=${page}`),
+  member: (email: string) => apiCall<MemberDetail>(`/api/admin/members/${encodeURIComponent(email)}`),
+  /** Firebase emails the reset link; the activity log is told it was sent. */
+  sendReset: async (email: string) => {
+    await authApi.sendPasswordReset(email);
+    await apiCall<{ ok: boolean }>(`/api/admin/members/${encodeURIComponent(email)}/reset-sent`, { method: "POST" });
+  },
   members: () => apiCall<Member[]>("/api/admin/members"),
   /** Give a member a new password (only when the server has the Firebase admin key). */
   setPassword: (email: string, password: string) =>
@@ -598,6 +761,8 @@ export interface Session {
 }
 
 export interface AdminOverview {
+  /** Errors nobody has marked fixed, last 30 days */
+  open_problems: number;
   people: {
     members: number;
     signed_up: number;
@@ -731,8 +896,10 @@ export const authApi = {
    * sign-in is undone.
    */
   signInWithGitHub: async () => {
+    let email: string | null = null;
     const run = (async () => {
       const { user, token } = await signInWithGitHubPopup();
+      email = user.email;
       try {
         await apiCall<AppUser>("/api/auth/github", {
           method: "POST",
@@ -750,6 +917,9 @@ export const authApi = {
     githubSignIn = run;
     try {
       await run;
+    } catch (e) {
+      reportProblem("signin", e, email);
+      throw e;
     } finally {
       if (githubSignIn === run) githubSignIn = null;
     }

@@ -13,6 +13,9 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "/gitpulse";
  */
 const apiOrigin = (process.env.API_ORIGIN ?? "http://localhost:8000").replace(/\/$/, "");
 
+/** The admin console's own site, as a host name (see src/middleware.ts). Empty = none. */
+const adminHost = (process.env.ADMIN_HOST ?? "").toLowerCase();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   basePath,
@@ -44,9 +47,22 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     // app.hemakalyan.dev itself has nothing else (yet): send it to GitPulse.
-    return basePath
-      ? [{ source: "/", destination: basePath, basePath: false, permanent: false }]
+    const root = basePath
+      ? [{ source: "/", destination: basePath, basePath: false as const, permanent: false }]
       : [];
+    if (!adminHost) return root;
+    // The admin console's site has only the console: any other page leads to it.
+    const has = [{ type: "host" as const, value: adminHost.replace(/\./g, "\\.") }];
+    return [
+      ...root,
+      { source: "/", has, destination: "/admin", permanent: false },
+      {
+        source: "/:page((?!admin(?:/|$)|api/|_next/|.*\\.[a-z0-9]+$).+)",
+        has,
+        destination: "/admin",
+        permanent: false,
+      },
+    ];
   },
 };
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { reportProblem } from "@/lib/report";
 import { isStaleBuildError, reloadForNewBuild } from "@/lib/stale-build";
 
 /** Last resort, when the root layout itself fails: plain HTML, since the app's styles may not have loaded. */
@@ -8,6 +9,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
   useEffect(() => {
     console.error(error);
     if (isStaleBuildError(error)) reloadForNewBuild();
+    else reportProblem("page", error);
   }, [error]);
 
   return (

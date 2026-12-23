@@ -129,6 +129,16 @@ def ensure_indexes() -> None:
     db["sync_runs"].create_index([("account", 1), ("started_at", -1)])
     db["sync_runs"].create_index("expires_at", expireAfterSeconds=0)
 
+    # ── Admin console: problems people ran into (deleted after 90 days) and
+    # what admins did (kept) ──
+    ev = db["error_events"]
+    ev.create_index([("at", -1)])
+    ev.create_index([("fp", 1), ("at", -1)])
+    ev.create_index([("email", 1), ("at", -1)])
+    ev.create_index("expires_at", expireAfterSeconds=0)
+    db["admin_actions"].create_index([("at", -1)])
+    db["admin_actions"].create_index([("target", 1), ("at", -1)])
+
     # ── Rate limits ──
     db["rate_limits"].create_index("expires_at", expireAfterSeconds=0)
 

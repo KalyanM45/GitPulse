@@ -13,7 +13,7 @@ API side of these paths; check the screens by hand after changing them.
 |---|---|---|
 | Auth status | `frontend/src/components/auth/auth-provider.tsx` | `anonymous` · `unverified` · `forbidden` (admins-only mode, not an admin) · `authenticated` |
 | Auth pages | `useAuthRedirect` in `components/auth/auth-ui.tsx` | `/login`, `/signup`, `/forgot-password` are for signed-out people; `/verify-email` for unverified ones |
-| App pages | `app/(app)/layout.tsx` | `/dashboard`, `/audience`, `/repositories`, `/billing`, `/admin` |
+| App pages | `app/(app)/layout.tsx` | `/dashboard`, `/audience`, `/repositories`, `/billing` |
 | Onboarding | `app/connect/page.tsx` | Connect GitHub, confirm the link, first sync, reconnect |
 | API guards | `backend/app/auth/deps.py` | `require_identity` (verified email), `require_user` (let in: everyone, or or admins only in admins-only mode), `require_admin`, `require_tenant` (usable GitHub token) |
 
@@ -94,8 +94,8 @@ Anyone with a verified email gets in; there is no approval step.
 | # | Action | Expected |
 |---|---|---|
 | 6.1 | Admin signs in | **Admin** in the sidebar opens the console: **Overview**, **Sessions**, **Metrics**, **Members** |
-| 6.2 | Non-admin opens `/admin` | "Admins only". The API refuses admin calls with 403. |
-| 6.3 | Sets a plan or password on **Members** (`/admin/access`) | Takes effect on the member's next request. A plan can be given to an email that hasn't signed up yet; they have it from their first sign-in. |
+| 6.2 | Non-admin opens `/admin` | The console's sign-in; signing in there as a non-admin is refused. The API refuses admin calls with 403. |
+| 6.3 | Sets a plan or password on **Members** (`/admin/members`) | Takes effect on the member's next request. A plan can be given to an email that hasn't signed up yet; they have it from their first sign-in. |
 | 6.6 | Opens **Overview** (`/admin`) | Members, GitHub connections, Pro plans, people who signed up; **Needs your attention** (broken GitHub connections with the reason, failed syncs, or "All clear"); GitHub accounts and their last sync; plans. Refreshes every minute. |
 | 6.7 | Opens **Sessions** (`/admin/sessions`) | Everything about usage in one tab. Period 7/30/90 days and an **Include admins** switch. Figures: online now, active today (and 7/30 days), sessions (members vs admins), minutes spent, average session, average day per person, people active, new accounts. **People** table: online/offline, last seen, last device, signed-in devices, sessions, time spent, active days. Day-by-day chart (people, time or sign-ins, or a table), time of day, browsers and systems, **What we store** (records per collection). **Signed-in devices**: Online or All signed in, email filter, End, Sign out everywhere. |
 | 6.7a | Admin signs up, then connects GitHub (a popup) on the same browser | One session for that browser, not two |
@@ -120,7 +120,7 @@ Anyone with a verified email gets in; there is no approval step.
 | 7.7 | Another account signs in on the same browser | The previous account's cached data is wiped first |
 | 7.8 | API down or cold-starting at sign-in | Let into the dashboard. Its requests show errors and retry, rather than locking the user out. |
 | 7.9 | Unverified user opens `/dashboard` | → `/verify-email` |
-| 7.10 | Non-admin opens `/connect`, `/billing` or `/admin` while `ACCESS_MODE=admins` | "Admins only" screen |
+| 7.10 | Non-admin opens `/connect` or `/billing` while `ACCESS_MODE=admins` | "Admins only" screen |
 | 7.11 | Signs out, and someone had copied the ID token | The copy is refused straight away (401 `session_ended`), not after up to an hour |
 | 7.12 | Session ended by an admin while the person is using the app | Next request → 401, the retry with a fresh token is refused too → signed out, `/login` says "You were signed out" |
 | 7.13 | Session not used for 90 days | Its record is deleted (TTL index). The person is still signed in, and their next request starts a new record. There is no idle sign-out. |

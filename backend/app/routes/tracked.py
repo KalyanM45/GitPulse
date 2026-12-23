@@ -4,7 +4,7 @@ shared page's code check. See tracked.py."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import tracked
+from .. import audit, tracked
 from ..auth.deps import require_admin
 from ..tenant import Tenant
 
@@ -37,28 +37,34 @@ def list_tracked(admin: dict = Depends(require_admin)):
 
 
 @router.post("/api/admin/tracked")
-def add_tracked(body: AddBody, admin: dict = Depends(require_admin)):
+def add_tracked(body: AddBody, request: Request, admin: dict = Depends(require_admin)):
     """Start tracking a GitHub user. The access code is in this answer only."""
     profile, code = _call(tracked.add, body.login, admin)
+    audit.record(request, admin, "shared_added", f"@{profile['login']}")
     return {"profile": profile, "code": code}
 
 
 @router.post("/api/admin/tracked/{profile_id}/code")
-def rotate_code(profile_id: str, body: RotateBody, admin: dict = Depends(require_admin)):
+def rotate_code(profile_id: str, body: RotateBody, request: Request, admin: dict = Depends(require_admin)):
     """A new access code; with link, a new link too (the old ones stop working)."""
     profile, code = _call(tracked.rotate, profile_id, link=body.link)
+    audit.record(request, admin, "shared_new_link" if body.link else "shared_new_code", f"@{profile['login']}")
     return {"profile": profile, "code": code}
 
 
 @router.post("/api/admin/tracked/{profile_id}/sync")
-def sync_tracked(profile_id: str, admin: dict = Depends(require_admin)):
-    return {"profile": _call(tracked.sync_now, profile_id, admin)}
+def sync_tracked(profile_id: str, request: Request, admin: dict = Depends(require_admin)):
+    profile = _call(tracked.sync_now, profile_id, admin)
+    audit.record(request, admin, "shared_synced", f"@{profile['login']}")
+    return {"profile": profile}
 
 
 @router.delete("/api/admin/tracked/{profile_id}")
-def remove_tracked(profile_id: str, admin: dict = Depends(require_admin)):
+def remove_tracked(profile_id: str, request: Request, admin: dict = Depends(require_admin)):
     """Stop tracking and delete the collected data (kept if they've connected)."""
+    login = next((p["login"] for p in tracked.list_all() if p["id"] == profile_id), profile_id)
     _call(tracked.remove, profile_id)
+    audit.record(request, admin, "shared_removed", f"@{login}" if login != profile_id else login)
     return {"ok": True}
 
 

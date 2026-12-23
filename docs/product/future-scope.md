@@ -178,7 +178,6 @@ encryption key can be rotated without everyone reconnecting GitHub.
 - Disconnecting GitHub also revokes the grant at GitHub, not only the stored token.
 - A "Delete my account and data" button: the Firebase user, the user record, and
   any synced data not shared with another account.
-- An audit trail of admin actions (plan changes, sign-outs, password changes).
 
 ---
 
@@ -267,7 +266,6 @@ accounts rather than with days.
   easy to tell apart; `robots.ts` and an Open Graph image.
 - **Accessibility:** build the mobile menu on the dialog primitive (focus trap,
   `aria-modal`); show a hint when a wide table scrolls sideways.
-- **Privacy:** keep admin data (Metrics, Sessions) out of the browser's saved cache.
 - **Traffic:** mark today's traffic as pending until GitHub reports it.
 - **Device check:** review the error, empty and very-large-data states on desktop
   and phone.

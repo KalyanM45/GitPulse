@@ -39,7 +39,7 @@ backend/app/
 ├── routes/              HTTP endpoints (thin: validate, call a service, shape the response)
 │   ├── auth.py          /api/auth/*, /api/github/*
 │   ├── access.py        /api/access/status, /api/admin/members*
-│   ├── admin.py         /api/admin/overview, insights, metrics, sessions
+│   ├── admin.py         /api/admin/session, overview, errors, activity, members/{email}, insights, metrics, sessions
 │   ├── billing.py       /api/billing/*
 │   ├── settings.py      /api/settings, /api/settings/activity
 │   ├── followers.py     /api/profile, /api/sync*, /api/followers*, /api/following
@@ -113,6 +113,11 @@ frontend switches on `code` and shows `message`.
 | PUT | `/api/admin/members/{email}/plan` | admin | Give Free, Pro or Pro Max without paying |
 | PUT | `/api/admin/members/{email}/password` | admin | Set a new password and end their sessions (needs the Firebase admin key) |
 | POST | `/api/admin/members/{email}/sign-out` | admin | End every session of that person |
+| POST | `/api/admin/session` | admin, just signed in | Open the admin console for this sign-in (12 hours); the other admin routes need it |
+| GET | `/api/admin/members/{email}` | admin | One member's connection, syncs, errors, devices and timeline |
+| GET | `/api/admin/errors?days=&source=` | admin | Problems people ran into, grouped; `/{problem}` lists each time, PUT marks it fixed |
+| GET | `/api/admin/activity` | admin | What admins changed |
+| POST | `/api/errors` | anyone, rate-limited | The browser reports a failed sign-in, connection or page |
 | GET | `/api/admin/overview` | admin | Members, connections, plans, broken connections and failed syncs |
 | GET | `/api/admin/insights?days=&include_admins=` | admin | Usage for a period: online, active, sessions, minutes, devices, day by day |
 | GET | `/api/admin/metrics?include_admins=` | admin | All-time totals: accounts by plan, people who used it, sessions, hours, month by month |

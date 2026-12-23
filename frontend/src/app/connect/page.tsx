@@ -8,6 +8,7 @@ import { AuthLoading, AuthShell, FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { authMessage, githubApi, type GitHubPreview, type SyncJob } from "@/lib/auth";
 import { getGitHubAccessToken } from "@/lib/firebase";
+import { reportProblem } from "@/lib/report";
 import { cn } from "@/lib/utils";
 import { sizedAvatar } from "@/lib/format";
 import { waitLabel } from "@/components/shell/sync-progress";
@@ -92,6 +93,7 @@ export default function ConnectPage() {
         setPending({ token, account }); // first link: show who is being linked, and ask
       }
     } catch (err) {
+      reportProblem("connect", err);
       setError(authMessage(err, "Couldn't connect GitHub. Please try again."));
     } finally {
       setBusy(false);
@@ -112,6 +114,7 @@ export default function ConnectPage() {
     try {
       await finishConnect(pending.token, true);
     } catch (err) {
+      reportProblem("connect", err);
       setError(authMessage(err, "Couldn't connect GitHub. Please try again."));
     } finally {
       setBusy(false);

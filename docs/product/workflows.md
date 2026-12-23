@@ -57,7 +57,7 @@ sequenceDiagram
 
 **Goal:** see who uses GitPulse and adjust plans or passwords.
 
-1. The admin opens **Admin → Members** in the sidebar (`/admin/access`, admins only).
+1. The admin signs in to the admin console and opens **Members** (`/admin/members`).
 2. **Members**: everyone with an account, plus admins and anyone given a plan
    before signing up (admins first), with their GitHub account, plan and when they
    were last seen; searchable by email, name or GitHub login.
