@@ -102,21 +102,21 @@ def mark_problem(problem: str, body: ProblemBody, request: Request, admin: dict 
 @router.get("/api/admin/live")
 def live_now(admin: dict = Depends(require_admin)):
     """What is running right now: syncs with their progress and log, followers
-    checks, Year in Pulse, the weekly list behind ranks, and what finished lately."""
+    checks, Year in Pulse, the daily list behind ranks, and what finished lately."""
     return live.snapshot()
 
 
 _NOT_STARTED = {
     "running": (409, "It's already updating."),
     "paused": (409, "GitHub asked us to wait. It carries on by itself."),
-    "too_soon": (429, "It was updated in the last 24 hours. Try again later."),
+    "too_soon": (429, "It was updated less than an hour ago. Try again later."),
     "no worker": (503, "The sync worker isn't set up here."),
 }
 
 
 @router.post("/api/admin/live/ranks-list")
 def update_ranks_list(request: Request, admin: dict = Depends(require_admin)):
-    """Update the shared list behind ranks now, instead of waiting for its week."""
+    """Update the shared list behind ranks now, instead of waiting for its day."""
     result = developers_service.ask()
     if result in _NOT_STARTED:
         status, message = _NOT_STARTED[result]

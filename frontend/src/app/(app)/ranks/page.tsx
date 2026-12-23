@@ -17,9 +17,9 @@ import type { RankBoardRow, RankMetric, Ranks } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
- * Where the account stands on GitHub: places by followers, most starred
- * repository and followers gained (world, country, state), its repositories by
- * stars and forks, how the places move day by day, and what that says. The leaderboards are one shared list, the same for
+ * Where the account stands on GitHub: places by followers and by
+ * followers gained (world, country, state), its repositories by stars and forks, how
+ * the places move day by day, and what that says. The leaderboards are the same for
  * everyone; only the marked row and the places are the account's own.
  */
 
@@ -126,7 +126,7 @@ function Content({ r }: { r: Ranks }) {
       label: "World, by growth",
       value: `#${comma(r.gained.world)}`,
       sub: `+${comma(r.gained.count)} followers in ${r.growth_days} days`,
-      hint: `Followers gained between the last two weekly updates, among ${comma(r.gained.of)} developers who grew.`,
+      hint: `Followers gained in the last ${r.growth_days} days, among ${comma(r.gained.of)} developers who grew.`,
     });
   if (r.account) {
     tiles.push({
@@ -245,7 +245,9 @@ function Leaderboard({ r }: { r: Ranks }) {
   const shown = rows.slice((page - 1) * BOARD_PAGE, page * BOARD_PAGE);
   const where = scope === "world" ? "" : ` in ${names[scope]}`;
   const about = {
-    followers: `Developers with ${comma(r.min_followers)}+ followers${where}`,
+    // A small place's board goes below the list's minimum, to fill its hundred.
+    followers:
+      last.value < r.min_followers ? `Developers${where}` : `Developers with ${comma(r.min_followers)}+ followers${where}`,
     gained: `Followers gained in the last ${r.growth_days ?? 7} days${where}`,
   }[metric];
 
@@ -257,27 +259,29 @@ function Leaderboard({ r }: { r: Ranks }) {
           <>
             {about}
             {r.list_at && (
-              <span className="block">Compared with developers as of {formatDate(r.list_at)}. Updated weekly.</span>
+              <span className="block">Updated daily, last on {formatDate(r.list_at)}.</span>
             )}
           </>
         }
         action={
           <div className="flex flex-wrap items-center gap-2">
-            <Tabs
-              value={metric}
-              onValueChange={(v) => {
-                setMetric(v as RankMetric);
-                setPage(1);
-              }}
-            >
-              <TabsList>
-                {metrics.map((m) => (
-                  <TabsTrigger key={m.key} value={m.key}>
-                    {m.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+            {metrics.length > 1 && (
+              <Tabs
+                value={metric}
+                onValueChange={(v) => {
+                  setMetric(v as RankMetric);
+                  setPage(1);
+                }}
+              >
+                <TabsList>
+                  {metrics.map((m) => (
+                    <TabsTrigger key={m.key} value={m.key}>
+                      {m.label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            )}
             {tabs.length > 1 && (
               <Tabs
                 value={scope}

@@ -10,7 +10,7 @@ The worker takes one of these events:
     {"task": "pulse_generate", "user_id": "<id>", "year": 2026}
                                                Year in Pulse's Generate button
                                                (sync_runner.start_pulse)
-    {"task": "developers"}                     the weekly refresh of the shared list
+    {"task": "developers"}                     the daily refresh of the shared list
                                                behind ranks (developers_service)
     {"task": "sync_all"}                       EventBridge, every 5 minutes: start the
                                                full syncs that are due, then run the

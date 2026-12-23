@@ -146,7 +146,7 @@ export function RepoPage({ name }: { name: string }) {
             <WaitingPanel data={d} />
           </div>
           {(!isPrivate || hasSources) && <div className="grid gap-6 xl:grid-cols-2">
-            <Panel>
+            <Panel className="flex flex-col">
               <PanelHeader title="Referrers" description="Sites that sent visitors in the last 14 days" />
               <RailList
                 loading={loading}
@@ -155,7 +155,7 @@ export function RepoPage({ name }: { name: string }) {
                 rows={d?.repo.referrers.map((r) => ({ key: r.referrer, title: r.referrer, count: r.count, uniques: r.uniques }))}
               />
             </Panel>
-            <Panel>
+            <Panel className="flex flex-col">
               <PanelHeader title="Popular pages" description="The most viewed pages in the last 14 days" />
               <RailList
                 loading={loading}
@@ -632,7 +632,7 @@ function OpenWorkPanel({ data }: { data: RepoAnalytics | undefined }) {
 
 function WaitingPanel({ data }: { data: RepoAnalytics | undefined }) {
   const items = data?.waiting ?? [];
-  const { shown, pager } = usePaged(items, 5, undefined, { label: "Needs your reply pages" });
+  const { shown, pager } = usePaged(items, 5, undefined, { label: "Needs your reply pages", className: "mt-auto" });
   return (
     <Panel className="flex flex-col">
       <PanelHeader

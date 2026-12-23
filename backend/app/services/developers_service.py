@@ -1,20 +1,27 @@
 """The shared list of developers that ranks and leaderboards are read from.
 
 One list for everyone, not one per account: every GitHub account with
-MIN_FOLLOWERS+ followers, stored with how many they gained since the refresh before
-and the country and state their profile's location means (places.py). A leaderboard is the top of this list,
+MIN_FOLLOWERS+ followers, with how many they gained lately and the country and state
+their profile's location means (places.py). A leaderboard is the top of this list,
 the same for everyone; a person's rank is how many developers in it are ahead of
 them, plus one.
 
-Refreshed once a week with its own GitHub key (_tenant), a few hundred searches. A run
+Refreshed once a day with its own GitHub key (_tenant): about 250 requests. A run
 works until its time is up, or GitHub asks for a pause, and the next one carries on
 from there (`refresh`). Figures change in place while it runs; nobody leaves the
 list until the end. Stars and commits aren't here on purpose: gathering them for
 everyone takes many times as long. A repository's own rank needs no list (rank_service).
 
-Collection `developers`: {_id: GitHub id, login, name, followers, base, gained,
-cc, state, run}; `base` is their followers at the refresh
-before. Progress is in github_meta "developers".
+Collection `developers`: {_id: GitHub id, login, name, followers, base, mark,
+gained, cc, state, run}. Growth covers the last GROWTH to twice GROWTH: every GROWTH
+the followers noted then (`mark`) become the ones it's counted from (`base`), and
+today's are noted. Progress is in github_meta "developers".
+
+A country or state with fewer than BOARD_SIZE people in the list has its leaderboard
+filled up from GitHub's location search, by the first sync of someone there after
+each refresh (`fill`): collection `developer_places`, {_id: "IN|02", at, rows,
+down_to}; nobody with more than `down_to` followers is missing. They count only for
+that place's followers board and ranks.
 """
 
 import contextvars
@@ -32,14 +39,15 @@ from .. import database
 from ..config import RANKS_GITHUB_KEYS
 from ..tenant import Tenant, use
 from . import github_service as gh
-from .places import place
+from .places import place, search_names
 
 log = logging.getLogger(__name__)
 
 MIN_FOLLOWERS = 500
 BOARD_SIZE = 100
 
-EVERY = timedelta(days=7)
+EVERY = timedelta(days=1)
+GROWTH = timedelta(days=7)
 _LOCK = timedelta(minutes=16)  # just over Lambda's 15: a run that died frees it
 _SEARCH_MAX = 1000             # a search serves at most this many results
 _BAND = 900
@@ -47,9 +55,9 @@ _PARALLEL = 2                  # searches at once: at 4, GitHub asks for pauses
 _COOL_OFF = 300                # seconds to stay away when GitHub says "too much", at least
 _LOG_SIZE = 40
 _LONGEST_WAIT = 600  # seconds a run sits out a pause; longer ones are left for the next start
-_ASK_AGAIN = timedelta(days=1)  # between a finished update and one an admin asks for
+_NAMES = 6  # locations in one search
+_ASK_AGAIN = timedelta(hours=1)  # between a finished update and one an admin asks for
 _AFTER_ERROR = timedelta(minutes=30)  # any other failure: not again on the next 5-minute tick
-_STEPS = ("followers",)
 
 # What can be ranked: followers, and followers gained.
 METRICS = ("followers", "gained")
@@ -57,6 +65,10 @@ METRICS = ("followers", "gained")
 
 def _col():
     return database.get_db()["developers"]
+
+
+def _places():
+    return database.get_db()["developer_places"]
 
 
 def _meta():
@@ -79,7 +91,7 @@ def state() -> dict:
 
 def ready(s: dict | None = None) -> list[str]:
     """The rankings the list can answer: none before it was finished once, and
-    growth from the second time on."""
+    growth once it goes back GROWTH."""
     s = state() if s is None else s
     if not s.get("finished_at"):
         return []
@@ -126,6 +138,10 @@ def board(metric: str, cc: str | None = None, st: str | None = None) -> list[dic
     rows: list[dict] = []
     found = _col().find(_scope(metric, cc, st), {"login": 1, "name": 1, metric: 1}).sort(
         [(metric, -1), ("_id", 1)]).limit(BOARD_SIZE)
+    found = list(found)
+    if metric == "followers" and cc and len(found) < BOARD_SIZE:
+        listed = {d["_id"] for d in found}
+        found = (found + [d for d in _filled(cc, st).get("rows") or [] if d["_id"] not in listed])[:BOARD_SIZE]
     for i, d in enumerate(found):
         value = d[metric]
         rows.append({
@@ -133,6 +149,8 @@ def board(metric: str, cc: str | None = None, st: str | None = None) -> list[dic
             "login": d["login"], "name": d.get("name"), "value": value,
             "avatar_url": f"https://avatars.githubusercontent.com/u/{d['_id']}?v=4",
         })
+    if len(rows) < BOARD_SIZE:  # quick to read, and may be filled any moment
+        return rows
     if len(_boards) > 500:
         _boards.clear()
     _boards[key] = (time.monotonic(), rows)
@@ -140,24 +158,23 @@ def board(metric: str, cc: str | None = None, st: str | None = None) -> list[dic
 
 
 def progress(now: datetime | None = None) -> dict:
-    """Where the weekly refresh is, for the admin console's Live page."""
+    """Where the daily refresh is, for the admin console's Live page."""
     now, s = now or _now(), state()
-    step, lock, pause = s.get("step"), _utc(s.get("lock_until")), _utc(s.get("paused_until"))
-    status = ("idle" if not step else "paused" if pause and pause > now
+    busy, lock, pause = bool(s.get("busy")), _utc(s.get("lock_until")), _utc(s.get("paused_until"))
+    status = ("idle" if not busy else "paused" if pause and pause > now
               else "running" if lock and lock > now else "waiting")
     read = (s.get("read") or 0) + (s.get("reading") or 0)
     within = min(read / s["expected"], 1) if s.get("expected") else 0
-    share = within if step else 1 if s.get("finished_at") else 0
     done = _utc(s.get("finished_at"))
 
     def iso(dt):
         return dt.isoformat() if dt else None
 
     return {
-        "status": status, "step": step, "progress": min(share, 0.99) if step else share,
+        "status": status, "progress": min(within, 0.99) if busy else 1 if s.get("finished_at") else 0,
         "read": min(read, s.get("expected") or 0), "expected": s.get("expected"), "count": s.get("count"), "key": s.get("key"),
         "started_at": iso(_utc(s.get("started_at"))), "finished_at": iso(done),
-        "next_at": iso(done + EVERY if done and not step else None),
+        "next_at": iso(done + EVERY if done and not busy else None),
         "ask_from": iso(_ask_from(s)),
         "paused_until": iso(pause) if status == "paused" else None,
         "log": [{"at": iso(_utc(r["at"])), "text": r["text"]} for r in s.get("log") or []],
@@ -193,17 +210,21 @@ def _parallel(fn: Callable, items: list) -> list:
         return [f.result() for f in futures]
 
 
-def _count(count: str, q: str) -> int:
-    """How many results a search has, without fetching any: 10 times as quick."""
-    return _ask(f"query($q: String!) {{ search(query: $q, type: USER, first: 1) {{ {count} }} }}",
-                {"q": q})["search"][count]
+def _between(lo: int, hi: int | None) -> str:
+    return f"type:user followers:>={lo}" if hi is None else f"type:user followers:{lo}..{hi}"
 
 
-def _bands(count: str, field: str, low: int, hi: int | None) -> list[tuple[int, int | None]]:
-    """Split field:low..hi into ranges a search can serve whole, highest first."""
-    todo, out = [(low, hi)], []
+def _count(lo: int, hi: int | None) -> int:
+    """How many people have lo..hi followers, without fetching any: 10 times as quick."""
+    return _ask("query($q: String!) { search(query: $q, type: USER, first: 1) { userCount } }",
+                {"q": _between(lo, hi)})["search"]["userCount"]
+
+
+def _bands(hi: int | None) -> list[tuple[int, int | None]]:
+    """Split MIN_FOLLOWERS..hi into ranges a search can serve whole, highest first."""
+    todo, out = [(MIN_FOLLOWERS, hi)], []
     while todo:
-        counts = _parallel(lambda b: _count(count, _range(field, *b)), todo)
+        counts = _parallel(lambda b: _count(*b), todo)
         nxt = []
         for (lo, top), n in zip(todo, counts):
             if n > _BAND and lo != top:
@@ -211,23 +232,18 @@ def _bands(count: str, field: str, low: int, hi: int | None) -> list[tuple[int, 
                 nxt += [(lo, mid), (mid + 1, top)]
             elif n:
                 if n > _SEARCH_MAX:
-                    log.warning("Developers: %s has %d results, more than a search serves.", _range(field, lo, top), n)
+                    log.warning("Developers: %s has %d results, more than a search serves.", _between(lo, top), n)
                 out.append((lo, top))
         todo = nxt
     return sorted(out, reverse=True)
 
 
-def _range(field: str, lo: int, hi: int | None) -> str:
-    base = "type:user " if field == "followers" else ""
-    return f"{base}{field}:>={lo}" if hi is None else f"{base}{field}:{lo}..{hi}"
-
-
-def _pages(query: str, q: str) -> list[dict]:
+def _pages(q: str) -> list[dict]:
     """Everything a search finds. Each page moves the progress on (`reading`), so it
     is seen moving between saves."""
     nodes, after = [], None
     while True:
-        s = _ask(query, {"q": q, "after": after})["search"]
+        s = _ask(_FIND_USERS, {"q": q, "after": after})["search"]
         nodes += [n for n in s["nodes"] if n]
         _meta().update_one({"_id": "developers"}, {"$inc": {"reading": len(s["nodes"])}})
         if not s["pageInfo"]["hasNextPage"]:
@@ -237,21 +253,73 @@ def _pages(query: str, q: str) -> list[dict]:
 
 def _store(users: list[dict], run: int) -> None:
     """Store people a search found. The same person can come up again in a run (their
-    followers changed meanwhile): `base` stays what it was before the run, and
-    through a run that started early."""
+    followers changed meanwhile): what growth is counted from moves only once."""
     found = {u["databaseId"]: u for u in users if u.get("databaseId")}
     if not found:
         return
-    old = {d["_id"]: d for d in _col().find({"_id": {"$in": list(found)}}, {"followers": 1, "base": 1, "run": 1})}
-    early = bool(state().get("early"))
+    old = {d["_id"]: d for d in _col().find({"_id": {"$in": list(found)}}, {"mark": 1, "base": 1, "run": 1})}
+    move = bool(state().get("move"))
     ops = []
     for gid, u in found.items():
-        p, was, now = place(u.get("location")), old.get(gid), u["followers"]["totalCount"]
-        base = None if was is None else was.get("base") if early or was.get("run") == run else was.get("followers")
+        p, was, now = place(u.get("location")), old.get(gid, {}), u["followers"]["totalCount"]
+        base, mark = was.get("base"), was.get("mark")
+        if move and was.get("run") != run:
+            base, mark = mark, now
         ops.append(UpdateOne({"_id": gid}, {"$set": {
-            "login": u["login"], "name": u.get("name") or None, "followers": now, "base": base,
+            "login": u["login"], "name": u.get("name") or None, "followers": now, "base": base, "mark": mark,
             "gained": None if base is None else now - base, "cc": p.country, "state": p.state, "run": run}}, upsert=True))
     _col().bulk_write(ops, ordered=False)
+
+
+# ── Small places ────────────────────────────────────────────────────────────
+
+def _filled(cc: str, st: str | None) -> dict:
+    """`rows`: people there below the list's minimum, most followers first."""
+    return _places().find_one({"_id": f"{cc}|{st or ''}"}) or {}
+
+
+def fill(cc: str, st: str | None = None) -> bool:
+    """Find the people below MIN_FOLLOWERS that a small place's top BOARD_SIZE needs:
+    a few searches, with the token of whoever's sync is running. Kept until the
+    list is next updated. False when there was nothing to do."""
+    s = state()
+    if not s.get("finished_at") or total("followers", cc, st) >= BOARD_SIZE:
+        return False
+    key = f"{cc}|{st or ''}"
+    had = _places().find_one({"_id": key}, {"at": 1})
+    if had and _utc(had["at"]) >= _utc(s["finished_at"]):
+        return False
+    people, names, down_to = {}, search_names(cc, st), 0
+    for i in range(0, len(names), _NAMES):
+        # Several locations in one search mean any of them.
+        where = " ".join(f'location:"{n}"' for n in names[i:i + _NAMES])
+        q = f"type:user followers:1..{MIN_FOLLOWERS - 1} {where} sort:followers-desc"
+        nodes = [u for u in _ask(_FIND_USERS, {"q": q, "after": None})["search"]["nodes"] if u]
+        if len(nodes) >= 100:  # a full page: more below its last one
+            down_to = max(down_to, nodes[-1]["followers"]["totalCount"])
+        for u in nodes:
+            p = place(u.get("location"))
+            if p.country == cc and st in (None, p.state):
+                people[u["databaseId"]] = {"_id": u["databaseId"], "login": u["login"], "name": u.get("name") or None,
+                                           "followers": u["followers"]["totalCount"]}
+    rows = sorted(people.values(), key=lambda d: (-d["followers"], d["_id"]))
+    if len(rows) > BOARD_SIZE:
+        rows = rows[:BOARD_SIZE]
+        down_to = max(down_to, rows[-1]["followers"])
+    _places().replace_one({"_id": key}, {"at": _now(), "rows": rows, "down_to": down_to}, upsert=True)
+    return True
+
+
+def place_in_board(value: int, me: int | None, cc: str, st: str | None = None) -> int | None:
+    """The place by followers of someone whose figure reaches a filled board; None
+    when the place has none or they're below it."""
+    if total("followers", cc, st) >= BOARD_SIZE or not (filled := _filled(cc, st)).get("rows"):
+        return None
+    if value < filled["down_to"]:
+        return None
+    ids = [d["_id"] for d in filled["rows"] if d["followers"] > value and d["_id"] != me]
+    twice = _col().count_documents({**_scope("followers", cc, st), "_id": {"$in": ids}})
+    return ahead("followers", max(value, MIN_FOLLOWERS - 1), me, cc, st) + len(ids) - twice + 1
 
 
 # ── Refreshing ──────────────────────────────────────────────────────────────
@@ -260,7 +328,7 @@ def due(now: datetime | None = None) -> bool:
     now, s = now or _now(), state()
     if s.get("lock_until") and _utc(s["lock_until"]) > now:
         return False
-    if s.get("step"):  # started and not finished: carry on
+    if s.get("busy"):  # started and not finished: carry on
         return True
     return bool(s.get("asked")) or not s.get("finished_at") or now - _utc(s["finished_at"]) >= EVERY
 
@@ -269,12 +337,13 @@ def _claim(now: datetime) -> dict | None:
     if not due(now):
         return None
     s = state()
-    # Asked for before its week is up: growth keeps counting from where it did.
-    early = bool(s.get("asked") and s.get("finished_at") and now - _utc(s["finished_at"]) < EVERY)
-    fresh = {} if s.get("step") else {
-        "asked": False, "early": early,
-        "run": int(now.timestamp()), "step": _STEPS[0], "cursor": None, "started_at": now, "log": [],
-        "before": s.get("before") if early else s.get("started_at") if s.get("finished_at") else None}
+    fresh = {}
+    if not s.get("busy"):
+        marked = _utc(s.get("marked"))
+        fresh = {"busy": True, "asked": False, "run": int(now.timestamp()), "cursor": None, "started_at": now, "log": [],
+                 "move": not marked or now - marked >= GROWTH}
+        if fresh["move"]:
+            fresh |= {"before": marked, "marked": now}
     _meta().update_one({"_id": "developers"}, {"$setOnInsert": {"lock_until": None}}, upsert=True)
     got = _meta().update_one({"_id": "developers", "lock_until": s.get("lock_until")},
                              {"$set": {**fresh, "lock_until": now + _LOCK, "paused_until": None}})
@@ -297,27 +366,17 @@ def refresh(seconds_left: Callable[[], float] = lambda: 1e9) -> dict:
     s = _claim(_now())
     if s is None:
         return {"developers": "not due"}
-    run, step, cursor = s["run"], s["step"], s.get("cursor")
-    if step not in _STEPS:  # one an earlier version had: its work isn't needed any more
-        step = None
+    run = s["run"]
     until = None
     try:
-        while step:
-            cursor = _STEP[step](run, cursor, seconds_left)
-            if cursor is not None:
-                _save(step=step, cursor=cursor)
-                _say("Out of time for this run; starting the next one.")
-                return {"developers": "paused", "step": step}
-            i = _STEPS.index(step) + 1
-            step = _STEPS[i] if i < len(_STEPS) else None
-            if step:
-                _save(step=step, cursor=None)
-        gone = _col().delete_many({"$or": [{"run": {"$ne": run}}, {"followers": {"$lt": MIN_FOLLOWERS}}]}).deleted_count
-        # Followers gained span the time between the two refreshes' starts.
+        if not _gather(run, s.get("cursor"), seconds_left):
+            _say("Out of time for this run; starting the next one.")
+            return {"developers": "paused"}
+        gone = _col().delete_many({"run": {"$ne": run}}).deleted_count
         before = _utc(s.get("before"))
         days = max(1, round((_utc(s["started_at"]) - before) / timedelta(days=1))) if before else None
         count = _col().count_documents({})
-        _save(step=None, cursor=None, finished_at=_now(), count=count, growth_days=days)
+        _save(busy=False, cursor=None, finished_at=_now(), count=count, growth_days=days)
         _say(f"Finished: {count:,} developers in the list.")
         _boards.clear()
         log.info("Developers: %d in the list, %d left it.", count, gone)
@@ -333,9 +392,9 @@ def refresh(seconds_left: Callable[[], float] = lambda: 1e9) -> dict:
         asked = e.response.headers.get("Retry-After") or ""
         wait = max(int(asked) if asked.isdigit() else 0, _COOL_OFF)
         until = _now() + timedelta(seconds=wait)
-        log.warning("Developers: GitHub asked for a pause during %s; carrying on in %ds.", step, wait)
+        log.warning("Developers: GitHub asked for a pause; carrying on in %ds.", wait)
         _say(f"GitHub asked for a pause; carrying on in {round(wait / 60)} minutes.")
-        return {"developers": "paused", "step": step, "wait": wait}
+        return {"developers": "paused", "wait": wait}
     finally:
         _meta().update_one({"_id": "developers"}, {"$set": {"lock_until": until, "paused_until": until}})
 
@@ -344,39 +403,31 @@ def _short(seconds_left) -> bool:
     return seconds_left() < 120
 
 
-def _gather(query: str, count: str, field: str, low: int, store: Callable, things: str) -> Callable:
-    """A step that searches field:low.. from the top down; its cursor is how far
-    down it got."""
-    def step(run: int, cursor, seconds_left):
-        if cursor is None or not state().get("expected"):  # how much there is to read, for the progress
-            expected = _count(count, _range(field, low, cursor))
-            _save(read=0, expected=expected)
-            _say(f"Reading {expected:,} {things}.")
-        _save(reading=0)
-        read, expected = (state().get(k) or 0 for k in ("read", "expected"))
-        _say("Splitting it into small searches.")
-        bands = _bands(count, field, low, cursor)
-        for i in range(0, len(bands), _PARALLEL):
-            some = bands[i:i + _PARALLEL]
-            for nodes in _parallel(lambda b: _pages(query, _range(field, *b)), some):
-                store(nodes, run)
-                read += len(nodes)
-            left = some[-1][0] - 1
-            _save(cursor=left, read=read, reading=0)
-            _say(f"{min(read, expected):,} of {expected:,} {things} read, down to {left + 1:,} {field}.")
-            if _short(seconds_left) and left >= low:
-                return left
-        return None
-    return step
-
-
-_STEP = {
-    "followers": _gather(_FIND_USERS, "userCount", "followers", MIN_FOLLOWERS, _store, "developers"),
-}
+def _gather(run: int, cursor: int | None, seconds_left) -> bool:
+    """Read everyone from the most followed down; `cursor` is how far down the run
+    before got. False when time ran out first."""
+    if cursor is None:  # how many there are to read, for the progress
+        expected = _count(MIN_FOLLOWERS, None)
+        _save(read=0, expected=expected)
+        _say(f"Reading {expected:,} developers.")
+    _save(reading=0)
+    read, expected = (state().get(k) or 0 for k in ("read", "expected"))
+    bands = _bands(cursor)
+    for i in range(0, len(bands), _PARALLEL):
+        some = bands[i:i + _PARALLEL]
+        for nodes in _parallel(lambda b: _pages(_between(*b)), some):
+            _store(nodes, run)
+            read += len(nodes)
+        left = some[-1][0] - 1
+        _save(cursor=left, read=read, reading=0)
+        _say(f"{min(read, expected):,} of {expected:,} developers read, down to {left + 1:,} followers.")
+        if _short(seconds_left) and left >= MIN_FOLLOWERS:
+            return False
+    return True
 
 
 def dispatch() -> str:
-    """From the 5-minute schedule: start or carry on the weekly refresh."""
+    """From the 5-minute schedule: start or carry on the daily refresh."""
     from . import sync_runner
 
     if not due():
@@ -387,7 +438,7 @@ def dispatch() -> str:
 def _ask_from(s: dict) -> datetime | None:
     """When an admin may ask for an update; None = any time (one that is only
     waiting for its next run can always be hurried along)."""
-    return None if s.get("step") or not s.get("finished_at") else _utc(s["finished_at"]) + _ASK_AGAIN
+    return None if s.get("busy") or not s.get("finished_at") else _utc(s["finished_at"]) + _ASK_AGAIN
 
 
 def ask() -> str:

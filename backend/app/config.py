@@ -10,7 +10,7 @@ if not IS_LAMBDA:
 
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_USERNAME = os.getenv("GITHUB_USERNAME", "")
-# GitHub tokens for the weekly shared list behind ranks (developers_service), in the
+# GitHub tokens for the daily shared list behind ranks (developers_service), in the
 # order they're tried: the second is used only when GitHub refuses the first. They
 # need no permissions. Without any, an admin's own connection is used.
 RANKS_GITHUB_KEYS = [k for k in (os.getenv("RANKS_GITHUB_KEY", "").strip(),

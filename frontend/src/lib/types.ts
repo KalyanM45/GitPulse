@@ -713,11 +713,11 @@ export interface Ranks {
   min_repo_stars: number;
   /** The followers it takes to be in the shared list */
   min_followers: number;
-  /** Days between the last two weekly updates of the list; null before the second */
+  /** The days growth is counted over (7 to 14); null for the first week */
   growth_days: number | null;
   /** False until the shared list has been gathered once */
   list_ready: boolean;
-  /** When the shared list was last updated (once a week) */
+  /** When the shared list was last updated (once a day) */
   list_at?: string | null;
   /** The shared top 100s ready so far, your row marked; null before the first time */
   boards: Partial<

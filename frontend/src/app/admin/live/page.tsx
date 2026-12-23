@@ -31,7 +31,7 @@ function since(at: string | null, now: string) {
 }
 
 /**
- * What is running right now: every sync with its progress and log, the weekly list
+ * What is running right now: every sync with its progress and log, the daily list
  * behind ranks, and what finished lately. Asks again every 2 seconds while
  * something runs, every 10 when nothing does, and not at all in a hidden tab.
  */
@@ -186,7 +186,7 @@ const LIST_STATUS: Record<LiveList["status"], string> = {
 };
 const KEY: Record<string, string> = { main: "main key", backup: "backup key", admin: "an admin's connection" };
 
-/** Starts the weekly update now. Off while it runs, and for a day after it finished. */
+/** Starts the daily update now. Off while it runs, and for an hour after it finished. */
 function UpdateNow({ l, now }: { l: LiveList; now: string }) {
   const qc = useQueryClient();
   const [asked, setAsked] = useState(false);
@@ -245,7 +245,7 @@ function RanksList({ l, now }: { l: LiveList; now: string }) {
   ].filter(Boolean);
   return (
     <Panel>
-      <PanelHeader title="Ranks list" description="The shared list of developers behind everyone's ranks, updated once a week" />
+      <PanelHeader title="Ranks list" description="The shared list of developers behind everyone's ranks, updated once a day" />
       <div className="space-y-3 px-6 pb-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[13px]">
           <p className={cn("font-medium", l.key === "backup" || l.status === "paused" ? "text-warning" : "text-ink")}>

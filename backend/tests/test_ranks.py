@@ -66,6 +66,7 @@ def searches(monkeypatch):
         return COUNTS[q]
 
     monkeypatch.setattr(gh, "search_count", count)
+    monkeypatch.setattr(devs, "_ask", lambda *a: {"search": {"nodes": []}})  # nobody to fill a board with
     monkeypatch.setattr(px, "newest_user_id", lambda: 5000)
     monkeypatch.setattr(rk, "newest_user_id", lambda: 5000)
     monkeypatch.setattr(profile_service, "get_profile", lambda: {
@@ -213,3 +214,19 @@ def test_growth_opens_after_the_second_refresh(db, searches):
     assert rk.due()
     rk.sync_ranks()
     assert rk.get_ranks()["gained"]["world"] == 3 and not rk.due()
+
+
+def test_a_small_places_board_fills_at_the_next_sync_and_holds_your_rank(db, searches, monkeypatch):
+    rk.sync_ranks()
+    assert len(rk.get_ranks()["boards"]["followers"]["region"]) == 2
+    database.get_db()["developers"].delete_one({"_id": 1234})  # 50 followers: not in the list any more
+    database.get_db()["developer_places"].delete_many({})
+    monkeypatch.setattr(devs, "_ask", lambda *a: {"search": {"nodes": [
+        {"databaseId": i, "login": login, "name": None, "location": "Pune", "followers": {"totalCount": f}}
+        for i, login, f in ((70, "eve", 300), (1234, "alice", 50), (71, "fay", 20))]}})
+    assert rk.sync_ranks() == {}  # ranked today already, yet the board fills
+    board = rk.get_ranks()["boards"]["followers"]["region"]
+    assert [(r["rank"], r["login"], r.get("you", False)) for r in board] == [
+        (1, "ann", False), (2, "eve", False), (3, "alice", True), (4, "fay", False)]
+    rk.sync_ranks(force=True)
+    assert rk.get_ranks()["followers"]["region"]["rank"] == 3

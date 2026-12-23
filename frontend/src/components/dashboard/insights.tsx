@@ -553,6 +553,8 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
 
 /* ── Where visitors come from ──────────────────────────────────────────────── */
 
+/** Goes straight inside a `flex flex-col` Panel: its page numbers stay at the bottom
+ * when the card beside it is taller. */
 export function RailList({
   rows,
   loading,
@@ -564,7 +566,7 @@ export function RailList({
   empty: string;
   first: string;
 }) {
-  const { shown, pager } = usePaged(rows ?? [], 8, undefined, { label: `${first} list pages` });
+  const { shown, pager } = usePaged(rows ?? [], 8, undefined, { label: `${first} list pages`, className: "mt-auto" });
   if (loading || !rows) {
     return (
       <div className="space-y-1 px-4 pb-4">
@@ -612,7 +614,7 @@ export function SourcesPanels({ data, loading }: { data: Insights | undefined; l
   const s = data?.sources;
   return (
     <div className="grid gap-4 xl:grid-cols-2">
-      <Panel>
+      <Panel className="flex flex-col">
         <PanelHeader
           title="Top referrers"
           description={
@@ -634,7 +636,7 @@ export function SourcesPanels({ data, loading }: { data: Insights | undefined; l
           }))}
         />
       </Panel>
-      <Panel>
+      <Panel className="flex flex-col">
         <PanelHeader title="Popular pages" description="Most visited pages of your repositories · last 14 days (GitHub's limit)" />
         <RailList
           first="Page"

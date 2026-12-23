@@ -105,6 +105,22 @@ def _place(cc: str, state: str | None = None) -> Place:
     return Place(cc, labels.get(cc, cc), state if name else None, name)
 
 
+def search_names(cc: str, state: str | None = None, cities: int = 15) -> list[str]:
+    """What people there write as their location: the state's (or country's) name,
+    then its largest cities, without those better known somewhere else, and their
+    other common spellings. For GitHub's location search."""
+    _, labels, _, state_labels, known = _names()
+    found = []
+    for line in gzip.decompress(DATA.read_bytes()).decode("utf-8").split("\n"):
+        kind, name, c, st, pop, _ = line.split("\t")
+        if kind == "city" and c == cc and state in (None, st) and known[name][0][1:] == (c, st):
+            found.append((int(pop), name))
+    names = [n for _, n in sorted(found, reverse=True)[:cities]]
+    names += [other for other, name in _SAME.items() if name in names]
+    label = state_labels.get((cc, state)) if state else labels.get(cc)
+    return list(dict.fromkeys(([label] if label else []) + names))
+
+
 def _hits(text: str):
     """Countries, states and cities named in the text, each phrase read once,
     longest first ("New Jersey" is not Jersey)."""

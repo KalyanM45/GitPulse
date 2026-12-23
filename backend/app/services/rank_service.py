@@ -83,6 +83,10 @@ def _followers(profile: dict) -> dict | None:
         return out
     for key, name, st in (("country", p.country_name, None), ("region", p.state_name, p.state)):
         if name:
+            rank = devs.place_in_board(f, profile.get("id"), p.country, st) if f < devs.MIN_FOLLOWERS else None
+            if rank:  # the same place as in the leaderboard
+                out[key] = {"name": name, "rank": rank}
+                continue
             rank = devs.ahead("followers", max(f, devs.MIN_FOLLOWERS - 1), profile.get("id"), p.country, st) + 1
             if f < devs.MIN_FOLLOWERS - 1:
                 rank += gh.search_count(
@@ -149,9 +153,24 @@ def _repos(on_repo: Callable[[int, int, str], None] | None = None) -> list[dict]
     return out
 
 
+def _fill_boards() -> None:
+    """The leaderboards of this person's country and state, when too few people there
+    are in the shared list. Usually nothing to do."""
+    p = place(profile_service.get_profile().get("location"))
+    for st in (None, p.state) if p.state else (None,):
+        if p.country:
+            try:
+                devs.fill(p.country, st)
+            except Exception as e:
+                if getattr(getattr(e, "response", None), "status_code", None) == 401:
+                    raise
+                log.warning("Ranks: the leaderboard of %s %s wasn't filled.", p.country, st, exc_info=True)
+
+
 def sync_ranks(force: bool = False, on_repo: Callable[[int, int, str], None] | None = None) -> dict:
     """The sync's Ranks step: skipped when done in the last 20 hours. Each part
     stands alone: one that fails keeps what was stored before."""
+    _fill_boards()
     if not force and not due():
         return {}
     db = get_db()

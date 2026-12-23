@@ -812,11 +812,10 @@ export interface LiveSync {
   log: LiveLog[];
 }
 
-/** The weekly update of the shared list behind ranks. */
+/** The daily update of the shared list behind ranks. */
 export interface LiveList {
   /** waiting: started, and carrying on at the next run */
   status: "running" | "paused" | "waiting" | "idle";
-  step: string | null;
   /** 0 to 1 */
   progress: number;
   /** Developers read so far */

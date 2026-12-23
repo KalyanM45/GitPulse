@@ -2,7 +2,7 @@
 
 Read from what the jobs already write as they go: sync_jobs (a sync's step, how far
 into it, and a short log), sync_runs (followers checks, and what finished lately),
-pulse_jobs, and github_meta "developers" (the weekly shared list behind ranks).
+pulse_jobs, and github_meta "developers" (the daily shared list behind ranks).
 Statuses and counts only: never a repository's or a follower's name.
 """
 

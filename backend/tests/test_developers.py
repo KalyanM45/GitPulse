@@ -1,4 +1,4 @@
-"""The shared list of developers: gathered in steps that carry on where they stopped."""
+"""The shared list of developers: read in runs that carry on where the last one stopped."""
 
 import re
 from datetime import datetime, timedelta, timezone
@@ -75,40 +75,41 @@ def test_a_refresh_out_of_time_carries_on_and_ends_the_same(github, monkeypatch)
     assert runs >= 3 and out == {"developers": "done", "count": 251, "gone": 0}
 
 
-def a_week_later():
-    """The first refresh, moved back a week."""
-    col, meta = database.get_db()["developers"], database.get_db()["github_meta"]
-    col.update_many({}, {"$set": {"run": 1}})
+def days_pass(n):
+    """The last refresh, and all it noted, moved back."""
+    meta = database.get_db()["github_meta"]
+    s, back = devs.state(), timedelta(days=n, minutes=20)
     meta.update_one({"_id": "developers"}, {"$set": {
-        "run": 1, "started_at": NOW - timedelta(days=7, minutes=20), "finished_at": NOW - timedelta(days=7)}})
+        k: s[k] - back for k in ("started_at", "finished_at", "marked", "before") if s.get(k)} | {"run": s["run"] - n}})
+    database.get_db()["developers"].update_many({}, {"$set": {"run": s["run"] - n}})
 
 
-def test_the_second_refresh_measures_growth(github):
+def test_growth_is_counted_over_the_last_week_or_two(github):
     devs.refresh()
-    assert devs.one(100)["gained"] is None
-    a_week_later()
     by_id = {p["id"]: p for p in github.people}
-    by_id[100]["followers"] += 40
-    by_id[5001]["followers"] += 15
-    github.people = [p for p in github.people if p["id"] != 7]
-    github.people += [person(6000, 900)]
+    days_pass(1)
+    by_id[100]["followers"] += 5
+    github.people = [p for p in github.people if p["id"] != 7] + [person(6000, 900)]
     assert devs.refresh() == {"developers": "done", "count": 251, "gone": 1}
+    assert devs.ready() == ["followers"] and devs.one(100)["gained"] is None  # a day says little
+    days_pass(6)
+    by_id[100]["followers"] += 40
+    devs.refresh()
     assert devs.ready() == ["followers", "gained"] and devs.state()["growth_days"] == 7
-    assert (devs.one(100)["gained"], devs.one(5001)["gained"], devs.one(101)["gained"]) == (40, 15, 0)
-    assert devs.one(6000)["gained"] is None and not devs.one(7)  # new: nothing to compare with
-    assert [r["login"] for r in devs.board("gained")] == ["p100", "p5001"]
-
-
-def test_a_step_an_earlier_version_had_just_finishes(github):
-    database.get_db()["developers"].insert_many([
-        {"_id": 1, "login": "p1", "followers": 600, "run": 3}, {"_id": 2, "login": "p2", "followers": 9, "run": 3}])
-    database.get_db()["github_meta"].insert_one({"_id": "developers", "step": "owners", "cursor": 1900, "run": 3,
-                                                 "started_at": NOW - timedelta(hours=1)})
-    assert devs.refresh() == {"developers": "done", "count": 1, "gone": 1} and github.calls == 0
+    assert (devs.one(100)["gained"], devs.one(101)["gained"]) == (45, 0)
+    assert devs.one(6000)["gained"] is None and not devs.one(7)  # new since: nothing to compare with
+    assert [r["login"] for r in devs.board("gained")] == ["p100"]
+    days_pass(3)
+    by_id[100]["followers"] += 10
+    devs.refresh()
+    assert (devs.one(100)["gained"], devs.state()["growth_days"]) == (55, 10)
+    days_pass(4)
+    devs.refresh()  # a week after the last note: counted from there now
+    assert (devs.one(100)["gained"], devs.state()["growth_days"]) == (10, 7)
 
 
 def test_only_one_refresh_runs_at_a_time(github):
-    database.get_db()["github_meta"].insert_one({"_id": "developers", "step": "followers", "run": 1,
+    database.get_db()["github_meta"].insert_one({"_id": "developers", "busy": True, "run": 1,
                                                  "lock_until": NOW + timedelta(minutes=5)})
     assert not devs.due() and devs.refresh() == {"developers": "not due"} and github.calls == 0
 
@@ -117,10 +118,10 @@ def test_a_failed_refresh_frees_its_place_and_keeps_its_progress(github, monkeyp
     def broken(*a, **k):
         raise RuntimeError("down")
 
-    monkeypatch.setitem(devs._STEP, "followers", broken)
+    monkeypatch.setattr(devs, "_gather", broken)
     with pytest.raises(RuntimeError):
         devs.refresh()
-    assert devs.state()["step"] == "followers"
+    assert devs.state()["busy"]
     assert not devs.due() and devs.due(NOW + timedelta(hours=1))  # not every five minutes
 
 
@@ -138,7 +139,7 @@ def test_when_github_asks_for_a_pause_it_waits_and_keeps_its_progress(github, mo
 
     monkeypatch.setattr(gh, "_graphql", limited)
     out = devs.refresh()
-    assert out == {"developers": "paused", "step": "followers", "wait": 900}
+    assert out == {"developers": "paused", "wait": 900}
     assert not devs.due() and devs.due(NOW + timedelta(minutes=20))
     assert 0 < database.get_db()["developers"].count_documents({}) < 251 and devs.state()["cursor"]
 
@@ -158,11 +159,11 @@ def test_the_backup_key_is_used_only_when_github_refuses_the_main_one(github, mo
 
 @pytest.mark.parametrize("fields, answer", [
     ({}, "started"),                                                                        # never gathered
-    ({"step": "followers"}, "started"),                                                        # waiting for its next run
-    ({"step": "followers", "lock_until": NOW + timedelta(minutes=9)}, "running"),
-    ({"step": "followers", "lock_until": NOW + timedelta(minutes=9), "paused_until": NOW + timedelta(minutes=9)}, "paused"),
-    ({"finished_at": NOW - timedelta(hours=3)}, "too_soon"),
-    ({"finished_at": NOW - timedelta(days=2)}, "started"),
+    ({"busy": True}, "started"),                                                        # waiting for its next run
+    ({"busy": True, "lock_until": NOW + timedelta(minutes=9)}, "running"),
+    ({"busy": True, "lock_until": NOW + timedelta(minutes=9), "paused_until": NOW + timedelta(minutes=9)}, "paused"),
+    ({"finished_at": NOW - timedelta(minutes=30)}, "too_soon"),
+    ({"finished_at": NOW - timedelta(hours=3)}, "started"),
 ])
 def test_an_admin_can_ask_for_an_update(github, monkeypatch, fields, answer):
     from app.services import sync_runner
@@ -172,18 +173,6 @@ def test_an_admin_can_ask_for_an_update(github, monkeypatch, fields, answer):
     assert devs.ask() == answer
     if answer == "started":
         assert devs.due()
-
-
-def test_an_early_update_keeps_counting_growth_from_the_same_start(github):
-    before = NOW - timedelta(days=9)
-    database.get_db()["developers"].insert_one({"_id": 1, "login": "p1", "followers": 650, "base": 600, "run": 5})
-    database.get_db()["github_meta"].insert_one({"_id": "developers", "asked": True, "run": 5, "before": before,
-        "started_at": NOW - timedelta(days=2, minutes=9), "finished_at": NOW - timedelta(days=2)})
-    run = devs._claim(NOW)["run"]
-    devs._store([{"databaseId": 1, "login": "p1", "location": "India", "followers": {"totalCount": 700}}], run)
-    assert devs.one(1)["gained"] == 100  # since the 600, not the 650
-    s = devs.state()
-    assert s["early"] and not s["asked"] and devs._utc(s["before"]).date() == before.date()
 
 
 def test_one_start_carries_on_to_the_end(github, monkeypatch):
@@ -213,3 +202,60 @@ def test_one_start_carries_on_to_the_end(github, monkeypatch):
     devs._meta().update_one({"_id": "developers"}, {"$set": {"paused_until": devs._now() + timedelta(minutes=30)}})
     devs.run(lambda: 900)           # a long pause is left for the next start
     assert len(started) == 2 and len(slept) == 1
+
+
+# ── Small places ────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def small(github, monkeypatch):
+    """Andhra Pradesh: two in the list, more below its minimum; the search also
+    returns someone the location doesn't really place there."""
+    asked = []
+    below = [(i, 400 - i, "Guntur") for i in range(10, 160)] + [(900, 450, "Vijayawada, Texas, USA"), (2, 480, "Vijayawada")]
+
+    def search(query, variables=None, timeout=45):
+        asked.append(variables["q"])
+        nodes = [{"databaseId": i, "login": f"p{i}", "name": None, "location": loc, "followers": {"totalCount": f}}
+                 for i, f, loc in below]
+        return {"search": {"nodes": sorted(nodes, key=lambda n: -n["followers"]["totalCount"])[:100]}}
+
+    monkeypatch.setattr(gh, "_graphql", search)
+    database.get_db()["developers"].insert_many([
+        {"_id": 1, "login": "p1", "followers": 900, "cc": "IN", "state": "02"},
+        {"_id": 2, "login": "p2", "followers": 600, "cc": "IN", "state": "02"}])
+    database.get_db()["github_meta"].insert_one({"_id": "developers", "finished_at": NOW - timedelta(days=1)})
+    return asked
+
+
+def test_a_small_place_is_filled_up_to_a_hundred(small):
+    assert len(devs.board("followers", "IN", "02")) == 2
+    assert devs.fill("IN", "02")
+    assert 'location:"Andhra Pradesh"' in small[0] and "followers:1..499" in small[0]
+    board = devs.board("followers", "IN", "02")
+    assert len(board) == 100 and [r["login"] for r in board[:4]] == ["p1", "p2", "p10", "p11"]  # p2 once, no Texan
+    assert len(devs.board("followers")) == 2  # the world's list is as it was
+    n = len(small)
+    assert not devs.fill("IN", "02") and len(small) == n  # once per update of the list
+    database.get_db()["github_meta"].update_one({"_id": "developers"}, {"$set": {"finished_at": NOW + timedelta(days=6)}})
+    assert devs.fill("IN", "02")
+
+
+def test_a_place_below_the_minimum_agrees_with_the_board(small):
+    assert devs.place_in_board(389, 11, "IN", "02") is None  # nothing filled yet
+    devs.fill("IN", "02")
+    row = next(r for r in devs.board("followers", "IN", "02") if r["login"] == "p11")
+    assert devs.place_in_board(389, 11, "IN", "02") == row["rank"] == 4
+    assert devs.place_in_board(5, 7, "IN", "02") is None  # below the hundredth: search counts them
+
+
+def test_a_large_place_is_not_searched(small, monkeypatch):
+    monkeypatch.setattr(devs, "BOARD_SIZE", 2)
+    assert not devs.fill("IN", "02") and not small
+
+
+def test_search_names_are_the_places_own():
+    from app.services.places import search_names
+
+    names = search_names("IN", "02")
+    assert names[0] == "Andhra Pradesh" and {"vijayawada", "visakhapatnam", "vizag"} <= set(names)
+    assert "hyderabad" in search_names("IN") and "hyderabad" not in search_names("PK")  # better known in India
