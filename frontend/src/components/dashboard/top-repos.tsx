@@ -2,6 +2,7 @@
 
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { Empty } from "@/components/ui/empty";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { Tooltip } from "@/components/ui/overlays";
 import { comma, languageColor } from "@/lib/format";
@@ -49,7 +50,11 @@ export function TopRepos({
   }
 
   if (!repos?.length) {
-    return <p className="px-6 pb-6 text-[13px] text-ink-3">No repositories synced yet.</p>;
+    return (
+      <Empty art="list" title="No repositories yet">
+        Create one on GitHub and it shows here after the next sync.
+      </Empty>
+    );
   }
 
   const rows = repos.slice(0, 6);

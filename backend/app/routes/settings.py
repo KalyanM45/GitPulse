@@ -7,7 +7,7 @@ from zoneinfo import available_timezones
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .. import access, database, schedule
+from .. import access, account_deletion, database, schedule
 from ..auth.deps import require_user
 from ..github_account import account_id
 from ..services import sync_log
@@ -44,6 +44,25 @@ def put_settings(body: SettingsBody, user: dict = Depends(require_user)):
     users = database.get_db()["users"]
     users.update_one({"_id": user["_id"]}, {"$set": {"timezone": tz}} if tz else {"$unset": {"timezone": ""}})
     return _settings(users.find_one({"_id": user["_id"]}) or user)
+
+
+@router.post("/deletion")
+def request_deletion(user: dict = Depends(require_user)):
+    """Set the account to be deleted in 30 days (account_deletion.py)."""
+    return _deletion(account_deletion.request, user)
+
+
+@router.delete("/deletion")
+def keep_account(user: dict = Depends(require_user)):
+    """Take the request back while there's still time."""
+    return _deletion(account_deletion.cancel, user)
+
+
+def _deletion(action, user: dict) -> dict:
+    try:
+        return {"deletion": account_deletion.public(action(user))}
+    except account_deletion.DeletionError as e:
+        raise HTTPException(e.status, {"code": e.code, "message": e.message})
 
 
 @router.get("/activity")

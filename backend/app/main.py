@@ -2,10 +2,15 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from . import errors
 from .auth.deps import require_tenant
 from .config import ACCESS_MODE, ADMIN_EMAILS, CORS_ORIGINS, ENABLE_SCHEDULER, FIREBASE_PROJECT_ID, IS_LAMBDA
 from .database import close_db, connect
@@ -16,6 +21,8 @@ from .routes.access import router as access_router
 from .routes.admin import router as admin_router
 from .routes.auth import router as auth_router
 from .routes.billing import router as billing_router
+from .routes.emails import router as emails_router
+from .routes.errors import router as errors_router
 from .routes.settings import router as settings_router
 from .routes.contributions import router as contributions_router
 from .routes.insights import router as insights_router
@@ -93,12 +100,26 @@ app = FastAPI(
 # segment anyway, so smaller bodies skip the CPU.
 app.add_middleware(GZipMiddleware, minimum_size=700)
 
+# Unhandled errors go to the admin console's Errors page (then on to the usual 500).
+app.add_middleware(errors.RecordUnhandledErrors)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_error(request: Request, exc: StarletteHTTPException):
+    """The usual answer; a 5xx a route chose to give is recorded as well."""
+    if exc.status_code >= 500:
+        d = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
+        await run_in_threadpool(errors.record_request_failure, request.scope, exc.status_code,
+                                str(d.get("code") or f"http_{exc.status_code}"), str(d.get("message") or ""))
+    return await http_exception_handler(request, exc)
+
 
 # Auth/GitHub-connection routes check the user themselves. Everything else under
 # /api is GitHub data: it needs a signed-in user with GitHub connected, and is
@@ -107,6 +128,8 @@ app.include_router(auth_router)
 app.include_router(access_router)
 app.include_router(admin_router)
 app.include_router(tracked_router)
+app.include_router(errors_router)
+app.include_router(emails_router)
 app.include_router(billing_router)
 app.include_router(settings_router)
 _protected = [Depends(require_tenant)]

@@ -69,6 +69,9 @@ def checkout(body: CheckoutBody, user: dict = Depends(require_user)):
     if plans.billing_grants_pro(user.get("billing")):
         raise HTTPException(409, {"code": "already_subscribed",
                                   "message": "You already have a subscription. Switch plans from the billing page."})
+    if user.get("deletion"):
+        raise HTTPException(409, {"code": "deletion_pending",
+                                  "message": "Your account is set to be deleted. To keep it, open Settings."})
     if not _sells(body.provider, body.plan):
         raise HTTPException(400, {"code": "provider_unavailable", "message": "That payment method isn't available."})
     _throttle(user, "checkout")

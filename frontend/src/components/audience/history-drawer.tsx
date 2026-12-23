@@ -37,7 +37,7 @@ export function HistoryDrawer({
               <ErrorState error={error} what="this follow history" onRetry={() => refetch()} />
             ) : !data?.length ? (
               <EmptyState
-                icon={<UserPlus className="size-6" />}
+                art="people"
                 title="No history recorded"
                 description="This account has no follow or unfollow events yet."
               />

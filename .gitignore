@@ -41,3 +41,6 @@ docs/developer/
 
 # Local Claude Code context and session notes. Never committed.
 .claude/
+
+# API exploration notebooks and their saved responses. Local only.
+notebooks/

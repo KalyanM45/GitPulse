@@ -10,6 +10,8 @@ is in [Future Scope](future-scope.md).
 | [Sync history](#sync-history) | Settings → Data syncs |
 | [Bug reports and ideas](#bug-reports-and-ideas) | Sidebar → Report an issue |
 | [Year in Pulse](#year-in-pulse) | Sidebar → Year in Pulse |
+| [Who starred, who unstarred](#who-starred-who-unstarred) | Repositories, and each repository's page |
+| [Delete your account](#delete-your-account) | Settings → General |
 
 ---
 
@@ -145,3 +147,36 @@ sheet where available, otherwise Download, Copy text, X and LinkedIn.
 the same calculations as the dashboard, and makes no GitHub calls. Responses are
 cached privately for five minutes. The demo shows the demo account's recap, with
 private repositories left out.
+
+---
+
+## Who starred, who unstarred
+
+**Unstarred:** each full sync compares a repository's stargazers with the last list
+and names the people who took their star back, how long they'd had it, and whether
+their account is simply gone. On Repositories for all of them, and on each
+repository's page. GitHub doesn't record this, so it starts at the first sync.
+When nobody has left, it says so and counts the days your stars have stayed.
+
+**Stargazers:** the newest people to star a repository, which of them follow you,
+how many also star another of your repositories, and its best day.
+
+**Star history** now covers repositories of any size, and **forks** shows how many
+were worked on since. The demo and shared pages show figures, never names.
+
+How it's compared: [sync engine](../architecture/system-design/sync-engine.md).
+
+---
+
+## Delete your account
+
+**Settings → General → Delete account** sets a date 30 days ahead. Syncs stop at
+once, you stay signed in, and **Keep my account** takes it back until then. Signing
+out never deletes anything.
+
+On the day, the scheduler erases the account: the sign-in, usage, recorded errors and
+the GitHub history. History shared with another login on the same GitHub account
+stays until that login goes too. A running subscription has to be cancelled first,
+and admin accounts can't be deleted here.
+
+The privacy policy, terms and contact pages are linked at the bottom of the landing page.

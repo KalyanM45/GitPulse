@@ -7,7 +7,6 @@ import {
   Hourglass,
   LogIn,
   LogOut,
-  MonitorSmartphone,
   Timer,
   UserPlus,
   Users,
@@ -26,6 +25,7 @@ import { usePaged } from "@/components/ui/data-table";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
 import { Switch, Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, EmptyState, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
 import { adminApi, authMessage, type AdminInsights, type Session, type SessionFilter } from "@/lib/auth";
@@ -216,7 +216,7 @@ function People({ data, onPick }: { data: AdminInsights | undefined; onPick: (em
           <Skeleton className="h-40 w-full" />
         </div>
       ) : !data.people.length ? (
-        <p className="px-6 pb-5 text-[13px] text-ink-3">Nobody to show{data.include_admins ? "" : " without admins"}.</p>
+        <Empty compact art="people" title={`Nobody to show${data.include_admins ? "" : " without admins"}`} />
       ) : (
         <>
         <div className="overflow-x-auto">
@@ -306,7 +306,7 @@ function DailyUse({ data }: { data: AdminInsights | undefined }) {
 function DailyTable({ data }: { data: AdminInsights["daily"] }) {
   const rows = [...data].reverse().filter((d) => d.people || d.minutes || d.sessions);
   const { shown, pager } = usePaged(rows, 7);
-  if (!rows.length) return <p className="px-6 pb-6 text-[13px] text-ink-3">No activity in this period.</p>;
+  if (!rows.length) return <Empty title="No activity in this period" />;
   return (
     <>
     <div className="px-6 pb-4">
@@ -362,7 +362,7 @@ function Devices({ data }: { data: AdminInsights | undefined }) {
         ) : rows.length ? (
           <Bars rows={rows} total={total} />
         ) : (
-          <p className="text-[13px] text-ink-3">No sessions in this period.</p>
+          <Empty compact title="No sessions in this period" className="mx-0" />
         )}
       </div>
     </Panel>
@@ -532,7 +532,7 @@ function Devicelist({
           </div>
         ) : !rows.length ? (
           <EmptyState
-            icon={<MonitorSmartphone className="size-6" />}
+            art="search"
             title="No devices"
             description={q ? "Nobody matching that email in this list." : "Nothing in this list right now."}
           />

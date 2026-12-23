@@ -15,6 +15,10 @@ from .. import access, database
 # Writing last_seen_at on every request would turn every read into a write.
 _SEEN_RESOLUTION = timedelta(hours=1)
 
+# The terms and privacy policy shown next to the sign-up button. Change the date
+# when they change (frontend: src/lib/legal.ts).
+TERMS_VERSION = "2026-12-23"
+
 
 def _col():
     return database.get_db()["users"]
@@ -42,6 +46,8 @@ def get_or_create(claims: dict) -> dict:
                     "name": name,
                     "created_at": now,
                     "last_seen_at": now,
+                    "role": access.role_at_sign_in(email, None),
+                    "terms": {"version": TERMS_VERSION, "accepted_at": now},
                     # Pro an admin gave them before they signed up.
                     **(access.pending_grant(email) or {}),
                 }
@@ -56,6 +62,9 @@ def get_or_create(claims: dict) -> dict:
                     {"email": email}, {"$set": {"firebase_uid": uid, "last_seen_at": now}}
                 )
         user = _col().find_one({"firebase_uid": uid})
+        # Made an admin before signing up: the role is on their row now.
+        if user and user.get("role") == "admin":
+            database.get_db()["admin_invites"].delete_one({"_id": email})
     else:
         seen = _aware(user.get("last_seen_at"))
         changes = {}
@@ -63,6 +72,12 @@ def get_or_create(claims: dict) -> dict:
             changes["last_seen_at"] = now
         if email and user.get("email") != email:
             changes["email"] = email  # email changed in Firebase
+        # A member stays one without another read; everyone else is looked at again.
+        role = user.get("role")
+        if role != "member" or access.is_owner(email):
+            role = access.role_at_sign_in(email, role)
+        if user.get("role") != role:
+            changes["role"] = role
         if changes:
             user = _col().find_one_and_update(
                 {"_id": user["_id"]}, {"$set": changes}, return_document=ReturnDocument.AFTER

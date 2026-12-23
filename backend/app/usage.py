@@ -96,8 +96,10 @@ def compute(include_admins: bool) -> dict:
     db = database.get_db()
     now = datetime.now(timezone.utc)
 
+    admins = access.admin_emails()
+
     def counted(email: str) -> bool:
-        return include_admins or not access.is_admin(email or "")
+        return include_admins or (email or "") not in admins
 
     users = [u for u in db["users"].find({}) if counted(u.get("email", ""))]
     totals = {t["_id"]: t for t in db["usage_totals"].find({}) if counted(t.get("email", ""))}
@@ -108,15 +110,15 @@ def compute(include_admins: bool) -> dict:
     by_plan = {plans.FREE: 0, plans.PRO: 0, plans.PRO_MAX: 0}
     seen_uids = set()
     for u in users:
-        plan = plans.plan_of(u)
+        plan = plans.plan_of({**u, "role": "admin" if u.get("email") in admins else "member"})
         by_plan[plan] = by_plan.get(plan, 0) + 1
         uid = u.get("firebase_uid")
         seen_uids.add(uid)
         t = totals.get(uid) or {}
-        rows.append(_row(u.get("email", ""), plan, u, t))
+        rows.append(_row(u.get("email", ""), plan, u, t, admins))
     for uid, t in totals.items():
         if uid not in seen_uids:
-            rows.append(_row(t.get("email", ""), None, None, t))
+            rows.append(_row(t.get("email", ""), None, None, t, admins))
     rows.sort(key=lambda r: (r["minutes"], r["sessions"]), reverse=True)
 
     used = [r for r in rows if r["minutes"] or r["sessions"]]
@@ -182,11 +184,11 @@ def compute(include_admins: bool) -> dict:
     }
 
 
-def _row(email: str, plan: str | None, user: dict | None, t: dict) -> dict:
+def _row(email: str, plan: str | None, user: dict | None, t: dict, admins: set[str]) -> dict:
     gh = (user or {}).get("github") or {}
     return {
         "email": email,
-        "admin": access.is_admin(email),
+        "admin": email in admins,
         "plan": plan,
         "has_account": user is not None,
         "github_login": gh.get("login"),

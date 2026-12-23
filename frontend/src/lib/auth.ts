@@ -25,7 +25,8 @@ import {
   validatePassword,
   type User,
 } from "firebase/auth";
-import { firebaseAuth, githubProvider, signInWithGitHubPopup } from "./firebase";
+import { firebaseAuth, githubProvider, signInToConsoleWithGitHub, signInWithGitHubPopup } from "./firebase";
+import { reportProblem } from "./report";
 
 import { deviceId } from "./device";
 import { API_BASE } from "./base-path";
@@ -176,6 +177,14 @@ export function onAccessChanged(fn: () => void): () => void {
   return () => accessListeners.delete(fn);
 }
 
+const consoleListeners = new Set<() => void>();
+
+/** Called when the API says the admin console's own sign-in has run out. */
+export function onConsoleClosed(fn: () => void): () => void {
+  consoleListeners.add(fn);
+  return () => consoleListeners.delete(fn);
+}
+
 const ACCESS_CODES = new Set(["admins_only", "github_reconnect_required", "github_not_connected"]);
 
 function watchAccess(res: Response): Response {
@@ -185,6 +194,7 @@ function watchAccess(res: Response): Response {
     .json()
     .then((body) => {
       if (ACCESS_CODES.has(body?.detail?.code)) accessListeners.forEach((fn) => fn());
+      if (body?.detail?.code === "admin_session_required") consoleListeners.forEach((fn) => fn());
     })
     .catch(() => undefined);
   return res;
@@ -244,6 +254,8 @@ export interface AppUser {
   timezone: string | null;
   /** Chose "Later" when asked to set a password after a GitHub sign-up */
   password_skipped: boolean;
+  /** Asked for in Settings: the account is erased on delete_at */
+  deletion: { requested_at: string; delete_at: string } | null;
 }
 
 export type Plan = "free" | "pro" | "pro_max";
@@ -355,11 +367,40 @@ async function apiCall<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+const jsonBody = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/**
+ * Ask GitPulse to send an account email; false when it isn't set up to, and
+ * Firebase should send its own.
+ */
+async function sentByUs(path: string, body?: unknown): Promise<boolean> {
+  try {
+    await apiCall(path, body ? jsonBody(body) : { method: "POST" });
+    return true;
+  } catch (e) {
+    if (e instanceof AuthApiError && e.code !== "too_many_attempts") return false;
+    throw e;
+  }
+}
+
+/** The "Stop these emails" link: it says who, so there's no sign-in. */
+export const emailApi = {
+  stop: (token: string) => apiCall<{ stopped: boolean }>(`/api/email/stop?t=${encodeURIComponent(token)}`, { method: "POST" }),
+  resume: (token: string) =>
+    apiCall<{ stopped: boolean }>(`/api/email/resume?t=${encodeURIComponent(token)}`, { method: "POST" }),
+};
+
 // ── Access and members ──────────────────────────────────────────────────────
 
 export interface Member {
   email: string;
   role: "admin" | "member";
+  /** An admin set at deploy, who can't be removed here and who chooses the others */
+  owner: boolean;
   signed_up: boolean;
   /** An admin can type in a new password for them */
   can_set_password: boolean;
@@ -420,6 +461,9 @@ export interface SyncRun {
 }
 
 export const settingsApi = {
+  /** Set the account to be deleted in 30 days; keepAccount takes it back. */
+  deleteAccount: () => apiCall<Pick<AppUser, "deletion">>("/api/settings/deletion", { method: "POST" }),
+  keepAccount: () => apiCall<Pick<AppUser, "deletion">>("/api/settings/deletion", { method: "DELETE" }),
   get: () => apiCall<UserSettings>("/api/settings"),
   save: (body: { timezone: string | null }) =>
     apiCall<UserSettings>("/api/settings", {
@@ -492,7 +536,218 @@ export interface AdminMetrics {
   }[];
 }
 
+/** The console's own sign-in (GET/POST /api/admin/session). */
+export interface ConsoleSession {
+  email: string;
+  name: string;
+  /** Owners choose the other admins */
+  owner: boolean;
+  /** When it runs out (ISO) */
+  until: string;
+  /** The app's address, when the console is on a different site */
+  app_url: string | null;
+}
+
+export type ProblemSource = "signin" | "connect" | "sync" | "api" | "page";
+
+/** The same failure, however many times it happened. */
+export interface Problem {
+  id: string;
+  source: ProblemSource;
+  code: string;
+  message: string;
+  where: string;
+  count: number;
+  people: number;
+  first_at: string;
+  last_at: string;
+  status: "open" | "fixed";
+  /** Marked fixed once, then happened again */
+  came_back: boolean;
+  fixed_by: string | null;
+}
+
+export interface ProblemEvent {
+  id: string;
+  problem: string;
+  source: ProblemSource;
+  code: string;
+  message: string;
+  where: string;
+  email: string | null;
+  /** False: the email is what the browser said before anyone was signed in */
+  email_verified: boolean;
+  login: string | null;
+  browser: string | null;
+  status: number | null;
+  trace: string[];
+  at: string;
+}
+
+export type EmailStage = "connect" | "reconnect" | "first_sync" | "quiet" | "active";
+
+export interface EmailPerson {
+  email: string;
+  name: string;
+  admin: boolean;
+  stage: EmailStage;
+  joined_at: string | null;
+  last_seen_at: string | null;
+  github_login: string | null;
+  avatar_url: string | null;
+  /** The last thing that went wrong for them in the past 30 days */
+  problem: { source: string; what: string; at: string } | null;
+  last_email: { subject: string; at: string } | null;
+  /** They asked not to get these emails */
+  opted_out: boolean;
+}
+
+export interface EmailDraft {
+  template: string;
+  subject: string;
+  heading: string;
+  message: string;
+  button: string;
+  /** A page of the app ("/connect") or an https address */
+  link: string;
+}
+
+export interface EmailTemplate extends Omit<EmailDraft, "template"> {
+  id: string;
+  name: string;
+  about: string;
+  group: EmailStage | "issue" | "all";
+}
+
+export interface EmailsPage {
+  /** The Resend key and sender address are set */
+  ready: boolean;
+  from: string | null;
+  reply_to: string | null;
+  max_per_send: number;
+  people: EmailPerson[];
+  templates: EmailTemplate[];
+}
+
+export interface SentEmail {
+  id: string;
+  email: string;
+  subject: string;
+  template: string;
+  by: string;
+  status: "sending" | "sent" | "failed";
+  error: string | null;
+  at: string;
+}
+
+export interface AdminAction {
+  id: string;
+  at: string;
+  admin: string;
+  action: string;
+  target: string;
+  detail: string;
+  ip: string;
+  browser: string;
+}
+
+export interface Paged<T> {
+  items: T[];
+  total: number;
+  page: number;
+}
+
+/** One member's account health: statuses and counts, nothing from their dashboard. */
+export interface MemberDetail {
+  member: Member;
+  github: {
+    login: string;
+    connected_at: string | null;
+    working: boolean;
+    stopped_at: string | null;
+    scopes: string[];
+    last_sync_at: string | null;
+    next_sync_at: string | null;
+    sync_status: string;
+    sync_error: string | null;
+    repositories: number;
+    followers: number;
+  } | null;
+  linked_login: string | null;
+  next_step: "sign_up" | "connect" | "reconnect" | "first_sync" | "done";
+  syncs: {
+    id: string;
+    kind: "full" | "followers";
+    trigger: string;
+    status: "running" | "done" | "failed";
+    started_at: string | null;
+    duration_s: number | null;
+    error: string | null;
+  }[];
+  sessions: Session[];
+  usage: { sessions: number; minutes: number; active_days: number };
+  problems: ProblemEvent[];
+  actions: AdminAction[];
+  timeline: { at: string; kind: string; detail: string }[];
+}
+
+/**
+ * Sign in to the admin console: a fresh sign-in, then the API opens the console
+ * for it. If the API refuses, the sign-in is undone, along with the account
+ * Firebase made if this GitHub account had none.
+ */
+async function openConsole(signIn: () => Promise<{ user: User; isNew: boolean }>): Promise<ConsoleSession> {
+  const run = (async () => {
+    const { user, isNew } = await signIn();
+    try {
+      return await apiCall<ConsoleSession>("/api/admin/session", { method: "POST" });
+    } catch (e) {
+      if (isNew) await user.delete().catch(() => undefined);
+      await authApi.signOut();
+      throw e;
+    }
+  })();
+  // The auth provider waits for this, as for a GitHub sign-in to the app.
+  const settled = run.then(() => undefined);
+  settled.catch(() => undefined);
+  githubSignIn = settled;
+  try {
+    return await run;
+  } finally {
+    if (githubSignIn === settled) githubSignIn = null;
+  }
+}
+
 export const adminApi = {
+  openWithGitHub: () => openConsole(signInToConsoleWithGitHub),
+  openWithPassword: (identifier: string, password: string) =>
+    openConsole(async () => ({ user: await authApi.signIn(identifier, password), isNew: false })),
+  /** The open console, or null when it needs signing in to. */
+  session: async (): Promise<ConsoleSession | null> => {
+    try {
+      return await apiCall<ConsoleSession>("/api/admin/session");
+    } catch (e) {
+      if (e instanceof AuthApiError && (e.status === 401 || e.status === 403)) return null;
+      throw e;
+    }
+  },
+  problems: (days: number, source: ProblemSource | "all") =>
+    apiCall<{ problems: Problem[] }>(`/api/admin/errors?days=${days}${source === "all" ? "" : `&source=${source}`}`),
+  problemEvents: (id: string, page: number) =>
+    apiCall<Paged<ProblemEvent>>(`/api/admin/errors/${encodeURIComponent(id)}?page=${page}`),
+  markProblem: (id: string, fixed: boolean) =>
+    apiCall<{ ok: boolean }>(`/api/admin/errors/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fixed }),
+    }),
+  activity: (page: number) => apiCall<Paged<AdminAction>>(`/api/admin/activity?page=${page}`),
+  member: (email: string) => apiCall<MemberDetail>(`/api/admin/members/${encodeURIComponent(email)}`),
+  /** Firebase emails the reset link; the activity log is told it was sent. */
+  sendReset: async (email: string) => {
+    await authApi.sendPasswordReset(email);
+    await apiCall<{ ok: boolean }>(`/api/admin/members/${encodeURIComponent(email)}/reset-sent`, { method: "POST" });
+  },
   members: () => apiCall<Member[]>("/api/admin/members"),
   /** Give a member a new password (only when the server has the Firebase admin key). */
   setPassword: (email: string, password: string) =>
@@ -507,6 +762,23 @@ export const adminApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ plan }),
     }),
+  setRole: (email: string, role: Member["role"]) =>
+    apiCall<{ changed: boolean }>(`/api/admin/members/${encodeURIComponent(email)}/role`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role }),
+    }),
+  emails: () => apiCall<EmailsPage>("/api/admin/emails"),
+  emailLog: (page: number) => apiCall<Paged<SentEmail>>(`/api/admin/emails/log?page=${page}`),
+  previewEmail: (draft: EmailDraft, name: string) =>
+    apiCall<{ subject: string; html: string }>("/api/admin/emails/preview", jsonBody({ draft, name })),
+  testEmail: (draft: EmailDraft) => apiCall<{ to: string }>("/api/admin/emails/test", jsonBody({ draft })),
+  /** `sendId` stays the same when a send is tried again, so nobody gets it twice. */
+  sendEmail: (sendId: string, draft: EmailDraft, emails: string[]) =>
+    apiCall<{ sent: number; skipped: { email: string; why: string }[] }>(
+      "/api/admin/emails/send",
+      jsonBody({ send_id: sendId, draft, emails }),
+    ),
   overview: () => apiCall<AdminOverview>("/api/admin/overview"),
   /** Who's online, sessions, time spent; days and hours in this browser's time zone. */
   insights: (days: number, includeAdmins: boolean, includeShared = false) =>
@@ -598,6 +870,8 @@ export interface Session {
 }
 
 export interface AdminOverview {
+  /** Errors nobody has marked fixed, last 30 days */
+  open_problems: number;
   people: {
     members: number;
     signed_up: number;
@@ -720,7 +994,7 @@ export const authApi = {
   signUp: async (email: string, password: string, name: string) => {
     const cred = await createUserWithEmailAndPassword(firebaseAuth(), email.trim(), password);
     if (name.trim()) await updateProfile(cred.user, { displayName: name.trim() }).catch(() => undefined);
-    await sendEmailVerification(cred.user);
+    if (!(await sentByUs("/api/auth/email/verification"))) await sendEmailVerification(cred.user);
     return cred.user;
   },
 
@@ -731,8 +1005,10 @@ export const authApi = {
    * sign-in is undone.
    */
   signInWithGitHub: async () => {
+    let email: string | null = null;
     const run = (async () => {
       const { user, token } = await signInWithGitHubPopup();
+      email = user.email;
       try {
         await apiCall<AppUser>("/api/auth/github", {
           method: "POST",
@@ -750,6 +1026,9 @@ export const authApi = {
     githubSignIn = run;
     try {
       await run;
+    } catch (e) {
+      reportProblem("signin", e, email);
+      throw e;
     } finally {
       if (githubSignIn === run) githubSignIn = null;
     }
@@ -805,11 +1084,14 @@ export const authApi = {
 
   resendVerification: async () => {
     const user = firebaseAuth().currentUser;
-    if (user) await sendEmailVerification(user);
+    if (user && !(await sentByUs("/api/auth/email/verification"))) await sendEmailVerification(user);
   },
 
-  /** Firebase replies the same whether or not the email has an account. */
-  sendPasswordReset: (email: string) => sendPasswordResetEmail(firebaseAuth(), email.trim()),
+  /** The answer is the same whether or not the email has an account. */
+  sendPasswordReset: async (email: string) => {
+    if (!(await sentByUs("/api/auth/email/reset", { email: email.trim() })))
+      await sendPasswordResetEmail(firebaseAuth(), email.trim());
+  },
 
   /**
    * End this device's session on the server first, so a copy of its token stops

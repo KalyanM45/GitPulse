@@ -1,0 +1,120 @@
+"""Sending from the admin console, its log, and "Stop these emails".
+
+One `email_log` row per person per send (_id = "<send id>:<email>"), kept until the
+person's account is deleted. It holds the subject, not the message.
+"""
+
+import hashlib
+import hmac
+from datetime import datetime, timezone
+
+from pymongo.errors import DuplicateKeyError
+
+from .. import config, database
+from ..auth.sessions import aware
+from . import people, sender, templates
+from .sender import EmailError
+
+
+def _users():
+    return database.get_db()["users"]
+
+
+def _log():
+    return database.get_db()["email_log"]
+
+
+def _signature(user_id: str) -> str:
+    key = hashlib.sha256(f"email-opt-out:{config.TOKEN_ENCRYPTION_KEY}".encode()).digest()
+    return hmac.new(key, user_id.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def opt_out_token(user_id) -> str:
+    return f"{user_id}.{_signature(str(user_id))}"
+
+
+def set_opt_out(token: str, stop: bool = True) -> bool:
+    """Stop (or resume) console emails for the person this link was made for."""
+    user_id, _, sig = token.partition(".")
+    if not hmac.compare_digest(sig.encode(), _signature(user_id).encode()):
+        return False
+    from bson import ObjectId
+
+    change = {"$set": {"email_opt_out_at": datetime.now(timezone.utc)}} if stop else {"$unset": {"email_opt_out_at": ""}}
+    return bool(_users().update_one({"_id": ObjectId(user_id)}, change).matched_count)
+
+
+def check(draft: dict) -> dict:
+    """The draft, ready to render; raises EmailError when it can't be sent as it is."""
+    t = templates.BY_ID.get(draft["template"])
+    if t is None:
+        raise EmailError(404, "no_template", "That template doesn't exist.")
+    if not draft["subject"].strip():
+        raise EmailError(400, "no_subject", "Add a subject.")
+    body = draft["message"].replace("{name}", "").strip(" ,\r\n")
+    if not body or body.lower() in ("hi", "hello"):
+        raise EmailError(400, "no_message", "Write the message first.")
+    if draft["button"].strip() and templates.link_url(draft["link"]) is None:
+        raise EmailError(400, "bad_link", "The button needs a page like /connect, or an address starting with https://.")
+    return {**draft, "steps": t["steps"]}
+
+
+def _message(draft: dict, email: str, name: str, user_id) -> dict:
+    token = opt_out_token(user_id)
+    subject, html, text = templates.render(draft, name, f"{config.APP_URL}/email-preferences?t={token}")
+    return sender.message(email, subject, html, text, {
+        # Mail apps show their own Unsubscribe button with these.
+        "List-Unsubscribe": f"<{config.APP_URL}/api/email/stop?t={token}>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    })
+
+
+def send_test(draft: dict, admin: dict) -> None:
+    m = _message(check(draft), admin["email"], admin.get("name", ""), admin["_id"])
+    m["subject"] = f"[Test] {m['subject']}"
+    sender.send([m], f"test:{admin['_id']}:{datetime.now(timezone.utc).timestamp()}")
+
+
+def send(send_id: str, draft: dict, emails: list[str], admin: dict) -> dict:
+    """Send to these members. Repeating a send id only retries what failed."""
+    draft = check(draft)
+    if not sender.available():
+        sender.send([], send_id)  # raises: not set up
+    known = {p["email"]: p for p in people.everyone()}
+    ids = {u["email"]: u["_id"] for u in _users().find({"email": {"$in": emails}}, {"email": 1})}
+    now, claimed, skipped = datetime.now(timezone.utc), [], []
+    for email in sorted(set(emails)):
+        p = known.get(email)
+        if p is None or p["opted_out"]:
+            skipped.append({"email": email, "why": "Stopped emails" if p else "Can't be emailed"})
+            continue
+        row = {"send_id": send_id, "email": email, "template": draft["template"], "subject": templates.render(draft, p["name"])[0][:200],
+               "by": admin["email"], "at": now, "status": "sending"}
+        try:
+            _log().insert_one({"_id": f"{send_id}:{email}", **row})
+        except DuplicateKeyError:
+            if not _log().find_one_and_update({"_id": f"{send_id}:{email}", "status": "failed"}, {"$set": row}):
+                skipped.append({"email": email, "why": "Already sent"})
+                continue
+        claimed.append(email)
+    if not claimed:
+        return {"sent": 0, "skipped": skipped}
+    rows = {"_id": {"$in": [f"{send_id}:{e}" for e in claimed]}}
+    try:
+        ids_sent = sender.send([_message(draft, e, known[e]["name"], ids[e]) for e in claimed], send_id)
+    except Exception as e:
+        _log().update_many(rows, {"$set": {"status": "failed", "error": getattr(e, "message", "Couldn't send.")}})
+        raise
+    _log().update_many(rows, {"$set": {"status": "sent"}, "$unset": {"error": ""}})
+    for email, resend_id in zip(claimed, ids_sent):
+        _log().update_one({"_id": f"{send_id}:{email}"}, {"$set": {"resend_id": resend_id}})
+    return {"sent": len(claimed), "skipped": skipped}
+
+
+def history(page: int = 1, limit: int = 20) -> dict:
+    found = _log().find({}).sort([("at", -1), ("_id", 1)]).skip((page - 1) * limit).limit(limit)
+    return {"page": page, "total": _log().count_documents({}), "items": [{
+        "id": d["_id"], "email": d["email"], "subject": d["subject"], "by": d["by"], "status": d["status"],
+        "template": (templates.BY_ID.get(d["template"]) or {}).get("name", ""), "error": d.get("error"),
+        "at": aware(d["at"]).isoformat(),
+    } for d in found]}

@@ -57,10 +57,23 @@ ADMIN_EMAILS = {
     e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()
 }
 
+# The admin console's own site, e.g. https://admin.example.com. With it set, the
+# console's sign-in is accepted from that site only. Empty: the console is at
+# /admin on the app's own site (still with its own sign-in).
+ADMIN_APP_URL = os.getenv("ADMIN_APP_URL", "").strip().rstrip("/")
+
 # Where people write to ask for Pro or Pro Max while paid plans aren't on sale
 # (shown on the Upgrade dialog). Defaults to the first of ADMIN_EMAILS.
 CONTACT_EMAIL = (os.getenv("CONTACT_EMAIL", "").strip()
                  or next((e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()), ""))
+
+# ── Email (Resend) ──
+# Emails from the admin console, verification and password resets. EMAIL_FROM is an
+# address on a domain verified in Resend. Without all three, Firebase sends the account
+# emails and the console can only preview.
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+EMAIL_FROM = os.getenv("EMAIL_FROM", "").strip()
+EMAIL_REPLY_TO = os.getenv("EMAIL_REPLY_TO", "").strip()  # where replies go
 
 # Encrypts users' GitHub tokens at rest. Any long random string; MUST stay the same
 # once set (changing it makes every stored token unreadable, so users would have to

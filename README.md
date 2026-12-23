@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://app.hemakalyan.dev/gitpulse/demo/dashboard"><img src="docs/assets/badges/live-demo.svg" alt="Live demo"></a>
-  <a href="https://app.hemakalyan.dev/gitpulse"><img src="docs/assets/badges/get-started-free.svg" alt="Get started, free"></a>
+  <a href="https://gitpulse.hemakalyan.dev/demo/dashboard"><img src="docs/assets/badges/live-demo.svg" alt="Live demo"></a>
+  <a href="https://gitpulse.hemakalyan.dev"><img src="docs/assets/badges/get-started-free.svg" alt="Get started, free"></a>
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@
 </p>
 
 <p align="center">
-  <a href="https://app.hemakalyan.dev/gitpulse/demo/dashboard"><b>Live demo</b></a> ·
+  <a href="https://gitpulse.hemakalyan.dev/demo/dashboard"><b>Live demo</b></a> ·
   <a href="docs/README.md"><b>Documentation</b></a> ·
   <a href="docs/product/future-scope.md"><b>Roadmap</b></a> ·
   <a href="https://github.com/KalyanM45/GitPulse/issues/new"><b>Report a bug</b></a> ·

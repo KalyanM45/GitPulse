@@ -6,7 +6,7 @@ GitPulse is released continuously. Security fixes go to the latest version only:
 
 | Version | Supported |
 |---|---|
-| Hosted app ([app.hemakalyan.dev/gitpulse](https://app.hemakalyan.dev/gitpulse)) | Yes |
+| Hosted app ([gitpulse.hemakalyan.dev](https://gitpulse.hemakalyan.dev)) | Yes |
 | Latest `main` branch | Yes |
 | Older commits | No |
 

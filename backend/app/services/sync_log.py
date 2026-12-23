@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
 
-from .. import database
+from .. import database, errors
 
 KEEP_FOR = timedelta(days=90)
 TRIGGERS = ("scheduled", "retry", "manual", "connect")
@@ -40,7 +40,8 @@ def finish(run_id, failed: bool, error: str | None = None, code: str | None = No
            result: dict | None = None) -> None:
     if not run_id:
         return
-    run = _col().find_one({"_id": run_id, "status": "running"}, {"started_at": 1})
+    run = _col().find_one({"_id": run_id, "status": "running"}, {"started_at": 1, "account": 1, "started_by": 1,
+                                                                   "kind": 1, "trigger": 1})
     if not run:
         return  # already closed (stopped as stalled, then woke up)
     now = datetime.now(timezone.utc)
@@ -53,6 +54,8 @@ def finish(run_id, failed: bool, error: str | None = None, code: str | None = No
         "error": error if failed else None,
         "error_code": code if failed else None,
     }})
+    if failed:
+        errors.record_sync_failure(run, error, code)
 
 
 def _iso(dt):

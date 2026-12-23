@@ -26,9 +26,10 @@ parameter_overrides = [
   "FirebaseProjectId=your-firebase-project-id",
   "TokenEncryptionKey=the-same-key-as-before",
   "ProxySecret=",                 # optional; same value as the frontend's API_PROXY_SECRET
-  "AppUrl=https://app.hemakalyan.dev/gitpulse",
+  "AppUrl=https://gitpulse.hemakalyan.dev",
   "AccessMode=open",              # anyone with a verified email
   "AdminEmails=you@example.com",
+  "AdminAppUrl=",                 # the admin console's own site; empty = /admin on the app
   "DemoGithubLogin=",
   # Billing: Free / Pro / Pro Max (backend/app/billing/plans.py). Each gateway
   # needs one plan/price per paid tier; a tier without one shows "coming soon".
@@ -76,6 +77,7 @@ parameter_overrides = [
   "CorsOrigins=https://dev.hemakalyan.dev",
   "AccessMode=admins",            # only AdminEmails can sign in
   "AdminEmails=you@example.com",
+  "AdminAppUrl=",                 # the admin console's own site; empty = /admin on the app
   "SchedulesEnabled=false",       # no scheduled syncs; use Sync in the app
   "BillingEnabled=true",          # with Razorpay/Stripe TEST keys and test plans
   "RazorpayKeyId=",

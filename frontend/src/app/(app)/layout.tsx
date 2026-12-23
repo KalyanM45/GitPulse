@@ -11,7 +11,7 @@ import { setDisplayTimeZone } from "@/lib/format";
 
 /**
  * The signed-in user's own dashboard (/dashboard, /audience, /repositories,
- * /billing, /settings, /admin). Who gets in:
+ * /billing, /settings). Who gets in:
  *
  *   not signed in            → /login, then back here
  *   email not verified       → /verify-email

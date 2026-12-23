@@ -60,7 +60,7 @@ function Pillars() {
     {
       icon: Users,
       title: "Audience",
-      body: "Every follower, unfollower and re-follow, and the day it happened.",
+      body: "Every follower, unfollower and re-follow, and the day GitPulse noticed.",
     },
     {
       icon: LineChart,
@@ -100,9 +100,9 @@ function Pillars() {
 
 export function Hero() {
   return (
-    // Single screen: the hero owns the viewport, so the page doesn't scroll on
+    // Single screen: the hero and the footer line (57px) fill the viewport, so the page doesn't scroll on
     // desktop. min-h-dvh (not h-dvh) so it still grows when content wraps on mobile.
-    <section className="relative isolate flex min-h-dvh items-center pt-24 pb-12 lg:pt-20 lg:pb-10">
+    <section className="relative isolate flex min-h-dvh items-center pt-24 pb-12 sm:min-h-[calc(100dvh-57px)] lg:pt-20 lg:pb-10">
       <div className="mx-auto grid w-full max-w-7xl items-center gap-12 px-6 lg:grid-cols-[1.02fr_1fr] lg:gap-16 lg:px-8">
         {/* ── Left ── */}
         <div>

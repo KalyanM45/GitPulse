@@ -94,6 +94,8 @@ def ensure_indexes() -> None:
         repos.create_index([O, (field, -1), ("name", 1)])
 
     db["star_snapshots"].create_index([O, ("repo", 1), ("captured_at", 1)])
+    db["stargazer_lists"].create_index([O, ("repo", 1)], unique=True)
+    db["star_events"].create_index([O, ("repo", 1), ("event_at", -1)])
     db["sync_days"].create_index([O, ("day", 1)], unique=True)
 
     tp = db["tracked_profiles"]
@@ -129,6 +131,20 @@ def ensure_indexes() -> None:
     db["sync_runs"].create_index([("account", 1), ("started_at", -1)])
     db["sync_runs"].create_index("expires_at", expireAfterSeconds=0)
 
+    # ── Admin console: problems people ran into (deleted after 90 days) and
+    # what admins did (kept) ──
+    ev = db["error_events"]
+    ev.create_index([("at", -1)])
+    ev.create_index([("fp", 1), ("at", -1)])
+    ev.create_index([("email", 1), ("at", -1)])
+    ev.create_index("expires_at", expireAfterSeconds=0)
+    db["admin_actions"].create_index([("at", -1)])
+    db["admin_actions"].create_index([("target", 1), ("at", -1)])
+
+    # Emails sent from the console, newest first; one person's go with their account.
+    db["email_log"].create_index([("at", -1)])
+    db["email_log"].create_index("email")
+
     # ── Rate limits ──
     db["rate_limits"].create_index("expires_at", expireAfterSeconds=0)
 
@@ -162,6 +178,7 @@ def ensure_user_indexes() -> None:
     users.create_index("firebase_uid", unique=True, sparse=True)
     # One account per email: plans, admin tools and billing all look people up by it.
     users.create_index("email", unique=True)
+    users.create_index("role")
     # Several users may now connect one GitHub account (they share its data), so
     # the old one-user-per-GitHub-account index goes.
     old = users.index_information().get("github.id_1")
@@ -169,4 +186,5 @@ def ensure_user_indexes() -> None:
         users.drop_index("github.id_1")
     users.create_index("github.id")
     users.create_index("github.data_id")
+    users.create_index("deletion.delete_at", sparse=True)
     register_existing_accounts()

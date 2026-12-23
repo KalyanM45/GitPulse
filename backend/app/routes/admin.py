@@ -1,19 +1,26 @@
 """/api/admin/* for the admin console: the overview, usage insights and sign-in sessions.
 
+The console has its own sign-in: signing in to the app as an admin doesn't open
+it. After a fresh sign-in on the console's site, POST /api/admin/session opens it
+for that sign-in, for 12 hours; every other /api/admin route needs it.
+
 Members, plans and passwords live in routes/access.py.
 """
 
 import logging
 import re
+import time
 from datetime import datetime, timezone
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
 
-from .. import access, database, insights, share_sessions, usage
+from .. import access, audit, config, database, errors, insights, member_detail, share_sessions, usage
 from ..auth import firebase_admin, sessions
 from ..auth.crypto import decrypt
-from ..auth.deps import require_admin
+from ..auth.deps import require_admin, require_admin_identity, require_session
 from ..auth.sessions import aware
 
 router = APIRouter(tags=["admin"])
@@ -22,6 +29,91 @@ log = logging.getLogger(__name__)
 def _iso(dt) -> str | None:
     dt = aware(dt)
     return dt.isoformat() if dt else None
+
+
+# ── The console's own sign-in ────────────────────────────────────────────────
+
+# How recent the sign-in must be to open the console with it.
+_FRESH_FOR = 10 * 60
+
+
+def _origin(url: str) -> str:
+    p = urlsplit(url)
+    return f"{p.scheme}://{p.netloc}".lower()
+
+
+def _console_info(admin: dict, until: datetime) -> dict:
+    return {"email": admin.get("email", ""), "name": admin.get("name", ""), "until": _iso(until),
+            # Owners choose the other admins.
+            "owner": access.is_owner(admin.get("email", "")),
+            # The app's address, for links out of the console, when it's a different site.
+            "app_url": config.APP_URL if config.ADMIN_APP_URL else None}
+
+
+@router.post("/api/admin/session")
+def open_console(request: Request, admin: dict = Depends(require_admin_identity),
+                 claims: dict = Depends(require_session)):
+    # Browsers set Origin themselves, so a script running on the app's site can't
+    # open the console with the session it finds there.
+    if config.ADMIN_APP_URL and request.headers.get("origin", "").lower() != _origin(config.ADMIN_APP_URL):
+        raise HTTPException(403, {"code": "wrong_site", "message": "Sign in on the admin console's own address."})
+    if time.time() - float(claims.get("auth_time") or 0) > _FRESH_FOR:
+        raise HTTPException(403, {"code": "sign_in_again", "message": "Sign in again to open the admin console."})
+    until = sessions.open_console(request.state.session_id)
+    method = (claims.get("firebase") or {}).get("sign_in_provider")
+    audit.record(request, admin, "console_opened",
+                 detail={"github.com": "with GitHub", "password": "with a password"}.get(method, ""))
+    return _console_info(admin, until)
+
+
+@router.get("/api/admin/session")
+def console_session(request: Request, admin: dict = Depends(require_admin)):
+    return _console_info(admin, sessions.console_open(request.state.session_id))
+
+
+# ── Errors and activity ──────────────────────────────────────────────────────
+
+@router.get("/api/admin/errors")
+def list_problems(days: int = Query(30, ge=1, le=90), source: Literal["signin", "connect", "sync", "api", "page"] | None = None,
+                  admin: dict = Depends(require_admin)):
+    return {"problems": errors.problems(days, source)}
+
+
+@router.get("/api/admin/errors/{problem}")
+def problem_occurrences(problem: str, page: int = Query(1, ge=1, le=5000), admin: dict = Depends(require_admin)):
+    return errors.occurrences(problem, page)
+
+
+class ProblemBody(BaseModel):
+    fixed: bool
+
+
+@router.put("/api/admin/errors/{problem}")
+def mark_problem(problem: str, body: ProblemBody, request: Request, admin: dict = Depends(require_admin)):
+    if not errors.mark(problem, body.fixed, admin["email"]):
+        raise HTTPException(404, {"code": "not_found", "message": "That problem is no longer stored."})
+    last = errors.occurrences(problem, limit=1)["items"][0]
+    audit.record(request, admin, "problem_fixed" if body.fixed else "problem_reopened",
+                 detail=f"{last['code'] or last['message']} · {last['where']}")
+    return {"ok": True}
+
+
+@router.get("/api/admin/activity")
+def admin_activity(page: int = Query(1, ge=1, le=5000), admin: dict = Depends(require_admin)):
+    return audit.recent(page)
+
+
+@router.get("/api/admin/members/{email}")
+def one_member(email: str, admin: dict = Depends(require_admin)):
+    """One member's account health: connection, syncs, sessions, problems and a
+    timeline. Numbers and statuses only, never what's on their dashboard."""
+    try:
+        found = member_detail.get(access.normalize_email(email))
+    except access.AccessError as e:
+        raise HTTPException(e.status, {"code": e.code, "message": e.message})
+    if not found:
+        raise HTTPException(404, {"code": "not_a_member", "message": "There's no member with that email."})
+    return found
 
 
 @router.get("/api/admin/overview")
@@ -87,6 +179,7 @@ def overview(admin: dict = Depends(require_admin)):
             "by_tier": {p: sum(1 for m in members if m["plan"] == p) for p in ("free", "pro", "pro_max")},
         },
         "reconnect": reconnect,
+        "open_problems": errors.open_count(),
         "accounts": accounts,
     }
 
@@ -142,15 +235,17 @@ def list_sessions(
 
 
 @router.post("/api/admin/sessions/{sid}/end")
-def end_session(sid: str, admin: dict = Depends(require_admin)):
+def end_session(sid: str, request: Request, admin: dict = Depends(require_admin)):
     if not sessions.end(sid, f"admin:{admin['email']}"):
         raise HTTPException(404, {"code": "session_not_found", "message": "That session has already ended."})
+    ended = database.get_db()["sessions"].find_one({"_id": sid}, {"email": 1}) or {}
+    audit.record(request, admin, "session_ended", ended.get("email", ""))
     log.info("Admin %s ended session %s", admin.get("_id"), sid.split(":")[-1])
     return {"ok": True}
 
 
 @router.post("/api/admin/members/{email}/sign-out")
-def sign_out_everywhere(email: str, admin: dict = Depends(require_admin)):
+def sign_out_everywhere(email: str, request: Request, admin: dict = Depends(require_admin)):
     """End every session of a member, on every device, and stop Firebase from
     refreshing their existing sign-ins."""
     email = access.normalize_email(email)
@@ -161,5 +256,6 @@ def sign_out_everywhere(email: str, admin: dict = Depends(require_admin)):
         raise HTTPException(404, {"code": "not_a_member", "message": "They haven't signed in yet."})
     ended = sum(sessions.end_all(uid, f"admin:{admin['email']}") for uid in uids)
     firebase_ok = all(firebase_admin.revoke_refresh_tokens(uid) for uid in uids)
+    audit.record(request, admin, "signed_out_everywhere", email, f"{ended} session{'' if ended == 1 else 's'}")
     log.info("Admin %s signed out a member everywhere (%d sessions)", admin.get("_id"), ended)
     return {"ended": ended, "firebase_revoked": firebase_ok}

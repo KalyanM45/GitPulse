@@ -190,6 +190,9 @@ export interface Repo {
   release_downloads?: number;
   latest_release?: { tag: string; name: string; published_at: string | null; url: string } | null;
   health_synced_at?: string;
+  /** Forks with a push of their own, of the 30 most recently pushed. */
+  active_forks_count?: number;
+  active_forks?: { full_name: string; url: string; pushed_at: string; stars: number }[];
 }
 
 export type RepoSummary = Pick<
@@ -337,6 +340,49 @@ export interface ContributionsByRepo {
   total: number;
   outside_total: number;
   synced_at: string | null;
+}
+
+export interface StarPerson {
+  github_id: number;
+  login: string;
+  avatar_url: string;
+  html_url: string;
+  starred_at: string;
+  follows_you: boolean;
+}
+
+/** Someone who took their star back. */
+export interface Unstarred extends StarPerson {
+  repo: string;
+  /** The sync that noticed it. GitHub keeps no date for it. */
+  event_at: string;
+  /** The sync before: it happened after this. */
+  since_at: string | null;
+  /** Their GitHub account is gone, so they didn't choose to leave. Null: not checked. */
+  account_gone: boolean | null;
+}
+
+export interface UnstarredPage extends Paginated<Unstarred> {
+  /** When the first list was noted; null before that. */
+  tracked_since: string | null;
+  /** When someone last took a star back, or tracking began if nobody has. */
+  kept_since: string | null;
+  /** Stars on the repositories being watched. */
+  stars: number;
+}
+
+export interface Stargazers {
+  tracking: "on" | "waiting" | "too_many";
+  /** The demo and shared pages: figures only, no names. */
+  names_hidden: boolean;
+  tracked_since: string | null;
+  checked_at: string | null;
+  total: number;
+  lost_30d: number;
+  followers: number | null;
+  star_others: number | null;
+  best_day: { date: string; stars: number } | null;
+  recent: StarPerson[];
 }
 
 export interface StarPoint {

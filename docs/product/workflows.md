@@ -57,7 +57,7 @@ sequenceDiagram
 
 **Goal:** see who uses GitPulse and adjust plans or passwords.
 
-1. The admin opens **Admin → Members** in the sidebar (`/admin/access`, admins only).
+1. The admin signs in to the admin console and opens **Members** (`/admin/members`).
 2. **Members**: everyone with an account, plus admins and anyone given a plan
    before signing up (admins first), with their GitHub account, plan and when they
    were last seen; searchable by email, name or GitHub login.
@@ -153,7 +153,8 @@ sequenceDiagram
     W->>W: Decrypt their token, scope to them
     W->>G: Profile, followers, following, repos, traffic
     W->>G: Issues, PRs, releases (GraphQL, 8 repos per request)
-    W->>G: Stargazer dates, once per repository (star history backfill)
+    W->>G: Star history, once per repository
+    W->>G: Newest stargazers; the full list when someone may have left
     W->>G: Contributions, and contributions by repository
     W->>G: Profile README view counter (once a day, or when someone started the sync)
     W->>D: Snapshots, events, daily traffic, star history, attention items, profile views

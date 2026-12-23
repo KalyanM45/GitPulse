@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 
 from typing import Callable
 
-from . import schedule, tracked
+from . import account_deletion, schedule, tracked
 from .github_account import iter_tenants
 from .indexes import ensure_indexes
 from .services.sync_runner import is_unauthorized, run_full_sync
@@ -93,4 +93,8 @@ def dispatch(remaining_ms: Callable[[], int] = lambda: 10**9) -> dict:
         result["tracked"] = tracked.dispatch()
     except Exception:
         log.exception("Couldn't start the tracked profiles' syncs.")
+    try:
+        result["accounts_deleted"] = account_deletion.purge_due()
+    except Exception:
+        log.exception("Couldn't check for accounts to delete.")
     return result

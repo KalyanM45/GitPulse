@@ -2,11 +2,18 @@
 
 Anyone with a verified email can sign up and use GitPulse; each person only ever
 sees their own GitHub data. ACCESS_MODE=admins (the dev environment) is the one
-exception: there only ADMIN_EMAILS get in.
+exception: there only admins get in.
+
+Who is an admin is kept on the user: users.role is "owner", "admin" or "member".
+Owners are the emails in ADMIN_EMAILS. That setting always wins, so an owner can't
+be removed from the console and the first one needs no database edit. Owners add and
+remove the other admins in the console, with no deploy.
 
 Collections:
   pro_grants  _id = email; a plan given by an admin, kept by email so it also
               applies to someone who hasn't signed up yet
+  admin_invites  _id = email; someone made an admin before signing up. Moves to
+              users.role when they do
 """
 
 import re
@@ -49,8 +56,64 @@ def normalize_email(email: str) -> str:
 
 # ── Who gets in ──────────────────────────────────────────────────────────────
 
-def is_admin(email: str) -> bool:
+def is_owner(email: str) -> bool:
     return (email or "").lower() in ADMIN_EMAILS
+
+
+def is_admin(email: str) -> bool:
+    """Read from the database each time, so removing an admin works at once."""
+    email = (email or "").lower()
+    if not email:
+        return False
+    if is_owner(email):
+        return True
+    return bool(_db()["users"].find_one({"email": email, "role": "admin"}, {"_id": 1})
+                or _db()["admin_invites"].find_one({"_id": email}, {"_id": 1}))
+
+
+def is_admin_user(user: dict) -> bool:
+    """is_admin for a user row in hand; asks the database only if it was read without its role."""
+    if is_owner(user.get("email", "")):
+        return True
+    return user["role"] == "admin" if "role" in user else is_admin(user.get("email", ""))
+
+
+def admin_emails() -> set[str]:
+    """Every admin at once, for lists that check many people."""
+    db = _db()
+    return (set(ADMIN_EMAILS) | {u["email"] for u in db["users"].find({"role": "admin"}, {"email": 1}) if u.get("email")}
+            | {i["_id"] for i in db["admin_invites"].find({}, {"_id": 1})})
+
+
+def role_at_sign_in(email: str, current: str | None) -> str:
+    """The role to store when someone signs in: follows ADMIN_EMAILS for owners,
+    keeps an admin an admin, and fills in "member" for rows from before roles."""
+    if is_owner(email):
+        return "owner"
+    if current == "admin" or (email and _db()["admin_invites"].find_one({"_id": email}, {"_id": 1})):
+        return "admin"
+    return "member"
+
+
+def set_admin(email: str, admin: bool, by: str) -> bool:
+    """Make someone an admin or a member again, before or after they sign up.
+    False when nothing changed."""
+    email = normalize_email(email)
+    if is_owner(email):
+        raise AccessError(400, "owner", "Owners are set when GitPulse is deployed, so they can't be changed here.")
+    if is_admin(email) == admin:
+        return False
+    db = _db()
+    if admin:
+        done = db["users"].update_one({"email": email}, {"$set": {
+            "role": "admin", "role_set_by": by, "role_set_at": _now()}})
+        if not done.matched_count:
+            db["admin_invites"].update_one({"_id": email}, {"$set": {"by": by, "at": _now()}}, upsert=True)
+    else:
+        db["admin_invites"].delete_one({"_id": email})
+        db["users"].update_one({"email": email}, {"$set": {
+            "role": "member", "role_set_by": by, "role_set_at": _now()}})
+    return True
 
 
 ADMINS_ONLY_MESSAGE = "This is the development copy of GitPulse. Only admins can use it."
@@ -148,7 +211,7 @@ def list_members() -> list[dict]:
             {"email": {"$type": "string"}},
             {"email": 1, "name": 1, "github.id": 1, "github.login": 1, "github.avatar_url": 1, "github.data_id": 1,
              "last_seen_at": 1, "created_at": 1, "billing": 1, "pro_granted": 1, "granted_plan": 1, "pro_granted_at": 1,
-             "pro_github_id": 1, "pro_github_login": 1},
+             "pro_github_id": 1, "pro_github_login": 1, "role": 1},
         )
         if u.get("email")
     }
@@ -162,7 +225,8 @@ def list_members() -> list[dict]:
     for r in db["access_requests"].find({"status": {"$in": ["pending", "approved"]}}, {"email": 1, "name": 1}):
         if isinstance(r.get("email"), str) and r["email"].strip():
             earlier[normalize_email(r["email"])] = (r.get("name") or "").strip()[:80]
-    emails = set(users) | set(ADMIN_EMAILS) | set(grants) | set(earlier)
+    admins = admin_emails()
+    emails = set(users) | admins | set(grants) | set(earlier)
 
     out = []
     for email in emails:
@@ -173,7 +237,8 @@ def list_members() -> list[dict]:
         paid = bool(b) and plans.billing_grants_pro(b)
         out.append({
             "email": email,
-            "role": "admin" if is_admin(email) else "member",
+            "role": "admin" if email in admins else "member",
+            "owner": is_owner(email),
             "signed_up": bool(u),
             # An admin can type in a new password (needs the Firebase admin key).
             "can_set_password": bool(u) and firebase_admin.available(),
@@ -186,7 +251,8 @@ def list_members() -> list[dict]:
             "last_seen_at": _iso(u.get("last_seen_at")),
             # The plan they have, or will have once they sign up. "paid" means a
             # subscription grants Pro (as opposed to being an admin or a grant).
-            "plan": plans.plan_of({**u, "email": email, "pro_granted": granted,
+            "plan": plans.plan_of({**u, "email": email, "role": "admin" if email in admins else "member",
+                                   "pro_granted": granted,
                                    "granted_plan": u.get("granted_plan") or grants.get(email)}),
             "paid": paid,
             "granted": granted,

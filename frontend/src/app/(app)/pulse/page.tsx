@@ -127,7 +127,7 @@ export default function PulsePage() {
             ) : empty ? (
               <Panel>
                 <EmptyState
-                  icon={<Sparkles className="size-5" />}
+                  art="stars"
                   title={`Nothing to recap for ${r.year} yet`}
                   description="Once GitPulse has synced your contributions and traffic, your story appears here."
                 />

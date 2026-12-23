@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, ChevronsUpDown, ChevronDown, ChevronUp } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { Skeleton } from "./primitives";
@@ -288,20 +288,28 @@ export function SortHeader<S extends string>({
 
 /**
  * Pages through a list that is already in memory, so a long table keeps its
- * height instead of growing. Goes back to page 1 when the list changes length
+ * height instead of growing. Render `pager` right after the list, in the same
+ * parent. Goes back to page 1 when the list changes length
  * (a search or filter) or `resetKey` changes (a new sort). `pager` is null when
  * everything fits on one page.
  */
-export function usePaged<T>(rows: T[], perPage = 10, resetKey?: unknown) {
+export function usePaged<T>(
+  rows: T[],
+  perPage = 10,
+  resetKey?: unknown,
+  { label, className }: { label?: string; className?: string } = {},
+) {
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [rows.length, resetKey]);
   const pages = Math.max(1, Math.ceil(rows.length / perPage));
   const current = Math.min(page, pages);
   return {
+    /** The number of the first row on this page, for numbered lists. */
+    from: (current - 1) * perPage + 1,
     shown: rows.slice((current - 1) * perPage, current * perPage),
     pager:
       rows.length > perPage ? (
-        <Pagination page={current} perPage={perPage} total={rows.length} onPage={setPage} />
+        <Pagination page={current} perPage={perPage} total={rows.length} onPage={setPage} label={label} className={className} />
       ) : null,
   };
 }
@@ -312,6 +320,7 @@ export function Pagination({
   total,
   onPage,
   label = "Pagination",
+  className,
 }: {
   page: number;
   perPage: number;
@@ -319,10 +328,61 @@ export function Pagination({
   onPage: (p: number) => void;
   /** Names this page list apart from others on the same page. */
   label?: string;
+  className?: string;
 }) {
   const pages = Math.max(1, Math.ceil(total / perPage));
   if (total === 0) return null;
 
+  return <PagerRow {...{ page, perPage, total, onPage, label, pages, className }} />;
+}
+
+/**
+ * Keeps a card the same height on a short last page: it remembers the tallest page
+ * so far and leaves that much room above the page numbers. It measures where the
+ * page numbers sit in their parent, so the list and its pager must share one.
+ */
+function useHeldHeight(resetKey: string) {
+  const spacer = useRef<HTMLDivElement>(null);
+  const tallest = useRef({ key: "", height: 0 });
+  const [, redraw] = useState(0);
+  useLayoutEffect(() => {
+    const el = spacer.current;
+    const parent = el?.parentElement;
+    if (!el || !parent) return;
+    const box = parent.getBoundingClientRect();
+    const height = el.getBoundingClientRect().top - box.top;
+    // Rows wrap differently at another width, so start over there.
+    const key = `${resetKey}|${Math.round(box.width)}`;
+    if (tallest.current.key !== key) tallest.current = { key, height };
+    tallest.current.height = Math.max(tallest.current.height, height);
+    el.style.height = `${Math.max(0, tallest.current.height - height)}px`;
+  });
+  useEffect(() => {
+    const again = () => redraw((n) => n + 1);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, []);
+  return spacer;
+}
+
+function PagerRow({
+  page,
+  perPage,
+  total,
+  onPage,
+  label,
+  pages,
+  className,
+}: {
+  page: number;
+  perPage: number;
+  total: number;
+  onPage: (p: number) => void;
+  label: string;
+  pages: number;
+  className?: string;
+}) {
+  const spacer = useHeldHeight(`${total}|${perPage}`);
   const from = (page - 1) * perPage + 1;
   const to = Math.min(page * perPage, total);
 
@@ -331,9 +391,11 @@ export function Pagination({
   const visible = [...window_].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
 
   return (
+    <>
+    <div ref={spacer} aria-hidden />
     <nav
       aria-label={label}
-      className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline px-5 py-4"
+      className={cn("flex flex-wrap items-center justify-between gap-4 border-t border-hairline px-5 py-4", className)}
     >
       <p className="tnum text-[13px] text-ink-3">
         <span className="text-ink-2">{from.toLocaleString("en-US")}</span>–
@@ -388,5 +450,6 @@ export function Pagination({
         </Button>
       </div>
     </nav>
+    </>
   );
 }

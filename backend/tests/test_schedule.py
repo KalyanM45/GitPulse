@@ -369,7 +369,13 @@ def test_the_check_covers_followers_and_following_together(monkeypatch):
     monkeypatch.setattr(follower_service, "sync_followers", lambda: calls.append("followers") or {"total_followers": 5})
     monkeypatch.setattr(following_service, "sync_following", lambda: calls.append("following") or 7)
     monkeypatch.setattr(sync_state, "mark_synced", lambda full=False: calls.append(("marked", full)))
-    assert REAL_CHECK() == {"total_followers": 5, "total_following": 7}
+    monkeypatch.setattr(follower_service, "refresh_follower_cards", lambda: {})
+    from bson import ObjectId
+
+    from app.tenant import Tenant, use
+
+    with use(Tenant(user_id=ObjectId(), github_id=1, github_login="alice", github_token="t")):
+        assert REAL_CHECK() == {"total_followers": 5, "total_following": 7}
     assert calls == ["followers", "following", ("marked", False)]  # not a full sync
 
 

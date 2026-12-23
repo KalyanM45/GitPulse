@@ -37,6 +37,8 @@ COLLECTIONS = {
     "repo_snapshots": "Repository stats, per sync",
     "traffic_daily": "Repository views and clones, per day",
     "star_snapshots": "Star counts, per repository, one row per change",
+    "stargazer_lists": "Who stars each repository now, one row per repository",
+    "star_events": "Stars taken back, one row per person",
     "sync_days": "Days a repository sync ran",
     "follower_snapshots": "Followers, per sync",
     "following_snapshots": "Following, per sync",
@@ -47,6 +49,7 @@ COLLECTIONS = {
     "attention_items": "Issues and pull requests waiting for a reply",
     "meta": "Last sync times",
     "rate_limits": "API rate-limit counters",
+    "email_log": "Emails sent to members",
 }
 
 
@@ -80,8 +83,10 @@ def compute(days: int, include_admins: bool, tz_minutes: int, include_shared: bo
     since = datetime.combine(first_day, datetime.min.time(), timezone.utc) - tz
     window = max(days, 30)  # DAU/WAU/MAU always need the last 30 days
 
+    admins = access.admin_emails()
+
     def keep(email: str) -> bool:
-        return include_admins or not access.is_admin(email)
+        return include_admins or email not in admins
 
     # ── Sessions: one row per sign-in. "replaced" ones were the same browser
     # signing in again (e.g. the GitHub popup), so they aren't counted.
@@ -104,7 +109,7 @@ def compute(days: int, include_admins: bool, tz_minutes: int, include_shared: bo
     in_period = [s for s in sess if s.get("signed_in_at") and aware(s["signed_in_at"]) >= since]
     online_cut = now - sessions.ACTIVE_WINDOW
 
-    sessions_admins = sum(1 for s in in_period if access.is_admin(s.get("email", "")))
+    sessions_admins = sum(1 for s in in_period if s.get("email", "") in admins)
     sessions_shared = sum(1 for s in in_period if s.get("shared"))
     shown = [s for s in in_period if keep(s.get("email", ""))]
     lengths = [int(s.get("active_slots") or 0) * SLOT_MINUTES for s in shown if s.get("active_slots")]
@@ -173,7 +178,7 @@ def compute(days: int, include_admins: bool, tz_minutes: int, include_shared: bo
         dev = sessions.device((latest or {}).get("user_agent", ""))
         people.append({
             "email": email,
-            "admin": access.is_admin(email),
+            "admin": email in admins,
             "shared": email in shared_labels,
             "online": any(s.get("last_seen_at") and aware(s["last_seen_at"]) >= online_cut for s in open_),
             "last_seen_at": max(seen).isoformat() if seen else None,

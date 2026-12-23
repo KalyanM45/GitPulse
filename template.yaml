@@ -23,11 +23,11 @@ Parameters:
     Description: Same value as every earlier deployment, or stored GitHub tokens become unreadable
   AppUrl:
     Type: String
-    Default: https://app.hemakalyan.dev/gitpulse
+    Default: https://gitpulse.hemakalyan.dev
     Description: The frontend's public URL (email links, payment return pages)
   CorsOrigins:
     Type: String
-    Default: https://app.hemakalyan.dev
+    Default: https://gitpulse.hemakalyan.dev
     Description: Browser origins allowed to call the API directly (the frontend proxies /api, so rarely needed)
   AccessMode:
     Type: String
@@ -36,10 +36,27 @@ Parameters:
     Description: open (prod; anyone with a verified email) or admins (dev; only AdminEmails get in)
   AdminEmails:
     Type: String
+  AdminAppUrl:
+    Type: String
+    Default: ""
+    Description: The admin console's own site; its sign-in is accepted from there only. Empty = /admin on the app's site.
   ContactEmail:
     Type: String
     Default: ""
     Description: Shown on the Upgrade dialog for asking for a paid plan while billing is off. Empty = the first of AdminEmails.
+  ResendApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional. Sends emails through Resend; without it Firebase sends verification and password emails
+  EmailFrom:
+    Type: String
+    Default: ""
+    Description: The address emails come from, on a domain verified in Resend
+  EmailReplyTo:
+    Type: String
+    Default: ""
+    Description: Where replies to those emails go
   # Unused since sign-up opened to everyone (no invites, no request emails).
   # Kept so existing samconfig overrides still deploy; safe to drop from both.
   AllowedEmails:
@@ -202,7 +219,11 @@ Globals:
         PROXY_SECRET: !Ref ProxySecret
         ACCESS_MODE: !Ref AccessMode
         ADMIN_EMAILS: !Ref AdminEmails
+        ADMIN_APP_URL: !Ref AdminAppUrl
         CONTACT_EMAIL: !Ref ContactEmail
+        RESEND_API_KEY: !Ref ResendApiKey
+        EMAIL_FROM: !Ref EmailFrom
+        EMAIL_REPLY_TO: !Ref EmailReplyTo
         GITHUB_USERNAME: !Ref GithubUsername
         DEMO_GITHUB_LOGIN: !Ref DemoGithubLogin
         DEMO_HIDE_PRIVATE_REPOS: !Ref DemoHidePrivateRepos

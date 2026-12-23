@@ -14,6 +14,7 @@ backend/app/
 ├── tenant.py            Tenant context + ScopedCollection (per-account isolation)
 ├── access.py            Who gets in (open, or admins only), members list, plan grants
 ├── demo.py              Demo tenant resolution + read-only guard
+├── account_deletion.py  Deleting an account: the 30-day wait, then erasing it
 ├── github_account.py    Connect/disconnect GitHub, token storage, account registry
 ├── cron.py              Scheduled syncs: dispatch() (full syncs) and
 │                        main() for local runs
@@ -39,7 +40,7 @@ backend/app/
 ├── routes/              HTTP endpoints (thin: validate, call a service, shape the response)
 │   ├── auth.py          /api/auth/*, /api/github/*
 │   ├── access.py        /api/access/status, /api/admin/members*
-│   ├── admin.py         /api/admin/overview, insights, metrics, sessions
+│   ├── admin.py         /api/admin/session, overview, errors, activity, members/{email}, insights, metrics, sessions
 │   ├── billing.py       /api/billing/*
 │   ├── settings.py      /api/settings, /api/settings/activity
 │   ├── followers.py     /api/profile, /api/sync*, /api/followers*, /api/following
@@ -52,7 +53,9 @@ backend/app/
     ├── following_service.py      Following list
     ├── repo_service.py           Repository stats, daily traffic, overview, upkeep
     ├── repo_health_service.py    Open issues/PRs, releases, license; "waiting on you"
-    ├── star_service.py           Star history backfill from stargazer dates
+    ├── star_service.py           Star history backfill, from the first star
+    ├── stargazer_service.py      Who stars each repository, and who took a star back
+    ├── repo_identity.py          Keeps a repository's history when it is renamed
     ├── contributions_service.py  Contribution calendars per year; work by repository
     ├── profile_service.py        Cached GitHub profile
     ├── profile_views_service.py  Daily profile-view readings
@@ -73,7 +76,7 @@ flowchart LR
     ses --> id[require_identity<br/>verified email]
     id --> usr[require_user<br/>let in? load user row]
     usr --> ten[require_tenant<br/>GitHub connected? set tenant]
-    usr --> adm[require_admin<br/>email in ADMIN_EMAILS]
+    usr --> adm[require_admin<br/>role owner or admin]
     req --> demo[require_demo_tenant<br/>no sign-in, GET only, tenant = demo account]
 ```
 
@@ -113,6 +116,11 @@ frontend switches on `code` and shows `message`.
 | PUT | `/api/admin/members/{email}/plan` | admin | Give Free, Pro or Pro Max without paying |
 | PUT | `/api/admin/members/{email}/password` | admin | Set a new password and end their sessions (needs the Firebase admin key) |
 | POST | `/api/admin/members/{email}/sign-out` | admin | End every session of that person |
+| POST | `/api/admin/session` | admin, just signed in | Open the admin console for this sign-in (12 hours); the other admin routes need it |
+| GET | `/api/admin/members/{email}` | admin | One member's connection, syncs, errors, devices and timeline |
+| GET | `/api/admin/errors?days=&source=` | admin | Problems people ran into, grouped; `/{problem}` lists each time, PUT marks it fixed |
+| GET | `/api/admin/activity` | admin | What admins changed |
+| POST | `/api/errors` | anyone, rate-limited | The browser reports a failed sign-in, connection or page |
 | GET | `/api/admin/overview` | admin | Members, connections, plans, broken connections and failed syncs |
 | GET | `/api/admin/insights?days=&include_admins=` | admin | Usage for a period: online, active, sessions, minutes, devices, day by day |
 | GET | `/api/admin/metrics?include_admins=` | admin | All-time totals: accounts by plan, people who used it, sessions, hours, month by month |
@@ -139,6 +147,8 @@ frontend switches on `code` and shows `message`.
 | GET | `/api/repos/{name}` | One repository |
 | GET | `/api/repos/{name}/traffic` | Daily views and clones, all recorded history |
 | GET | `/api/repos/{name}/star-history` | Stars over time, from the first star |
+| GET | `/api/repos/{name}/stargazers` | Newest stargazers, how many follow the owner or star another repository, best day |
+| GET | `/api/repos/unstarred?page=&per_page=&repo=` | People who took their star back, newest first |
 | GET | `/api/contributions` | Per-year totals (`?with_latest=true` embeds the newest year) |
 | GET | `/api/contributions/{year}` | Full calendar for one year |
 | GET | `/api/contributions/repositories` | Contributions by repository over the last 12 months |
@@ -149,6 +159,8 @@ frontend switches on `code` and shows `message`.
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | GET | `/api/settings` | user | `{timezone, schedule {plan, every_hours, next_at, retry_at, place, audience {every_hours, next_at, place}}}` |
+| POST | `/api/settings/deletion` | user | Set the account to be deleted in 30 days |
+| DELETE | `/api/settings/deletion` | user | Keep the account |
 | PUT | `/api/settings` | user | `{timezone}`: an IANA zone, or `null` for the browser's own. `422 unknown_timezone`; `429` after 30 changes an hour |
 | GET | `/api/settings/activity` | user | Sync history, newest first: `?limit=30&before=<iso>&source=scheduled\|you` → `{runs[], more}` |
 
@@ -190,6 +202,8 @@ firebase_uid   string     unique (sparse): the Firebase account
 email          string     unique, lower-cased, verified by Firebase
 name           string
 created_at, last_seen_at  datetime
+terms          { version, accepted_at }   shown when they signed up
+deletion       { requested_at, delete_at, erasing_at? }   asked for in Settings
 github {                  present once connected
   id           int        the GitHub account
   data_id      ObjectId   owner_id of the account's data
@@ -261,6 +275,10 @@ repo_snapshots      { owner_id, name, full_name, description, is_private, is_for
 traffic_daily       { owner_id, repo, date: "YYYY-MM-DD", views, views_uniques,
                       clones, clones_uniques }                 unique (owner_id, repo, date)
 star_snapshots      { owner_id, repo, stars, captured_at, backfilled? }
+stargazer_lists     { owner_id, repo, total, data (compressed), full_at, checked_at,
+                      tracked_since, recent[], followers, star_others, best_day }
+star_events         { owner_id, repo, github_id, login, starred_at, event_at,
+                      since_at, account_gone, returned_at? }   someone took a star back
 attention_items     { owner_id, repo, kind: "issue" | "pr", number, title, url,
                       author, created_at, waiting_since, comments, replied }
 contributions       { owner_id, year, total_contributions, total_commits, total_prs,

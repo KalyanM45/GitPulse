@@ -2,6 +2,7 @@
 
 import { motion, useReducedMotion } from "framer-motion";
 import { useMemo } from "react";
+import { Empty } from "@/components/ui/empty";
 import { Tooltip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
 import { HEAT as FILL } from "@/lib/chart-palette";
@@ -68,9 +69,7 @@ export function ContributionHeatmap({
 
   if (!weeks?.length) {
     return (
-      <p className="px-6 pb-6 text-[13px] text-ink-3">
-        No contribution data for this year — run a sync.
-      </p>
+      <Empty compact title="No contributions recorded for this year">Run a sync to fill this in.</Empty>
     );
   }
 

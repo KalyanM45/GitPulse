@@ -357,6 +357,42 @@ body {
   }
 }
 
+/* ── Empty-state pictures (components/ui/empty.tsx) ─────────────────────────
+   Each shape rests in its finished place, so stopping the motion loses nothing. */
+.ea-float, .ea-bob, .ea-twinkle, .ea-ring, .ea-pop, .ea-burst, .ea-slide {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ea-float { animation: ea-float 4s ease-in-out infinite; }
+.ea-bob { animation: ea-float 3.2s ease-in-out infinite; }
+.ea-twinkle { animation: ea-twinkle 2.6s ease-in-out infinite; }
+.ea-ring { opacity: 0.25; animation: ea-ring 3s ease-out infinite; }
+.ea-pop { animation: ea-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
+.ea-burst { animation: ea-burst 0.9s cubic-bezier(0.16, 1, 0.3, 1) backwards, ea-float 3.6s ease-in-out 1.3s infinite; }
+.ea-draw { stroke-dasharray: 1; animation: ea-draw 0.5s ease-out 0.35s backwards; }
+.ea-grow { transform-box: fill-box; transform-origin: bottom; animation: ea-grow 3.6s ease-in-out infinite; }
+.ea-slide { animation: ea-slide 4.4s ease-in-out infinite; }
+.ea-spin { transform-origin: 0 0; animation: ea-spin 6s linear infinite; }
+.ea-sweep { transform: translate(18px, 2px); animation: ea-sweep 5s ease-in-out infinite; }
+
+@keyframes ea-float { 50% { transform: translateY(-3px); } }
+@keyframes ea-twinkle { 50% { opacity: 0.2; transform: scale(0.6); } }
+@keyframes ea-ring {
+  0% { opacity: 0.5; transform: scale(1); }
+  70%, 100% { opacity: 0; transform: scale(1.75); }
+}
+@keyframes ea-pop { from { opacity: 0; transform: scale(0.4); } }
+@keyframes ea-burst { from { opacity: 0; transform: translate(var(--ea-x), var(--ea-y)) scale(0.2); } }
+@keyframes ea-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ea-grow { 50% { transform: scaleY(0.62); } }
+@keyframes ea-slide { 50% { opacity: 0.5; transform: translateX(3px); } }
+@keyframes ea-spin { to { transform: rotate(360deg); } }
+@keyframes ea-sweep {
+  0%, 100% { transform: translate(18px, 2px); }
+  30% { transform: translate(-20px, -14px); }
+  65% { transform: translate(-6px, 14px); }
+}
+
 /* ── Reduced motion: honour it for real ─────────────────────────────────────
    Two sources: the OS setting, and the in-app Settings toggle (which stamps
    data-motion="off" on <html>). Both collapse animation to nothing. */

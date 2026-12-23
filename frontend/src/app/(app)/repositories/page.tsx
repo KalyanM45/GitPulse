@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { BookMarked, ExternalLink, SearchX, Star } from "lucide-react";
+import { ExternalLink, Star } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { UnstarredPanel } from "@/components/repos/stargazers";
 import { Panel } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Column, DataTable, Pagination, SortHeader } from "@/components/ui/data-table";
@@ -273,7 +274,7 @@ export default function RepositoriesPage() {
               <ErrorState error={q.error} what="your repositories" onRetry={() => q.refetch()} />
             ) : debounced ? (
               <EmptyState
-                icon={<SearchX className="size-6" />}
+                art="search"
                 title={`No results for “${debounced}”`}
                 description="Try a different repository name."
                 action={
@@ -284,9 +285,13 @@ export default function RepositoriesPage() {
               />
             ) : (
               <EmptyState
-                icon={<BookMarked className="size-6" />}
-                title="No repositories synced"
-                description="Run a sync to pull your repositories from GitHub."
+                art="list"
+                title={visibility === "all" ? "No repositories yet" : `No ${visibility} repositories`}
+                description={
+                  visibility === "all"
+                    ? "Create one on GitHub and it shows here after the next sync."
+                    : "Any you add on GitHub show here after the next sync."
+                }
               />
             )
           }
@@ -294,6 +299,9 @@ export default function RepositoriesPage() {
 
         <Pagination page={page} perPage={perPage} total={total} onPage={setPage} />
       </Panel>
+
+      {/* Who left is for the owner: visitors to the demo or a shared page never see names. */}
+      {base === "" && <UnstarredPanel />}
 
     </div>
   );

@@ -21,6 +21,8 @@ import type {
   RepoAnalytics,
   ReposOverview,
   StarPoint,
+  Stargazers,
+  UnstarredPage,
   SyncResult,
   SyncStatus,
   TrafficDay,
@@ -192,6 +194,12 @@ export const api = {
 
   repoAnalytics: (name: string, days: InsightRange, signal?: AbortSignal) =>
     get<RepoAnalytics>(`/repos/${encodeURIComponent(name)}/analytics?days=${days}`, signal),
+
+  stargazers: (name: string, signal?: AbortSignal) =>
+    get<Stargazers>(`/repos/${encodeURIComponent(name)}/stargazers`, signal),
+
+  unstarred: (args: { page: number; per_page: number; repo?: string }, signal?: AbortSignal) =>
+    get<UnstarredPage>(`/repos/unstarred${query(args)}`, signal),
 
   starHistory: (name: string, signal?: AbortSignal) =>
     get<StarPoint[]>(`/repos/${encodeURIComponent(name)}/star-history`, signal),

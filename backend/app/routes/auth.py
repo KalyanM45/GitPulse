@@ -10,7 +10,7 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import access, database
+from .. import access, account_deletion, database
 from ..auth import firebase_admin, sessions, users
 from ..auth.crypto import EncryptionUnavailable
 from ..auth.deps import require_session, require_user
@@ -47,12 +47,14 @@ def _me(user: dict) -> dict:
         "sync": sync_runner.job_status(account_id(user)),
         # Set once any sync has completed: the dashboard has something to show.
         "last_synced_at": _last_synced_at(user),
-        "is_admin": access.is_admin(user.get("email", "")),
+        "is_admin": access.is_admin_user(user),
         "billing": public_billing(user),
         # Chosen in Settings (an IANA zone such as "America/New_York"); null = the browser's own.
         "timezone": user.get("timezone"),
         # Chose "Later" when asked to add a password after a GitHub sign-up.
         "password_skipped": bool(user.get("password_skipped_at")),
+        # Asked for in Settings: when the account will be erased.
+        "deletion": account_deletion.public(user),
     }
 
 
@@ -253,7 +255,7 @@ def _connect_and_sync(user: dict, viewer: dict, scopes: set[str], token: str) ->
     # then its data is shown as is, and the regular schedule keeps it fresh. A
     # failed last sync (say, a revoked token, now replaced) is retried at once.
     job = sync_runner.job_status(tenant.user_id)
-    if plans.is_due(user) or (job and job["status"] == "failed"):
+    if not user.get("deletion") and (plans.is_due(user) or (job and job["status"] == "failed")):
         sync_runner.start_job(tenant, trigger="connect", started_by=user["_id"])
     return _me(user)
 
@@ -268,6 +270,10 @@ def start_sync(user: dict = Depends(require_user)):
             "code": "github_reconnect_required",
             "message": "GitHub no longer accepts GitPulse's access. Reconnect your GitHub account.",
         })
+    if user.get("deletion"):
+        raise HTTPException(409, {"code": "deletion_pending",
+                                  "message": "Your account is set to be deleted, so syncs have stopped. "
+                                             "To keep it, open Settings."})
     blocked = plans.sync_now_blocked(user)
     if blocked:
         raise HTTPException(429, blocked)

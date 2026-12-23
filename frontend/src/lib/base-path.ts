@@ -1,9 +1,9 @@
 /**
- * The app is served under a base path (https://app.hemakalyan.dev/gitpulse), set
- * once in next.config.ts. <Link>, the router and next/image add it on their own;
+ * The path the app is served under ("" at the root of its own address), set by
+ * NEXT_PUBLIC_BASE_PATH and used the same way in next.config.ts. <Link>, the router and next/image add it on their own;
  * only raw URLs (fetch, window.location) need these.
  */
-export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "/gitpulse";
+export const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH ?? "/gitpulse").replace(/\/$/, "");
 
 /**
  * Where the browser sends API calls. By default the app's own origin: Next

@@ -14,7 +14,6 @@ import {
   Eye,
   Globe,
   Lightbulb,
-  SearchX,
   Download,
   GitCommit,
   GitPullRequest,
@@ -29,7 +28,6 @@ import { useMemo, useState, type ReactNode } from "react";
 import { AttentionRow } from "@/components/dashboard/health";
 import {
   Delta,
-  Empty,
   RailList,
   RangeTabs,
   StatStrip,
@@ -38,8 +36,11 @@ import {
   signed,
 } from "@/components/dashboard/insights";
 import { KpiGrid, type Kpi } from "@/components/dashboard/kpi";
+import { StargazerPanels } from "@/components/repos/stargazers";
 import { Button } from "@/components/ui/button";
+import { Empty } from "@/components/ui/empty";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { usePaged } from "@/components/ui/data-table";
 import { QueryGate } from "@/components/ui/error-state";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, EmptyState, Skeleton } from "@/components/ui/primitives";
@@ -102,7 +103,7 @@ export function RepoPage({ name }: { name: string }) {
         <BackLink href={`${base}/repositories`} />
         <Panel>
           <EmptyState
-            icon={<SearchX className="size-5" />}
+            art="search"
             title="Repository not found"
             description={`There is no repository called ${name} in your account. It may have been renamed or deleted on GitHub.`}
           />
@@ -136,6 +137,7 @@ export function RepoPage({ name }: { name: string }) {
                 <StarsPanel data={d} />
                 <WeekdayPanel data={d} />
               </div>
+              {hasStars && <StargazerPanels name={name} />}
               <CommitsPanel data={d} />
             </>
           )}
@@ -149,7 +151,7 @@ export function RepoPage({ name }: { name: string }) {
               <RailList
                 loading={loading}
                 first="Source"
-                empty="No referrers in the last 14 days."
+                empty="No referrers right now"
                 rows={d?.repo.referrers.map((r) => ({ key: r.referrer, title: r.referrer, count: r.count, uniques: r.uniques }))}
               />
             </Panel>
@@ -158,7 +160,7 @@ export function RepoPage({ name }: { name: string }) {
               <RailList
                 loading={loading}
                 first="Page"
-                empty="No page views in the last 14 days."
+                empty="No page views right now"
                 rows={d?.repo.popular_paths.map((p) => ({
                   key: p.path,
                   title: pageTitle(p.path, d.repo.full_name),
@@ -276,13 +278,13 @@ function kpis(d: RepoAnalytics | undefined): Kpi[] {
       label: "Views",
       value: t?.views,
       icon: Eye,
-      sub: t ? `${comma(t.views_uniques)} unique visitors` : undefined,
+      sub: t ? plural(t.views_uniques, "unique visitor") : undefined,
     },
     {
       label: "Clones",
       value: t?.clones,
       icon: Download,
-      sub: t ? `${comma(t.clones_uniques)} unique cloners` : undefined,
+      sub: t ? plural(t.clones_uniques, "unique cloner") : undefined,
     },
     {
       label: "Stars",
@@ -323,7 +325,7 @@ function privateKpis(d: RepoAnalytics): Kpi[] {
       sub: `${comma(t.clones_uniques)} unique cloners ${rangeName(d.range.days)}`,
     },
     t.views > 0
-      ? { label: "Views", value: t.views, icon: Eye, hint: "Only people with access can view a private repository", sub: `${comma(t.views_uniques)} unique visitors` }
+      ? { label: "Views", value: t.views, icon: Eye, hint: "Only people with access can view a private repository", sub: plural(t.views_uniques, "unique visitor") }
       : { label: "Open issues", value: r.open_issues_only ?? 0, icon: CircleDot, sub: "As of the last sync" },
     r.stars > 0
       ? { label: "Stars", value: r.stars, icon: Star, sub: "Kept from when it was public" }
@@ -386,7 +388,7 @@ function HighlightsPanel({ data }: { data: RepoAnalytics | undefined }) {
           ))}
         </div>
       ) : !lines.length ? (
-        <p className="px-6 pb-6 text-[13px] text-ink-3">Nothing to report yet. Highlights fill in as syncs record data.</p>
+        <Empty compact art="stars" title="Nothing to report yet">Highlights fill in as syncs record data.</Empty>
       ) : (
         <ul className="grid gap-x-8 gap-y-3 px-6 pb-6 md:grid-cols-2">
           {lines.map((l) => (
@@ -463,7 +465,10 @@ function TrafficPanel({ data, clonesOnly = false }: { data: RepoAnalytics | unde
       {!t ? (
         <Skeleton className="mx-6 mb-6 h-80" />
       ) : t.recorded_days === 0 ? (
-        <Empty>No traffic recorded in this range yet. Each sync saves the last 14 days GitHub keeps.</Empty>
+        <Empty title="No traffic in this range yet">Each sync saves the last 14 days GitHub keeps.</Empty>
+      ) : t.recorded_days === 1 ? (
+        // One point is a lone dot, not a chart: the figures above already say it.
+        <Empty title="One day recorded so far">The chart starts with the second day.</Empty>
       ) : (
         <div className="border-t border-hairline pt-5">
           <TrafficChart traffic={t} metric={metric} bucketDays={data?.range.bucket_days ?? 1} />
@@ -477,6 +482,13 @@ function TrafficPanel({ data, clonesOnly = false }: { data: RepoAnalytics | unde
 
 function StarsPanel({ data }: { data: RepoAnalytics | undefined }) {
   const first = data?.star_history[0];
+  if (data && !data.repo.stars && !data.star_history.some((p) => p.stars > 0))
+    return (
+      <Panel className="flex flex-col">
+        <PanelHeader title="Star history" description="Stars over the life of the repository" />
+        <Empty art="stars" title="Waiting for its first star">The chart, and who starred it, appear with the first one.</Empty>
+      </Panel>
+    );
   return (
     <Panel>
       <PanelHeader
@@ -506,7 +518,7 @@ function WeekdayPanel({ data }: { data: RepoAnalytics | undefined }) {
         {!data ? (
           <Skeleton className="h-56" />
         ) : !any ? (
-          <Empty className="mx-0 mb-0">No views recorded in this range yet.</Empty>
+          <Empty className="mx-0 mb-0" title="No views in this range yet">The busiest day of the week shows once people visit.</Empty>
         ) : (
           <WeekdayBars avg={wd!.avg} busiest={wd!.busiest} />
         )}
@@ -544,7 +556,7 @@ function CommitsPanel({ data }: { data: RepoAnalytics | undefined }) {
       {!r ? (
         <Skeleton className="mx-6 mb-6 h-60" />
       ) : !weeks.length ? (
-        <Empty className="h-28">The weekly breakdown fills in after the next sync.</Empty>
+        <Empty compact art="clock" title="Weekly commits are on their way">They fill in after the next sync.</Empty>
       ) : (
         <div className="border-t border-hairline pt-5 pb-2">
           <CommitWeekBars weeks={weeks} />
@@ -585,7 +597,7 @@ function OpenWorkPanel({ data }: { data: RepoAnalytics | undefined }) {
           ))}
         </div>
       ) : !r.health_synced_at ? (
-        <Empty>These figures fill in after the next sync.</Empty>
+        <Empty art="clock" title="Almost there">These figures fill in after the next sync.</Empty>
       ) : (
         <dl className="divide-y divide-hairline border-t border-hairline">
           <FactRow label="Open issues" value={comma(r.open_issues_only ?? 0)} />
@@ -620,6 +632,7 @@ function OpenWorkPanel({ data }: { data: RepoAnalytics | undefined }) {
 
 function WaitingPanel({ data }: { data: RepoAnalytics | undefined }) {
   const items = data?.waiting ?? [];
+  const { shown, pager } = usePaged(items, 5, undefined, { label: "Needs your reply pages" });
   return (
     <Panel className="flex flex-col">
       <PanelHeader
@@ -634,14 +647,15 @@ function WaitingPanel({ data }: { data: RepoAnalytics | undefined }) {
           ))}
         </div>
       ) : !items.length ? (
-        <Empty>Nobody is waiting on you here.</Empty>
+        <Empty art="clear" title="You're all caught up">Nobody is waiting on you here.</Empty>
       ) : (
-        <ul className="max-h-[408px] divide-y divide-hairline overflow-y-auto border-t border-hairline">
-          {items.map((it) => (
+        <ul className="divide-y divide-hairline border-t border-hairline">
+          {shown.map((it) => (
             <AttentionRow key={`${it.kind}#${it.number}`} item={it} />
           ))}
         </ul>
       )}
+      {pager}
     </Panel>
   );
 }
@@ -662,7 +676,7 @@ function LanguagesPanel({ data }: { data: RepoAnalytics | undefined }) {
       {!data ? (
         <Skeleton className="mx-6 mb-6 h-40" />
       ) : !langs.length ? (
-        <Empty>GitHub found no code languages in this repository.</Empty>
+        <Empty art="list" title="No languages found">GitHub found no code in this repository.</Empty>
       ) : (
         <div className="px-6 pb-6">
           {/* 2px gaps so segments never touch. */}
@@ -698,7 +712,26 @@ function FactsPanel({ data }: { data: RepoAnalytics | undefined }) {
       ) : (
         <dl className="divide-y divide-hairline border-t border-hairline">
           <FactRow label="Created" value={formatDate(r.created_at)} hint={relativeTime(r.created_at)} />
-          <FactRow label="Forks" value={comma(r.forks)} />
+          <FactRow
+            label="Forks"
+            value={comma(r.forks)}
+            hint={
+              r.active_forks_count
+                ? `${r.active_forks_count >= 30 ? "30 or more" : comma(r.active_forks_count)} worked on since`
+                : undefined
+            }
+          />
+          {r.active_forks?.[0] && (
+            <FactRow
+              label="Latest fork worked on"
+              value={
+                <a href={r.active_forks[0].url} target="_blank" rel="noreferrer" className="break-all hover:text-indigo-lift">
+                  {r.active_forks[0].full_name}
+                </a>
+              }
+              hint={relativeTime(r.active_forks[0].pushed_at)}
+            />
+          )}
           <FactRow label="Watchers" value={comma(r.watchers)} />
           <FactRow label="Branches" value={comma(r.branches)} />
           <FactRow label="Size" value={bytes(r.size * 1024)} />

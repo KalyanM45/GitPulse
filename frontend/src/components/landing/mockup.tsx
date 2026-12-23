@@ -177,7 +177,7 @@ export function DashboardMockup({ className }: { className?: string }) {
         "shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9)]",
         className,
       )}
-      aria-label="Preview of the GitPulse dashboard"
+      aria-label="Preview of the GitPulse dashboard, with example data"
       role="img"
     >
       {/* Window bar */}
@@ -193,8 +193,7 @@ export function DashboardMockup({ className }: { className?: string }) {
           <span className="hidden text-ink-3 sm:inline">Repositories</span>
         </div>
         <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] text-ink-3">
-          <span className="size-1.5 rounded-full bg-positive" />
-          synced 4 min ago
+          Example data
         </span>
       </div>
 

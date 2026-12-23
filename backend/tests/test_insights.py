@@ -161,6 +161,20 @@ def test_sources_combine_repositories(db):
     assert s["referral_views"] == 22 and s["paths"][0]["repo"] == "a"
 
 
+def test_sources_and_gainers_are_not_cut_short(db):
+    """The page numbers in the app need the whole list, not the first few."""
+    d, _ = db
+    d["repo_snapshots"].insert_many([
+        {"name": f"r{i:02}", "stars": 5 if i == 39 else 1, "traffic_views_total": 0,
+         "referrers": [{"referrer": f"site{i}.com", "count": 1, "uniques": 1}],
+         "popular_paths": [{"path": f"/u/r{i}", "title": "", "count": 1, "uniques": 1}]} for i in range(40)])
+    for day, stars in (("2026-11-10", 1), ("2026-12-02", 5)):
+        d["star_snapshots"].insert_one({"repo": "r39", "stars": stars, "captured_at": at(day)})
+    out = ins.get_insights(30)
+    assert len(out["sources"]["referrers"]) == 40 and len(out["sources"]["paths"]) == 40
+    assert [t["name"] for t in out["trending"] if t["stars_gained"] > 0] == ["r39"]
+
+
 def test_follower_buckets_with_no_check_are_not_recorded(db):
     d, _ = db
     d["repo_snapshots"].insert_one({"name": "r", "stars": 1})

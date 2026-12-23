@@ -26,7 +26,7 @@ from .. import database, metrics
 from ..config import SYNC_WORKER_FUNCTION
 from ..tenant import Tenant, current, use
 from . import contributions_service, follower_service, following_service, github_service
-from . import profile_service, profile_views_service, pulse_extras_service, rank_service, repo_health_service, repo_service, star_service, sync_state
+from . import profile_service, profile_views_service, pulse_extras_service, rank_service, repo_health_service, repo_service, star_service, stargazer_service, sync_state
 from . import sync_log
 
 log = logging.getLogger(__name__)
@@ -108,14 +108,15 @@ def run_audience_check() -> dict:
     """Followers and following, together, for the user in scope: the short check
     that runs between full syncs. Raises on failure (a 401 flags the token, as in
     run_full_sync)."""
-    from ..github_account import mark_token_revoked
+    from ..github_account import mark_token_revoked, refresh_identity
 
     try:
-        followers = follower_service.sync_followers()
-        following = following_service.sync_following()
-        # Follower details too, so new followers' emails and counts show within
-        # hours rather than at the next full sync.
-        followers |= _optional(follower_service.refresh_follower_cards)
+        with use(refresh_identity(current())):
+            followers = follower_service.sync_followers()
+            following = following_service.sync_following()
+            # Follower details too, so new followers' emails and counts show within
+            # hours rather than at the next full sync.
+            followers |= _optional(follower_service.refresh_follower_cards)
     except requests.HTTPError as e:
         if is_unauthorized(e) and not mark_token_revoked(current(), e):
             raise GitHubHiccup("GitHub refused one request but still accepts the token.") from e
@@ -125,6 +126,13 @@ def run_audience_check() -> dict:
 
 
 def _run_full_sync(progress: Callable[..., None]) -> dict:
+    from ..github_account import refresh_identity
+
+    with use(refresh_identity(current())):
+        return _sync_everything(progress)
+
+
+def _sync_everything(progress: Callable[..., None]) -> dict:
     from ..github_account import adopt_legacy_data
 
     adopt_legacy_data(current())
@@ -140,6 +148,7 @@ def _run_full_sync(progress: Callable[..., None]) -> dict:
         on_repo=lambda done, total, name: progress("repos", {"done": done, "total": total, "item": name}))
     progress("health")
     extras = _optional(repo_health_service.sync_health) | _optional(star_service.backfill_star_history)
+    extras |= _optional(stargazer_service.sync_stargazers)
     if not current().public_only:  # owner-only: not for a tracked profile
         extras |= _optional(profile_views_service.sync_profile_views)
     progress("cards")

@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Inter } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
 import { Providers } from "@/components/providers";
+import { SiteAnalytics } from "@/components/site-analytics";
 import { IS_DEV } from "@/lib/app-env";
 import "./globals.css";
 
@@ -28,7 +28,7 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://app.hemakalyan.dev"),
+  metadataBase: new URL("https://gitpulse.hemakalyan.dev"),
   title: IS_DEV
     ? { default: "[DEV] GitPulse", template: "[DEV] %s · GitPulse" }
     : {
@@ -69,7 +69,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <Providers>{children}</Providers>
         {/* Visitor counts (no cookies). Off on the dev copy so tests don't count. */}
-        {!IS_DEV && <Analytics />}
+        {!IS_DEV && <SiteAnalytics />}
       </body>
     </html>
   );

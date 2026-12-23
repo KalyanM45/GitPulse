@@ -50,6 +50,7 @@ export default function LoginPage() {
     <AuthShell
       title="Welcome back"
       subtitle="Sign in to your GitPulse dashboard."
+      legal="signing in"
       footer={
         <>
           New to GitPulse? <TextLink href={`/signup${nextQs}`}>Create an account</TextLink>

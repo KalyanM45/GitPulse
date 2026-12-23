@@ -8,7 +8,6 @@ import {
   Github,
   LayoutDashboard,
   Settings,
-  ShieldCheck,
   Sparkles,
   Trophy,
   Users,
@@ -226,7 +225,6 @@ function Panel({ onNavigate, onClose }: { onNavigate?: () => void; onClose?: () 
           appUser.billing?.enabled
             ? { href: "/billing", label: "Billing", icon: CreditCard }
             : { href: "/billing", label: "Plans", icon: CreditCard, meta: <Tag>Soon</Tag> },
-          ...(appUser.is_admin ? [{ href: "/admin", label: "Admin", icon: ShieldCheck }] : []),
         ];
 
   return (

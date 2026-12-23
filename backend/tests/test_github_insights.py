@@ -1,7 +1,7 @@
 """Issues and pull requests waiting for a reply, star history from stargazer dates,
 repository upkeep, and follower relationships (follow-back, back-and-forth)."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import mongomock
 import pytest
@@ -126,29 +126,49 @@ def test_health_sync_writes_figures_and_replaces_items(monkeypatch, account):
 def test_star_history_is_backfilled_once(monkeypatch, account):
     db = tenant.tenant_db()
     first_sync = datetime(2026, 11, 1, 6, tzinfo=timezone.utc)
-    db["repo_snapshots"].insert_one({"name": "app", "full_name": "alice/app", "stars": 3})
-    db["star_snapshots"].insert_one({"repo": "app", "stars": 3, "captured_at": first_sync})
+    db["repo_snapshots"].insert_one({"name": "app", "full_name": "alice/app", "stars": 9000})
+    db["star_snapshots"].insert_one({"repo": "app", "stars": 9000, "captured_at": first_sync})
+    monkeypatch.setattr(star_service, "fetch_newest_stars", lambda names: {})
     calls = []
 
-    def fake(full_name, max_pages):
+    def fake(full_name):
         calls.append(full_name)
-        return ["2026-01-10T00:00:00Z", "2026-01-10T05:00:00Z", "2026-06-01T00:00:00Z", "2026-11-02T00:00:00Z"]
+        return {date(2026, 1, 10): 2, date(2026, 6, 1): 1, date(2026, 11, 2): 1}
 
-    monkeypatch.setattr(star_service, "fetch_stargazer_dates", fake)
+    monkeypatch.setattr(star_service, "fetch_star_history", fake)
     assert star_service.backfill_star_history()["star_history_filled"] == 1
     assert star_service.backfill_star_history()["star_history_filled"] == 0  # not fetched again
     assert calls == ["alice/app"]
 
     history = repo_service.get_star_history("app")
-    assert [h["stars"] for h in history] == [0, 2, 3, 3]  # zero, Jan 10, Jun 1, then the real snapshot
+    assert [h["stars"] for h in history] == [0, 2, 3, 9000]  # zero, Jan 10, Jun 1, then the real snapshot
     assert history[0]["captured_at"].startswith("2026-01-09")
+
+
+@pytest.mark.parametrize("stars,source", [(40, "batch"), (300, "list"), (501, "history")])
+def test_star_history_uses_the_cheapest_source(monkeypatch, account, stars, source):
+    at = int(datetime(2026, 1, 10, tzinfo=timezone.utc).timestamp())
+    people = {i: (at, f"u{i}") for i in range(stars)}
+    used = []
+    monkeypatch.setattr(star_service, "fetch_newest_stars",
+                        lambda names: {n: (stars, dict(list(people.items())[:50]), stars > 50) for n in names})
+    monkeypatch.setattr(star_service, "fetch_stargazers", lambda n: used.append("list") or people)
+    monkeypatch.setattr(star_service, "fetch_star_history",
+                        lambda n: used.append("history") or {date(2026, 1, 10): stars})
+    db = tenant.tenant_db()
+    db["repo_snapshots"].insert_one({"name": "app", "full_name": "alice/app", "stars": stars})
+    db["star_snapshots"].insert_one({"repo": "app", "stars": stars, "captured_at": NOW + timedelta(days=30)})
+    star_service.backfill_star_history()
+    assert (used or ["batch"]) == [source]
+    assert [h["stars"] for h in repo_service.get_star_history("app")] == [0, stars, stars]
 
 
 def test_star_backfill_skips_repos_tracked_from_zero(monkeypatch, account):
     db = tenant.tenant_db()
+    monkeypatch.setattr(star_service, "fetch_newest_stars", lambda names: {})
     db["repo_snapshots"].insert_one({"name": "new", "full_name": "alice/new", "stars": 2})
     db["star_snapshots"].insert_one({"repo": "new", "stars": 0, "captured_at": NOW - timedelta(days=9)})
-    monkeypatch.setattr(star_service, "fetch_stargazer_dates", lambda *a, **k: pytest.fail("no fetch needed"))
+    monkeypatch.setattr(star_service, "fetch_star_history", lambda *a, **k: pytest.fail("no fetch needed"))
     assert star_service.backfill_star_history()["star_history_filled"] == 0
 
 

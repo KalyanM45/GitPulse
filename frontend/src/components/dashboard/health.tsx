@@ -10,9 +10,9 @@ import {
   CircleDot,
   ExternalLink,
   GitPullRequest,
-  Inbox,
 } from "lucide-react";
 import { useState } from "react";
+import { Empty } from "@/components/ui/empty";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { usePaged } from "@/components/ui/data-table";
 import { Badge, Skeleton } from "@/components/ui/primitives";
@@ -26,6 +26,8 @@ import { cn } from "@/lib/utils";
 const SHOWN = 6;
 /** Row height, so every page of the list (and the card) is the same height. */
 const ROW_H = "h-[68px]";
+
+const plural = (n: number) => `${comma(n)} ${n === 1 ? "repository" : "repositories"}`;
 
 export function AttentionPanel({ data, loading }: { data: Attention | undefined; loading?: boolean }) {
   const items = data?.items ?? [];
@@ -53,19 +55,13 @@ export function AttentionPanel({ data, loading }: { data: Attention | undefined;
           ))}
         </div>
       ) : !items.length ? (
-        <div className="flex items-center gap-4 px-6 pb-6">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-positive/25 bg-positive/10 text-positive">
-            <Inbox className="size-4" />
-          </span>
-          <div>
-            <p className="text-[14px] font-medium text-ink">You're all caught up</p>
-            <p className="text-[13px] text-ink-3">
-              {data?.totals.repos_checked
-                ? `Nobody is waiting on you across ${comma(data.totals.repos_checked)} repositories.`
-                : "This fills in after the next sync."}
-            </p>
-          </div>
-        </div>
+        data?.totals.repos_checked ? (
+          <Empty art="clear" title="You're all caught up">
+            Nobody is waiting on you across {plural(data.totals.repos_checked)}.
+          </Empty>
+        ) : (
+          <Empty art="clock" title="Nothing checked yet">This fills in after a sync finds repositories of yours.</Empty>
+        )
       ) : (
         <>
           <ul className="divide-y divide-hairline border-t border-hairline">
@@ -238,11 +234,11 @@ export function HygienePanel({ data, loading }: { data: RepoHygiene | undefined;
         title="Repository upkeep"
         description={
           data
-            ? `${comma(data.checked)} repositories checked${data.archived ? `, ${comma(data.archived)} archived` : ""}. Forks left out.`
+            ? `${plural(data.checked)} checked${data.archived ? `, ${comma(data.archived)} archived` : ""}. Forks left out.`
             : "Checks over the repositories you own"
         }
         action={
-          data && checks.length ? (
+          data?.checked ? (
             issues ? (
               <Badge tone="warning">{issues} to look at</Badge>
             ) : (
@@ -257,6 +253,8 @@ export function HygienePanel({ data, loading }: { data: RepoHygiene | undefined;
             <Skeleton key={i} className="h-12" />
           ))}
         </div>
+      ) : !data.checked ? (
+        <Empty art="list" title="Nothing to tidy up yet">Your own repositories are checked here. Forks are left out.</Empty>
       ) : (
         <ul className="divide-y divide-hairline border-t border-hairline">
           {checks.map((c) => (

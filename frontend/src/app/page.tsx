@@ -1,6 +1,7 @@
 import { Ambient } from "@/components/landing/ambient";
 import { Hero } from "@/components/landing/hero";
 import { LandingNav } from "@/components/landing/nav";
+import { SiteFooter } from "@/components/legal/site-footer";
 
 export default function LandingPage() {
   return (
@@ -13,6 +14,7 @@ export default function LandingPage() {
       <main id="main">
         <Hero />
       </main>
+      <SiteFooter />
     </div>
   );
 }

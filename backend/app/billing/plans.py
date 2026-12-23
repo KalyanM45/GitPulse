@@ -117,7 +117,7 @@ def pro_on_other_github(user: dict) -> bool:
 def plan_of(user: dict) -> str:
     # Plans apply whether or not billing is on: with it off, nobody can pay, and
     # Pro or Pro Max comes only from an admin (granted on the Members page).
-    if access.is_admin(user.get("email", "")):
+    if access.is_admin_user(user):
         return PRO_MAX
     if pro_on_other_github(user):
         return FREE

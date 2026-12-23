@@ -48,10 +48,27 @@ def require_user(claims: dict = Depends(require_identity)) -> dict:
     return users.get_or_create(claims)
 
 
-def require_admin(user: dict = Depends(require_user)) -> dict:
-    if not access.is_admin(user.get("email", "")):
+def require_admin_identity(user: dict = Depends(require_user)) -> dict:
+    """An admin, whether or not they've signed in to the console yet."""
+    if not access.is_admin_user(user):
         _deny(403, "not_admin", "Only admins can do this.")
     return user
+
+
+def require_admin(request: Request, user: dict = Depends(require_admin_identity)) -> dict:
+    """An admin signed in to the admin console. Being signed in to the app with an
+    admin's email isn't enough: the console has its own sign-in (see
+    routes/admin.py), so a session taken from the app can't do admin things."""
+    if not sessions.console_open(request.state.session_id):
+        _deny(403, "admin_session_required", "Sign in to the admin console to continue.")
+    return user
+
+
+def require_owner(admin: dict = Depends(require_admin)) -> dict:
+    """An owner in the admin console: only they choose the other admins."""
+    if not access.is_owner(admin.get("email", "")):
+        _deny(403, "not_owner", "Only an owner can add or remove admins.")
+    return admin
 
 
 async def require_tenant(user: dict = Depends(require_user)):

@@ -73,7 +73,9 @@ export function persistCache(client: QueryClient): () => void {
         // Only settled, successful queries are worth restoring. Persisting a
         // pending or errored query would replay a stale failure as if it were
         // this session's.
-        shouldDehydrateQuery: (q) => q.state.status === "success",
+        // The admin console's data (every member's email and devices) is never
+        // left behind in the browser.
+        shouldDehydrateQuery: (q) => q.state.status === "success" && q.queryKey[0] !== "admin",
       });
       const payload = JSON.stringify({ savedAt: Date.now(), state } satisfies Stored);
       if (payload.length > MAX_BYTES) return;

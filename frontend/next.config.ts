@@ -1,10 +1,19 @@
 import type { NextConfig } from "next";
+import type { Redirect } from "next/dist/lib/load-custom-routes";
 
 /**
- * Served at https://app.hemakalyan.dev/gitpulse. Next prefixes every page, asset,
- * <Link> and rewrite below with this; src/lib/base-path.ts covers raw URLs.
+ * The path the app is served under; "/" means the root of its own address. Next
+ * prefixes every page, asset, <Link> and rewrite below with this;
+ * src/lib/base-path.ts covers raw URLs.
  */
-const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "/gitpulse";
+const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "/gitpulse").replace(/\/$/, "");
+
+/**
+ * After a move to a new address: the old host name and the new one. Pages on the
+ * old one redirect, so links already shared keep working.
+ */
+const oldAppHost = (process.env.OLD_APP_HOST ?? "").toLowerCase();
+const appHost = (process.env.APP_HOST ?? "").toLowerCase();
 
 /**
  * Where /gitpulse/api/* is forwarded: the API's AWS Lambda Function URL in
@@ -12,6 +21,9 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "/gitpulse";
  * the `api` service under docker compose. Read when the app is built.
  */
 const apiOrigin = (process.env.API_ORIGIN ?? "http://localhost:8000").replace(/\/$/, "");
+
+/** The admin console's own site, as a host name (see src/middleware.ts). Empty = none. */
+const adminHost = (process.env.ADMIN_HOST ?? "").toLowerCase();
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -37,16 +49,47 @@ const nextConfig: NextConfig = {
   async rewrites() {
     // Same-origin API: the browser calls /gitpulse/api/..., Next proxies it.
     return [
+      // Tabs still open from when the app was under /gitpulse.
+      ...(basePath ? [] : [{ source: "/gitpulse/api/:path*", destination: `${apiOrigin}/api/:path*` }]),
       { source: "/api/:path*", destination: `${apiOrigin}/api/:path*` },
       { source: "/demo/api/:path*", destination: `${apiOrigin}/demo/api/:path*` },
       { source: "/shared/api/:path*", destination: `${apiOrigin}/shared/api/:path*` },
     ];
   },
   async redirects() {
-    // app.hemakalyan.dev itself has nothing else (yet): send it to GitPulse.
-    return basePath
-      ? [{ source: "/", destination: basePath, basePath: false, permanent: false }]
+    // Nothing else is served at the bare address: send it to the app.
+    const root: Redirect[] = basePath
+      ? [{ source: "/", destination: basePath, basePath: false as const, permanent: false }]
       : [];
+    if (!basePath) {
+      const old = [{ type: "host" as const, value: oldAppHost.replace(/\./g, "\\.") }];
+      // Everything but API calls, which the old address still answers.
+      const page = ":page((?!(?:gitpulse/)?api/|gitpulse(?:/|$)).+)";
+      if (oldAppHost && appHost)
+        root.push(
+          { source: "/gitpulse", has: old, destination: `https://${appHost}/`, permanent: false },
+          { source: "/gitpulse/:page((?!api/).+)", has: old, destination: `https://${appHost}/:page`, permanent: false },
+          { source: "/", has: old, destination: `https://${appHost}/`, permanent: false },
+          { source: `/${page}`, has: old, destination: `https://${appHost}/:page`, permanent: false },
+        );
+      root.push(
+        { source: "/gitpulse", destination: "/", permanent: false },
+        { source: "/gitpulse/:page((?!api/).+)", destination: "/:page", permanent: false },
+      );
+    }
+    if (!adminHost) return root;
+    // The admin console's site has only the console: any other page leads to it.
+    const has = [{ type: "host" as const, value: adminHost.replace(/\./g, "\\.") }];
+    return [
+      ...root,
+      { source: "/", has, destination: "/admin", permanent: false },
+      {
+        source: "/:page((?!admin(?:/|$)|api/|_next/|.*\\.[a-z0-9]+$).+)",
+        has,
+        destination: "/admin",
+        permanent: false,
+      },
+    ];
   },
 };
 

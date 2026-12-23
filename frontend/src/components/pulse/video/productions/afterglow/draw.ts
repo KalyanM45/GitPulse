@@ -48,7 +48,7 @@ const ACCENT = "#ff6b1a";
 const LIFT = "#ffb347";
 const GOLD = "#ffd166";
 /** What the video is called: the first words a viewer sees, and the label at the top of every scene. */
-const TITLE = "GitHub Unwrapped";
+const TITLE = "Year in Pulse";
 /** Calendar levels, dim to bright. */
 const LEVELS = ["rgba(255,255,255,0.13)", "rgba(255,179,71,0.5)", "#ff8a3d", "#ffb347", "#ffe08a"];
 
@@ -492,7 +492,7 @@ function ecg(x: number, plan: Plan) {
 }
 
 /**
- * The title: "GitHub" typed like a command, then "Unwrapped" in a heavy face,
+ * The title: "Year" typed like a command, then "in Pulse" in a heavy face,
  * letter by letter, in the pulse's orange-to-gold with a shine across it. A gold
  * ribbon pulls out under it and the handle sits on it in a chip.
  */

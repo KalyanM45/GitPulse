@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Crown, Github, RefreshCw, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, Bug, CheckCircle2, Crown, Github, RefreshCw, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Bars } from "@/components/admin/bars";
@@ -9,6 +9,7 @@ import { FormAlert } from "@/components/auth/auth-ui";
 import { KpiGrid } from "@/components/dashboard/kpi";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { usePaged } from "@/components/ui/data-table";
+import { Empty } from "@/components/ui/empty";
 import { Skeleton, StatusPill } from "@/components/ui/primitives";
 import { adminApi, authMessage, type AdminOverview } from "@/lib/auth";
 import { relativeTime } from "@/lib/format";
@@ -77,6 +78,28 @@ export default function AdminOverviewPage() {
 function Attention({ data }: { data: AdminOverview }) {
   const failed = data.accounts.filter((a) => a.status === "failed");
   const items: ReactNode[] = [];
+  const waiting = data.people.signed_up - data.people.github_connected;
+
+  if (data.open_problems)
+    items.push(
+      <AttentionRow
+        key="problems"
+        icon={<Bug className="size-4 text-negative" />}
+        title={`${data.open_problems} open error${data.open_problems === 1 ? "" : "s"} in the last 30 days`}
+        detail="Sign-ins, GitHub connections, syncs, API requests and pages that failed."
+        action={<ReviewLink href="/admin/errors" />}
+      />,
+    );
+  if (waiting > 0)
+    items.push(
+      <AttentionRow
+        key="waiting"
+        icon={<Github className="size-4 text-warning" />}
+        title={`${waiting} signed up but ${waiting === 1 ? "hasn't" : "haven't"} connected GitHub`}
+        detail="They have an account and no dashboard yet."
+        action={<ReviewLink href="/admin/members" />}
+      />,
+    );
 
   for (const r of data.reconnect) {
     items.push(
@@ -111,11 +134,19 @@ function Attention({ data }: { data: AdminOverview }) {
           <ul className="divide-y divide-hairline">{items}</ul>
         ) : (
           <p className="flex items-center gap-2 text-[13.5px] text-ink-2">
-            <CheckCircle2 className="size-4 text-positive" /> All clear: no broken connections or failed syncs.
+            <CheckCircle2 className="size-4 text-positive" /> All clear: no open errors, broken connections or failed syncs.
           </p>
         )}
       </div>
     </Panel>
+  );
+}
+
+function ReviewLink({ href }: { href: string }) {
+  return (
+    <Link href={href} className="text-indigo-lift hover:text-white">
+      Review
+    </Link>
   );
 }
 
@@ -172,7 +203,7 @@ function SyncHealth({ data }: { data: AdminOverview | undefined }) {
           <Skeleton className="h-24 w-full" />
         </div>
       ) : !data.accounts.length ? (
-        <p className="px-6 pb-5 text-[13px] text-ink-3">Nobody has connected GitHub yet.</p>
+        <Empty compact art="people" title="Nobody has connected GitHub yet" />
       ) : (
         <>
         <div className="overflow-x-auto">

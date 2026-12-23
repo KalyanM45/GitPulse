@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, ExternalLink, Mail, PartyPopper, SearchX, UserRound, Users } from "lucide-react";
+import { ExternalLink, Mail } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { HistoryDrawer } from "@/components/audience/history-drawer";
@@ -9,6 +9,7 @@ import { Panel, PanelHeader } from "@/components/ui/card";
 import { Column, DataTable, Pagination } from "@/components/ui/data-table";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, Tooltip } from "@/components/ui/overlays";
+import { Empty } from "@/components/ui/empty";
 import { ErrorState, StaleNote } from "@/components/ui/error-state";
 import { EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
 import type { InsightRange, NotableBy, NotableFollowers } from "@/lib/types";
@@ -32,12 +33,12 @@ const COPY: Record<AudienceView, { title: string; empty: string; emptyHint: stri
   followers: {
     title: "Followers",
     empty: "No followers yet",
-    emptyHint: "Run a sync to pull your audience from GitHub.",
+    emptyHint: "People who follow you on GitHub show here after the next sync.",
   },
   following: {
     title: "Following",
     empty: "Not following anyone",
-    emptyHint: "Run a sync to pull the accounts you follow.",
+    emptyHint: "Accounts you follow on GitHub show here after the next sync.",
   },
   repeat: {
     title: "Back and forth",
@@ -47,7 +48,7 @@ const COPY: Record<AudienceView, { title: string; empty: string; emptyHint: stri
   unfollowed: {
     title: "Lost followers",
     empty: "Nobody has unfollowed you",
-    emptyHint: "Everyone who followed you is still here.",
+    emptyHint: "Anyone who leaves after your first sync shows here.",
   },
 };
 
@@ -219,11 +220,9 @@ function NotablePanel({
           ))}
         </div>
       ) : !rows.length ? (
-        <p className="border-t border-hairline px-6 py-5 text-[12.5px] text-ink-3">
-          {data && data.total
-            ? "Shows up after the next sync, which reads each follower's profile."
-            : "No followers yet."}
-        </p>
+        <Empty compact art="people" title={data?.total ? "Meeting your followers" : "No followers yet"}>
+          {data?.total ? "The next sync reads their profiles, then the notable ones show here." : "The notable ones show here."}
+        </Empty>
       ) : (
         <ol className="grid grid-cols-1 border-t border-hairline sm:grid-cols-2">
           {rows.map((f, i) => {
@@ -409,6 +408,8 @@ export default function AudiencePage() {
   ];
 
   const st = stats.data;
+  /** Nobody left, and there was somebody to leave: good news, not just an empty list. */
+  const stayed = view === "unfollowed" && !!st?.total_followers;
   const tabs: { view: AudienceView; label: string; value: number | undefined; sub?: string }[] = [
     {
       view: "followers",
@@ -518,7 +519,7 @@ export default function AudiencePage() {
               <ErrorState error={q.error} what={`your ${COPY[view].title.toLowerCase()}`} onRetry={() => q.refetch()} />
             ) : debounced ? (
               <EmptyState
-                icon={<SearchX className="size-6" />}
+                art="search"
                 title={`No results for “${debounced}”`}
                 description="Try a different username."
                 action={
@@ -529,19 +530,13 @@ export default function AudiencePage() {
               />
             ) : (
               <EmptyState
-                icon={
-                  view === "unfollowed" ? (
-                    <PartyPopper className="size-6" />
-                  ) : view === "repeat" ? (
-                    <ArrowLeftRight className="size-6" />
-                  ) : view === "following" ? (
-                    <UserRound className="size-6" />
-                  ) : (
-                    <Users className="size-6" />
-                  )
-                }
+                art={stayed ? "kept" : "people"}
                 title={COPY[view].empty}
-                description={COPY[view].emptyHint}
+                description={
+                  stayed
+                    ? `${st!.total_followers === 1 ? "Your follower is" : `All ${comma(st!.total_followers)} followers are`} still with you.`
+                    : COPY[view].emptyHint
+                }
               />
             )
           }

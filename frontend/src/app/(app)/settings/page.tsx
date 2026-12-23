@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, Globe, History, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Globe, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -9,11 +9,12 @@ import { Field, FormAlert, PasswordChecklist, PasswordInput, usePasswordCheck } 
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/data-table";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm";
 import { ErrorState } from "@/components/ui/error-state";
 import { Dialog, DialogContent, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { EmptyState, PageHeading, SearchInput, Skeleton, StatusPill } from "@/components/ui/primitives";
 import { authApi, authMessage, hasPassword, settingsApi, type SyncRun } from "@/lib/auth";
-import { browserTimeZone, formatDateTime, relativeTime, zoneAbbr } from "@/lib/format";
+import { browserTimeZone, formatDate, formatDateTime, relativeTime, zoneAbbr } from "@/lib/format";
 import { manualSyncsLabel, PLAN_NAMES, scheduleLabel } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +43,7 @@ export default function SettingsPage() {
         <TabsContent value="general" className="mt-6 space-y-6">
           <General />
           <SignIn />
+          <DeleteAccount />
         </TabsContent>
         <TabsContent value="syncs" className="mt-6 space-y-6">
           <Schedule />
@@ -181,6 +183,75 @@ function SignIn() {
           </form>
         </DialogContent>
       </Dialog>
+    </Panel>
+  );
+}
+
+// ── Delete account ──────────────────────────────────────────────────────────
+
+function DeleteAccount() {
+  const { user, appUser, reloadAppUser } = useAuth();
+  const [confirm, confirmDialog] = useConfirm();
+  const change = useMutation({
+    mutationFn: (keep: boolean) => (keep ? settingsApi.keepAccount() : settingsApi.deleteAccount()),
+    onSettled: () => reloadAppUser(),
+  });
+  const pending = appUser?.deletion;
+  const shared = appUser?.github?.shared_with?.length;
+
+  const ask = async () => {
+    const ok = await confirm({
+      title: "Delete your account?",
+      body: (
+        <div className="space-y-3">
+          <p>
+            Your account <span className="font-medium text-ink">{user?.email}</span> and its data will be permanently
+            deleted in 30 days. GitHub traffic older than 14 days can&apos;t be collected again.
+          </p>
+          <p>Syncs stop now. You stay signed in, and can change your mind here until then.</p>
+          {!!shared && <p>Someone else also uses this GitHub account here, so its history stays for them.</p>}
+        </div>
+      ),
+      confirm: "Delete account",
+      danger: true,
+    });
+    if (ok) change.mutate(false);
+  };
+
+  return (
+    <Panel>
+      {confirmDialog}
+      <PanelHeader
+        title="Delete account"
+        description={
+          pending
+            ? `Your account and its data will be deleted on ${formatDate(pending.delete_at)}. Syncs have stopped.`
+            : "Permanently deletes your account and its data, 30 days after you ask. Signing out doesn't delete anything."
+        }
+      />
+      <div className="space-y-4 px-6 pb-6">
+        {change.isError && <FormAlert>{authMessage(change.error, "That didn't work. Please try again.")}</FormAlert>}
+        {pending ? (
+          <Button variant="secondary" size="sm" loading={change.isPending} onClick={() => change.mutate(true)}>
+            Keep my account
+          </Button>
+        ) : (
+          <Button variant="danger" size="sm" loading={change.isPending} onClick={ask}>
+            Delete account
+          </Button>
+        )}
+        <p className="text-[12.5px] text-ink-3">
+          Read the{" "}
+          <Link href="/privacy" className="text-ink-2 underline decoration-ink-3/60 underline-offset-2 hover:text-ink">
+            Privacy Policy
+          </Link>{" "}
+          and{" "}
+          <Link href="/terms" className="text-ink-2 underline decoration-ink-3/60 underline-offset-2 hover:text-ink">
+            Terms
+          </Link>
+          .
+        </p>
+      </div>
     </Panel>
   );
 }
@@ -442,7 +513,7 @@ function Schedule() {
           ) : undefined
         }
       />
-      <div className="overflow-x-auto px-6">
+      <div className="overflow-x-auto px-6" tabIndex={0} role="region" aria-label="Automatic syncs">
         <table className="w-full min-w-[560px] text-left text-[13.5px]">
           <thead>
             <tr className="border-b border-hairline text-[12px] text-ink-3">
@@ -616,7 +687,7 @@ function SyncHistory() {
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : runs.length === 0 ? (
         <EmptyState
-          icon={<History className="size-6" />}
+          art="clock"
           title={filter === "all" ? "No syncs yet" : "No syncs of this kind"}
           description="Syncs show up here as they run."
         />

@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CalendarClock, Crown, Globe2, MapPin, Minus, Star, Trophy, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Crown, Globe2, MapPin, Minus, Star, Users } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
 import { axisProps, gridProps, TipBox } from "@/components/dashboard/charts";
+import { Empty } from "@/components/ui/empty";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { Pagination } from "@/components/ui/data-table";
 import { QueryGate } from "@/components/ui/error-state";
@@ -68,7 +69,7 @@ export default function RanksPage() {
           <Loading />
         ) : !r.fetched_at ? (
           <EmptyState
-            icon={<Trophy className="size-5" />}
+            art="chart"
             title="Ranks arrive with the next sync"
             description="They're gathered once a day, during a sync: your place by followers in the world, your country and your city, and your top repositories by stars."
           />
@@ -105,7 +106,7 @@ function Content({ r }: { r: Ranks }) {
       icon: Globe2,
       label: "World, by followers",
       value: `#${comma(f.world)}`,
-      sub: [top(f.world, f.users), `${comma(f.count)} followers`].filter(Boolean).join(" · "),
+      sub: [top(f.world, f.users), `${comma(f.count)} ${f.count === 1 ? "follower" : "followers"}`].filter(Boolean).join(" · "),
       hint: `Your place among ${comma(f.users)} GitHub accounts by followers.`,
     });
     for (const p of [f.country, f.region]) {
@@ -212,9 +213,7 @@ function Leaderboard({ r }: { r: Ranks }) {
     return (
       <Panel>
         <PanelHeader title="Top 100 by followers" />
-        <p className="mx-6 mb-6 rounded-[8px] border border-dashed border-hairline-strong px-6 py-16 text-center text-[13px] text-ink-3">
-          The leaderboard fills in at the next sync.
-        </p>
+        <Empty art="people" title="The leaderboard is on its way">It fills in at the next sync.</Empty>
       </Panel>
     );
 
@@ -354,11 +353,7 @@ function RankChart({ history }: { history: Ranks["history"] }) {
     <Panel>
       <PanelHeader title="World rank over time" description="Higher on the chart is a better place" />
       {data.length === 0 ? (
-        <div className="mx-6 mb-6 flex h-56 items-center justify-center rounded-[8px] border border-dashed border-hairline-strong px-6">
-          <p className="max-w-sm text-center text-[13px] leading-relaxed text-ink-3">
-            Your world rank shows here after the next sync.
-          </p>
-        </div>
+        <Empty title="Your rank line starts soon">Your world rank shows here after the next sync.</Empty>
       ) : (
         <div className="h-64 px-3 pb-5">
           <ResponsiveContainer width="100%" height="100%">
@@ -559,10 +554,9 @@ function RepoRanks({ r }: { r: Ranks }) {
         description={`Every public repository of yours with ${r.min_repo_stars}+ stars, against every public repository on GitHub`}
       />
       {r.repos.length === 0 ? (
-        <p className="px-6 pb-6 text-[13px] text-ink-3">
-          A repository shows here once it has {r.min_repo_stars} stars: below that, a place among hundreds of millions
-          says little.
-        </p>
+        <Empty art="stars" title={`Ranked from ${r.min_repo_stars} stars`}>
+          A repository shows here once it has that many. Below it, a place among hundreds of millions says little.
+        </Empty>
       ) : (
         <>
         <ul className="divide-y divide-hairline border-t border-hairline">

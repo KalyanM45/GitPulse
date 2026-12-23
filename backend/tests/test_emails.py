@@ -1,0 +1,189 @@
+"""Emails: who's at which stage, sending once, stopping them, and account emails."""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import access, config, database
+from app.auth import crypto, firebase_admin
+from app.emails import sender, service, templates
+from app.main import app
+from tests.test_access import ADMIN, h, setup  # noqa: F401  (setup is the autouse fixture)
+
+NOW = datetime.now(timezone.utc)
+SEND = "send-0123456789abcdef"
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    """What would have gone to Resend: (idempotency key, message)."""
+    monkeypatch.setattr(config, "RESEND_API_KEY", "re_test")
+    monkeypatch.setattr(config, "EMAIL_FROM", "hello@mail.example.com")
+    monkeypatch.setattr(config, "EMAIL_REPLY_TO", "help@example.com")
+    out = []
+
+    class Ok:
+        status_code, headers = 200, {"content-type": "application/json"}
+
+        def __init__(self, n):
+            self.n = n
+
+        def json(self):
+            return {"data": [{"id": f"id-{i}"} for i in range(self.n)]}
+
+    def post(url, json, headers, timeout):
+        assert url == "https://api.resend.com/emails/batch" and headers["User-Agent"]
+        out.extend((headers["Idempotency-Key"], m) for m in json)
+        return Ok(len(json))
+
+    monkeypatch.setattr(sender.requests, "post", post)
+    return out
+
+
+def add(email, **extra):
+    row = {"firebase_uid": f"uid-{email}", "email": email, "name": "ana lee", "role": "member", "created_at": NOW,
+           "last_seen_at": NOW, **extra}
+    return database.get_db()["users"].insert_one(row).inserted_id
+
+
+def draft(tid="connect_github", **over):
+    t = templates.BY_ID[tid]
+    return {"template": tid, **{k: t[k] for k in ("subject", "heading", "message", "button", "link")}, **over}
+
+
+def send(client, emails, d=None, sid=SEND):
+    return client.post("/api/admin/emails/send", headers=h(ADMIN), json={"send_id": sid, "draft": d or draft(), "emails": emails})
+
+
+def test_everyone_is_at_the_right_stage(client):
+    db, gh = database.get_db(), {"id": 1, "login": "ana", "token_enc": crypto.encrypt("t")}
+    add("new@example.com")
+    add("left@example.com", github_link={"id": 1})
+    add("refused@example.com", github={**gh, "token_revoked_at": NOW}, github_link={"id": 1})
+    add("waiting@example.com", github=gh)
+    for e, seen in (("active@example.com", NOW), ("quiet@example.com", NOW - timedelta(days=20))):
+        db["meta"].insert_one({"_id": f"sync:{add(e, github=gh, last_seen_at=seen)}", "last_sync_at": NOW})
+    add("leaving@example.com", deletion={"requested_at": NOW, "delete_at": NOW})
+    db["error_events"].insert_one({"email": "new@example.com", "source": "connect", "message": "Popup closed", "at": NOW})
+    page = client.get("/api/admin/emails", headers=h(ADMIN)).json()
+    got = {p["email"].split("@")[0]: p for p in page["people"]}
+    assert {k: v["stage"] for k, v in got.items() if k != "admin"} == {
+        "new": "connect", "left": "reconnect", "refused": "reconnect", "waiting": "first_sync",
+        "active": "active", "quiet": "quiet"}
+    assert got["new"]["problem"]["what"] == "Popup closed" and got["active"]["problem"] is None
+    assert page["ready"] is False
+
+
+def test_sending_reaches_each_person_once(client, outbox):
+    add("a@example.com"), add("b@example.com", name="")
+    assert send(client, ["A@example.com", "b@example.com"]).json() == {"sent": 2, "skipped": []}
+    assert [m["to"] for _, m in outbox] == [["a@example.com"], ["b@example.com"]]
+    first = outbox[0][1]
+    assert "Hi Ana," in first["html"] and "Hi there," in outbox[1][1]["text"]
+    assert f"{config.APP_URL}/connect" in first["html"] and first["from"] == "GitPulse <hello@mail.example.com>"
+    # Pressed twice: nothing more goes out.
+    again = send(client, ["a@example.com", "b@example.com"]).json()
+    assert again["sent"] == 0 and len(outbox) == 2
+    log = client.get("/api/admin/emails/log", headers=h(ADMIN)).json()
+    assert outbox[0][1]["reply_to"] == "help@example.com"
+    assert log["total"] == 2 and {i["status"] for i in log["items"]} == {"sent"}
+    done = client.get("/api/admin/activity", headers=h(ADMIN)).json()["items"]
+    assert [(a["action"], a["target"]) for a in done] == [("email_sent", "2 members")]
+
+
+def test_a_failed_send_can_be_tried_again_with_the_same_key(client, outbox, monkeypatch):
+    add("a@example.com")
+    works = sender.requests.post
+
+    def down(*a, **k):
+        raise sender.requests.RequestException("timeout")
+
+    monkeypatch.setattr(sender.requests, "post", down)
+    r = send(client, ["a@example.com"])
+    assert r.status_code == 502 and r.json()["detail"]["code"] == "email_no_answer"
+    assert database.get_db()["email_log"].find_one()["status"] == "failed"
+    monkeypatch.setattr(sender.requests, "post", works)
+    assert send(client, ["a@example.com"]).json()["sent"] == 1
+    assert [k for k, _ in outbox] == [SEND] and database.get_db()["email_log"].count_documents({}) == 1
+
+
+def test_stopping_emails(client, outbox):
+    uid = add("a@example.com")
+    send(client, ["a@example.com"])
+    url = outbox[0][1]["headers"]["List-Unsubscribe"].strip("<>")
+    assert url == f"{config.APP_URL}/api/email/stop?t={service.opt_out_token(uid)}"
+    path = url.removeprefix(config.APP_URL)
+    assert client.get(path).status_code == 405  # opening the link (or a scanner doing so) changes nothing
+    assert client.post(path[:-1] + ("0" if path[-1] != "0" else "1")).status_code == 404
+    assert client.post("/api/email/stop?t=nonsense").status_code == 404
+    assert client.post(path).json() == {"stopped": True}
+    r = send(client, ["a@example.com"], sid=SEND + "2").json()
+    assert r == {"sent": 0, "skipped": [{"email": "a@example.com", "why": "Stopped emails"}]} and len(outbox) == 1
+    client.post(path.replace("stop", "resume"))
+    assert send(client, ["a@example.com"], sid=SEND + "3").json()["sent"] == 1
+
+
+def test_only_members_and_only_admins(client, outbox, monkeypatch):
+    add("a@example.com")
+    assert client.get("/api/admin/emails", headers=h("a@example.com")).status_code == 403
+    assert client.post("/api/admin/emails/send", headers=h("a@example.com"),
+                       json={"send_id": SEND, "draft": draft(), "emails": ["a@example.com"]}).status_code == 403
+    assert send(client, ["stranger@example.com"]).json()["sent"] == 0
+    # An admins-only copy never emails anyone else.
+    monkeypatch.setattr(access, "ACCESS_MODE", "admins")
+    assert send(client, ["a@example.com"], sid=SEND + "2").json()["sent"] == 0 and outbox == []
+
+
+@pytest.mark.parametrize("change,code", [
+    ({"subject": " "}, "no_subject"), ({"message": "Hi {name},\n\n"}, "no_message"),
+    ({"link": "javascript:alert(1)"}, "bad_link"), ({"link": "//evil.example"}, "bad_link"), ({"template": "x"}, "no_template")])
+def test_a_draft_that_cannot_go_out(client, outbox, change, code):
+    add("a@example.com")
+    r = send(client, ["a@example.com"], {**draft(), **change})
+    assert r.json()["detail"]["code"] == code and outbox == []
+
+
+def test_text_is_never_html(client):
+    r = client.post("/api/admin/emails/preview", headers=h(ADMIN), json={
+        "name": "<b>x</b>", "draft": draft(heading="<script>1</script>", message="Hi {name} <img src=x>")}).json()
+    assert "<script>" not in r["html"] and "<img" not in r["html"] and "<b>x" not in r["html"].lower()
+
+
+def test_every_email_stays_small(client):
+    for tid in templates.BY_ID:
+        got = client.post("/api/admin/emails/preview", headers=h(ADMIN), json={"name": "Ana", "draft": draft(tid)}).json()["html"]
+        assert len(got.encode()) < 30_000 and "<img" not in got  # Gmail cuts emails off at about 102 KB
+
+
+def test_nothing_goes_out_until_it_is_set_up(client):
+    add("a@example.com")
+    assert send(client, ["a@example.com"]).json()["detail"]["code"] == "email_unavailable"
+    assert database.get_db()["email_log"].count_documents({}) == 0
+    assert client.post("/api/auth/email/reset", json={"email": "a@example.com"}).json()["detail"]["code"] == "email_unavailable"
+
+
+def test_password_reset_email(client, outbox, monkeypatch):
+    calls = []
+
+    def link(kind, email, firebase_sends=False):
+        calls.append((kind, email, firebase_sends))
+        return None if email.startswith("nobody") else "https://p.firebaseapp.com/__/auth/action?mode=x&oobCode=1"
+
+    monkeypatch.setattr(firebase_admin, "available", lambda: True)
+    monkeypatch.setattr(firebase_admin, "email_link", link)
+    # The same answer with and without an account.
+    for e in ("a@example.com", "nobody@example.com"):
+        assert client.post("/api/auth/email/reset", json={"email": e}).json() == {"ok": True}
+    assert len(outbox) == 1 and "oobCode=1" in outbox[0][1]["html"] and "Stop these" not in outbox[0][1]["html"]
+    # Resend down: Firebase sends its own.
+    monkeypatch.setattr(sender, "send", lambda *a: (_ for _ in ()).throw(sender.EmailError(502, "x", "x")))
+    assert client.post("/api/auth/email/reset", json={"email": "a@example.com"}).json() == {"ok": True}
+    assert calls[-1] == ("PASSWORD_RESET", "a@example.com", True)
+    codes = [client.post("/api/auth/email/reset", json={"email": "a@example.com"}).status_code for _ in range(5)]
+    assert codes[-1] == 429
