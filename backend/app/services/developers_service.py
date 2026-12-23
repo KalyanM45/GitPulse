@@ -49,6 +49,7 @@ _BAND = 900
 _PARALLEL = 2                  # searches at once: at 4, GitHub asks for pauses
 _COOL_OFF = 300                # seconds to stay away when GitHub says "too much", at least
 _LOG_SIZE = 40
+_LONGEST_WAIT = 600  # seconds a run sits out a pause; longer ones are left for the next start
 _ASK_AGAIN = timedelta(days=1)  # between a finished update and one an admin asks for
 _AFTER_ERROR = timedelta(minutes=30)  # any other failure: not again on the next 5-minute tick
 _STEPS = ("followers", "owners")
@@ -319,7 +320,7 @@ def refresh(seconds_left: Callable[[], float] = lambda: 1e9) -> dict:
             cursor = _STEP[step](run, cursor, seconds_left)
             if cursor is not None:
                 _save(step=step, cursor=cursor)
-                _say("Out of time for this run; carrying on within 5 minutes.")
+                _say("Out of time for this run; starting the next one.")
                 return {"developers": "paused", "step": step}
             i = _STEPS.index(step) + 1
             step = _STEPS[i] if i < len(_STEPS) else None
@@ -440,13 +441,32 @@ def _tenant():
 
 
 def run(seconds_left: Callable[[], float] = lambda: 1e9) -> dict:
-    """Refresh the list, on the token _tenant picks."""
+    """Refresh the list to the end, on the token _tenant picks. A pause GitHub asked
+    for is waited out, and when time is up the next run is started from here, so it
+    finishes without the schedule too."""
+    from . import sync_runner
+
     tenant = _tenant()
     if tenant is None:
         log.error("Developers: no working GitHub key for the shared list.")
         return {"developers": "no token"}
     with use(tenant):
-        return refresh(seconds_left)
+        while True:
+            until = _utc(state().get("paused_until"))
+            wait = (until - _now()).total_seconds() + 1 if until else 0
+            if wait > _LONGEST_WAIT:
+                return {"developers": "paused", "wait": wait}
+            if wait > 0:
+                if seconds_left() < wait + 180:
+                    sync_runner.start_developers()
+                    return {"developers": "paused", "wait": wait}
+                time.sleep(wait)
+            result = refresh(seconds_left)
+            if result["developers"] != "paused":
+                return result
+            if "wait" not in result:  # out of time
+                sync_runner.start_developers()
+                return result
 
 
 if __name__ == "__main__":  # python -m app.services.developers_service, from backend/

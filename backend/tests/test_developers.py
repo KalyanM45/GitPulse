@@ -195,3 +195,32 @@ def test_an_early_update_keeps_counting_growth_from_the_same_start(github):
     assert devs.one(1)["gained"] == 100  # since the 600, not the 650
     s = devs.state()
     assert s["early"] and not s["asked"] and devs._utc(s["before"]).date() == before.date()
+
+
+def test_one_start_carries_on_to_the_end(github, monkeypatch):
+    from app.services import sync_runner
+
+    answers, slept, started = [], [], []
+    monkeypatch.setattr(devs, "_tenant", lambda: tenant.Tenant(ObjectId(), 0, "", "t"))
+    monkeypatch.setattr(sync_runner, "start_developers", lambda: started.append(1) or "started")
+    monkeypatch.setattr(devs.time, "sleep", slept.append)
+
+    def refresh(left):
+        kind = answers.pop(0)
+        until = devs._now() + timedelta(seconds=300) if kind == "limit" else None
+        devs._meta().update_one({"_id": "developers"}, {"$set": {"paused_until": until}}, upsert=True)
+        return {"limit": {"developers": "paused", "wait": 300}, "time": {"developers": "paused"},
+                "done": {"developers": "done"}}[kind]
+
+    monkeypatch.setattr(devs, "refresh", refresh)
+    answers[:] = ["limit", "done"]  # waits out the pause, then finishes
+    assert devs.run(lambda: 900)["developers"] == "done" and len(slept) == 1 and not started
+    answers[:] = ["time"]           # out of time: the next run is started
+    devs.run(lambda: 900)
+    assert len(started) == 1
+    answers[:] = ["limit"]          # no time left to wait: the next run waits instead
+    devs.run(lambda: 200)
+    assert len(started) == 2 and len(slept) == 1
+    devs._meta().update_one({"_id": "developers"}, {"$set": {"paused_until": devs._now() + timedelta(minutes=30)}})
+    devs.run(lambda: 900)           # a long pause is left for the next start
+    assert len(started) == 2 and len(slept) == 1

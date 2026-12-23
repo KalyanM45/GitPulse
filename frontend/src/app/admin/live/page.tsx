@@ -198,7 +198,7 @@ function UpdateNow({ l, now }: { l: LiveList; now: string }) {
     const again = setInterval(() => qc.invalidateQueries({ queryKey: ["admin", "live"] }), 2_000);
     const stop = setTimeout(() => {
       setAsked(false);
-      setProblem("It hasn't started yet. It's tried again within 5 minutes.");
+      setProblem("It hasn't started yet. Please try again.");
     }, 30_000);
     return () => {
       clearInterval(again);
