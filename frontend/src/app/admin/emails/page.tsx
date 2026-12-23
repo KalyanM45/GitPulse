@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Invites } from "@/components/admin/email-invites";
 import { EmailMessage, PANE } from "@/components/admin/email-message";
+import { SharedEmails } from "@/components/admin/email-shared";
 import { Avatar } from "@/components/admin/member-bits";
 import { Field, FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ import {
   type EmailPerson,
   type EmailsPage,
   type EmailTemplate,
+  type SentEmail,
+  type SentKind,
 } from "@/lib/auth";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -54,28 +57,45 @@ const toDraft = (t: EmailTemplate): EmailDraft => ({
 const isDesign = (text: string) => /^\s*(<|```)|<!--\s*subject\s*:/i.test(text);
 const pastedSubject = (html: string) => /<!--\s*subject\s*:\s*([\s\S]*?)\s*-->/i.exec(html)?.[1] ?? "";
 
+const TABS = ["members", "invites", "shared", "sent"];
+
 export default function EmailsAdminPage() {
   return (
-    <Tabs defaultValue="members">
-      <TabsList className="mb-6">
-        <TabsTrigger value="members" panel>
-          Members
-        </TabsTrigger>
-        <TabsTrigger value="invites" panel>
-          Invites
-        </TabsTrigger>
-        <TabsTrigger value="sent" panel>
-          Sent
-        </TabsTrigger>
-      </TabsList>
+    <Suspense fallback={<Skeleton className="h-[36rem] w-full" />}>
+      <Sections />
+    </Suspense>
+  );
+}
+
+function Sections() {
+  const asked = useSearchParams().get("tab") ?? "";
+  return (
+    <Tabs defaultValue={TABS.includes(asked) ? asked : "members"}>
+      <div className="mb-6 max-w-full overflow-x-auto">
+        <TabsList>
+          <TabsTrigger value="members" panel>
+            Members
+          </TabsTrigger>
+          <TabsTrigger value="invites" panel>
+            Invites
+          </TabsTrigger>
+          <TabsTrigger value="shared" panel>
+            Shared pages
+          </TabsTrigger>
+          <TabsTrigger value="sent" panel>
+            Sent
+          </TabsTrigger>
+        </TabsList>
+      </div>
       {/* Members stays in place behind the other tabs, so a half-written message isn't lost. */}
       <TabsContent value="members" forceMount className="outline-none data-[state=inactive]:hidden">
-        <Suspense fallback={<Skeleton className="h-[36rem] w-full" />}>
-          <Members />
-        </Suspense>
+        <Members />
       </TabsContent>
       <TabsContent value="invites" className="outline-none">
         <Invites />
+      </TabsContent>
+      <TabsContent value="shared" className="outline-none">
+        <SharedEmails />
       </TabsContent>
       <TabsContent value="sent" className="outline-none">
         <Sent />
@@ -442,38 +462,108 @@ function Editor({ draft, onChange }: { draft: EmailDraft; onChange: (d: EmailDra
   );
 }
 
+const KINDS: { id: SentKind | "all"; label: string; none: string }[] = [
+  { id: "all", label: "All", none: "Nothing sent yet" },
+  { id: "member", label: "Members", none: "No emails to members yet" },
+  { id: "invite", label: "Invites", none: "No invites yet" },
+  { id: "shared", label: "Shared pages", none: "No emails about shared pages yet" },
+];
+const KIND_BADGE: Record<SentKind, { label: string; tone: "neutral" | "brand" | "warning" }> = {
+  member: { label: "Member", tone: "neutral" },
+  invite: { label: "Invite", tone: "brand" },
+  shared: { label: "Shared page", tone: "warning" },
+};
+
+/** Everything sent from the console, whoever it was to. */
 function Sent() {
+  const qc = useQueryClient();
+  const [kind, setKind] = useState<SentKind | "all">("all");
   const [page, setPage] = useState(1);
-  const { data } = useQuery({
-    queryKey: ["admin", "email-log", page],
-    queryFn: () => adminApi.emailLog(page),
+  const [confirm, confirmDialog] = useConfirm();
+  const { data, error } = useQuery({
+    queryKey: ["admin", "email-log", kind, page],
+    queryFn: () => adminApi.emailLog(page, kind),
     placeholderData: (previous) => previous,
   });
+  const stop = useMutation({
+    mutationFn: (id: string) => adminApi.stopInvites(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
+  });
+  const ask = async (m: SentEmail) => {
+    const ok = await confirm({
+      title: `Never write to ${m.email} again?`,
+      body: "For someone who replied “stop”. The console won't email them again.",
+      confirm: "Unsubscribe them",
+    });
+    if (ok) stop.mutate(m.contact_id!);
+  };
+  const failed = error ?? stop.error;
+
   return (
     <Panel>
-      <PanelHeader title="Sent" description="Every email sent from here, newest first." />
-      {!data ? (
-        <div className="px-6 pb-6">
-          <Skeleton className="h-24 w-full" />
+      {confirmDialog}
+      <PanelHeader
+        title="Sent"
+        description="Every email sent from here, newest first."
+        action={
+          <div className="max-w-full overflow-x-auto">
+            <Tabs
+              value={kind}
+              onValueChange={(v) => {
+                setKind(v as SentKind | "all");
+                setPage(1);
+              }}
+            >
+              <TabsList>
+                {KINDS.map((k) => (
+                  <TabsTrigger key={k.id} value={k.id}>
+                    {k.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          </div>
+        }
+      />
+      {failed && (
+        <div className="px-6 pb-4">
+          <FormAlert>{authMessage(failed)}</FormAlert>
         </div>
+      )}
+      {!data ? (
+        !error && (
+          <div className="px-6 pb-6">
+            <Skeleton className="h-24 w-full" />
+          </div>
+        )
       ) : !data.total ? (
-        <Empty compact art="list" title="Nothing sent yet">
+        <Empty compact art="list" title={KINDS.find((k) => k.id === kind)!.none}>
           Emails you send appear here, with who got them.
         </Empty>
       ) : (
         <>
           <ul className="divide-y divide-hairline border-t border-hairline">
             {data.items.map((m) => (
-              <li key={m.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-6 py-3">
-                <div className="min-w-0">
-                  <p className="text-[13.5px] break-words text-ink">{m.subject}</p>
-                  <p className="text-[12.5px] break-words text-ink-3">
-                    To {m.email} · by {m.by}
-                    {m.error ? ` · ${m.error}` : ""}
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3">
+                <div className="min-w-0 flex-1 basis-72">
+                  <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13.5px] text-ink">
+                    <span className="break-all">{m.email}</span>
+                    <Badge tone={KIND_BADGE[m.kind].tone}>{KIND_BADGE[m.kind].label}</Badge>
+                    {m.status !== "sent" && <Badge tone={m.status === "failed" ? "negative" : "neutral"}>{m.status}</Badge>}
+                    {m.unsubscribed && <Badge tone="neutral">unsubscribed</Badge>}
+                  </p>
+                  <p className="mt-0.5 text-[12.5px] break-words text-ink-3">
+                    {[m.subject, m.template !== m.subject && m.template, m.login && `@${m.login}`, `by ${m.by}`, m.error]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-[12px] text-ink-3">
-                  <Badge tone={m.status === "sent" ? "positive" : m.status === "failed" ? "negative" : "neutral"}>{m.status}</Badge>
+                  {m.contact_id && !m.unsubscribed && (
+                    <Button variant="ghost" size="sm" aria-label={`Unsubscribe ${m.email}`} onClick={() => ask(m)}>
+                      Unsubscribe
+                    </Button>
+                  )}
                   {formatDateTime(m.at)}
                 </div>
               </li>

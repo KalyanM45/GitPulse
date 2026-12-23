@@ -60,11 +60,32 @@ one it has no numbers.
 - **Not twice.** Someone invited can't be invited again for 30 days, and people with an
   account are refused.
 - **On record.** `email_contacts` keeps the email address, the GitHub id and username if
-  known, the version and the date.
+  known, the version and the date. Every send is also in the Sent tab.
 - **Unsubscribing.** Someone who unsubscribed can't be invited again, by address or by
   GitHub account, and gets no console emails if they sign up later. An admin can also do
   it for someone who replied "stop". If their account is deleted, only a hash of the
   address and the GitHub id stay, so it still holds.
+
+## Shared pages
+
+The Shared pages tab writes to people an admin made a shared page for, until they sign up.
+Which email is true depends on the page, so the other one can't be sent:
+
+| Email | Used when | Its button |
+|---|---|---|
+| Hasn't opened it | Nobody has opened the link | Opens their page, with a new link |
+| Hasn't signed up | The page has been opened | Sign in with GitHub |
+
+- **A new link each time.** Only a hash of a link's access code is stored, so the first
+  email makes a new code and the old link stops. If Resend refuses the email, the old code
+  is put back.
+- **The same rules as invites.** Only with their agreement, never to someone who
+  unsubscribed or has an account, and the same email at most once in 7 days.
+
+## Sent
+
+One list of everything sent from the console, labelled Member, Invite or Shared page. Someone
+without an account who replied "stop" is unsubscribed from here.
 
 ## Emails written elsewhere
 

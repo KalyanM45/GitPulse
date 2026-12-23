@@ -49,7 +49,12 @@ COLLECTIONS = {
     "attention_items": "Issues and pull requests waiting for a reply",
     "meta": "Last sync times",
     "rate_limits": "API rate-limit counters",
-    "email_log": "Emails sent to members",
+    "email_log": "Emails sent from the console",
+    "error_events": "Errors people ran into, one per time it happened",
+    "error_groups": "Errors marked as fixed",
+    "admin_actions": "What admins did in the console",
+    "sync_runs": "Sync history, last 90 days",
+    "sync_schedule": "When each account syncs next",
     "email_contacts": "People invited, and who unsubscribed",
 }
 
@@ -107,13 +112,14 @@ def compute(days: int, include_admins: bool, tz_minutes: int, include_shared: bo
             sess.append({"email": name, "signed_in_at": v.get("first_seen_at"), "last_seen_at": v.get("last_seen_at"),
                          "ended_at": None, "active_slots": v.get("active_slots"),
                          "user_agent": v.get("user_agent", ""), "shared": True})
-    in_period = [s for s in sess if s.get("signed_in_at") and aware(s["signed_in_at"]) >= since]
+    everyones = [s for s in sess if s.get("signed_in_at") and aware(s["signed_in_at"]) >= since]
+    in_period = [s for s in everyones if keep(s.get("email", ""))]
     online_cut = now - sessions.ACTIVE_WINDOW
 
-    sessions_admins = sum(1 for s in in_period if s.get("email", "") in admins)
-    sessions_shared = sum(1 for s in in_period if s.get("shared"))
-    shown = [s for s in in_period if keep(s.get("email", ""))]
-    lengths = [int(s.get("active_slots") or 0) * SLOT_MINUTES for s in shown if s.get("active_slots")]
+    # The split is always shown, admins included or not.
+    sessions_admins = sum(1 for s in everyones if s.get("email", "") in admins)
+    sessions_shared = sum(1 for s in everyones if s.get("shared"))
+    lengths = [int(s.get("active_slots") or 0) * SLOT_MINUTES for s in in_period if s.get("active_slots")]
 
     # ── Activity: per person per local day, and per local hour.
     act_from = (first_day if days >= window else today - timedelta(days=window - 1)) - timedelta(days=1)
@@ -149,7 +155,7 @@ def compute(days: int, include_admins: bool, tz_minutes: int, include_shared: bo
     for (email, d), m in period.items():
         per_day_people[d].add(email)
         per_day_minutes[d] += m
-    per_day_sessions = Counter(_local(s["signed_in_at"], tz).date() for s in shown)
+    per_day_sessions = Counter(_local(s["signed_in_at"], tz).date() for s in in_period)
     daily = []
     for i in range(days):
         d = first_day + timedelta(days=i)
@@ -224,7 +230,7 @@ def compute(days: int, include_admins: bool, tz_minutes: int, include_shared: bo
             "open_devices": sum(p["devices"] for p in people),
             "sessions": len(in_period),
             "sessions_admins": sessions_admins,
-            "sessions_members": len(in_period) - sessions_admins - sessions_shared,
+            "sessions_members": len(everyones) - sessions_admins - sessions_shared,
             "sessions_shared": sessions_shared,
             "minutes": minutes_total,
             "avg_session_minutes": round(sum(lengths) / len(lengths)) if lengths else 0,

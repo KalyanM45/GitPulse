@@ -85,7 +85,7 @@ function Attention({ data }: { data: AdminOverview }) {
       <AttentionRow
         key="problems"
         icon={<Bug className="size-4 text-negative" />}
-        title={`${data.open_problems} open error${data.open_problems === 1 ? "" : "s"} in the last 30 days`}
+        title={`${data.open_problems} open error${data.open_problems === 1 ? "" : "s"}`}
         detail="Sign-ins, GitHub connections, syncs, API requests and pages that failed."
         action={<ReviewLink href="/admin/errors" />}
       />,

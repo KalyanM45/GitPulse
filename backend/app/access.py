@@ -215,6 +215,9 @@ def list_members() -> list[dict]:
         )
         if u.get("email")
     }
+    minutes: dict[str, int] = {}
+    for t in db["usage_totals"].find({}, {"email": 1, "minutes": 1}):
+        minutes[t.get("email", "")] = minutes.get(t.get("email", ""), 0) + int(t.get("minutes") or 0)
     grants = {g["_id"]: g.get("plan") or "pro" for g in db["pro_grants"].find({}, {"_id": 1, "plan": 1})}
     # People let in before sign-up was open are members already, even before
     # their first sign-in.
@@ -249,6 +252,7 @@ def list_members() -> list[dict]:
             "github_login": gh.get("login"),
             "avatar_url": gh.get("avatar_url"),
             "last_seen_at": _iso(u.get("last_seen_at")),
+            "minutes": minutes.get(email, 0),
             # The plan they have, or will have once they sign up. "paid" means a
             # subscription grants Pro (as opposed to being an admin or a grant).
             "plan": plans.plan_of({**u, "email": email, "role": "admin" if email in admins else "member",

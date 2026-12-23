@@ -5,26 +5,19 @@ import { ChevronDown, FlaskConical, Send } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Field, FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
-import { Panel, PanelHeader } from "@/components/ui/card";
+import { Panel } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm";
-import { Pagination } from "@/components/ui/data-table";
-import { Empty } from "@/components/ui/empty";
 import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from "@/components/ui/overlays";
 import { Badge, Input, Skeleton } from "@/components/ui/primitives";
 import { adminApi, authMessage, type InvitePerson } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
 import { EmailMessage } from "./email-message";
-
-const nameOf = (r: { email: string; login: string }) => r.email || (r.login ? `@${r.login}` : "Deleted account");
 
 /** Invite someone without an account: by email, written from their GitHub activity if known. */
 export function Invites() {
   const qc = useQueryClient();
-  const [page, setPage] = useState(1);
   const list = useQuery({
-    queryKey: ["admin", "invites", page],
-    queryFn: () => adminApi.invites(page),
-    placeholderData: (previous) => previous,
+    queryKey: ["admin", "invites"],
+    queryFn: adminApi.invites,
   });
   const [email, setEmail] = useState("");
   const [login, setLogin] = useState("");
@@ -78,8 +71,7 @@ export function Invites() {
       setName("");
       setPerson(null);
       setVersion("general");
-      setPage(1);
-      qc.invalidateQueries({ queryKey: ["admin", "invites"] });
+      qc.invalidateQueries({ queryKey: ["admin"] });
     },
     onError: failed,
   });
@@ -93,24 +85,9 @@ export function Invites() {
     if (ok) send.mutate();
   };
 
-  const stop = async (id: string, who: string) => {
-    const ok = await confirm({
-      title: `Never write to ${who} again?`,
-      body: "For someone who replied “stop”. The console won't email them again.",
-      confirm: "Unsubscribe them",
-    });
-    if (!ok) return;
-    try {
-      await adminApi.stopInvites(id);
-      qc.invalidateQueries({ queryKey: ["admin", "invites"] });
-    } catch (e) {
-      setError(authMessage(e));
-    }
-  };
-
   if (list.error) return <FormAlert>{authMessage(list.error)}</FormAlert>;
   if (!list.data) return <Skeleton className="h-[36rem] w-full" />;
-  const { versions, sent, admins_only, ready, from } = list.data;
+  const { versions, admins_only, ready, from } = list.data;
   const current = versions.find((v) => v.id === version)!;
   const choices = person ? person.fits.map((id) => versions.find((v) => v.id === id)!) : versions;
   const typed = login.trim() !== "";
@@ -128,7 +105,7 @@ export function Invites() {
     <>
       {confirmDialog}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <div className="flex min-w-0 flex-col gap-6 xl:h-[calc(100dvh-15rem)] xl:min-h-[34rem]">
+        <div className="flex min-w-0 flex-col gap-4">
           <Panel className="shrink-0">
           <form id="invite" onSubmit={submit} className="space-y-4 px-5 py-5">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -198,40 +175,7 @@ export function Invites() {
           )}
 
           </Panel>
-          <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PanelHeader title="Invited" className="shrink-0 px-5 pt-4 pb-3" />
-            {!sent.total ? (
-              <Empty compact art="people" title="No invites yet">
-                People appear here once you invite them.
-              </Empty>
-            ) : (
-              <>
-            <ul className="max-h-[26rem] min-h-0 flex-1 divide-y divide-hairline overflow-y-auto border-t border-hairline xl:max-h-none">
-              {sent.items.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-[13.5px] text-ink">{nameOf(r)}</p>
-                    <p className="text-[12.5px] break-words text-ink-3">
-                      {r.email && r.login && `@${r.login} · `}
-                      {r.version} · {formatDateTime(r.at)} · by {r.by}
-                    </p>
-                  </div>
-                  {r.unsubscribed ? (
-                    <Badge tone="neutral">unsubscribed</Badge>
-                  ) : (
-                    <Button variant="ghost" size="sm" aria-label={`Unsubscribe ${nameOf(r)}`} onClick={() => stop(r.id, nameOf(r))}>
-                      Unsubscribe
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <div className="shrink-0">
-              <Pagination page={page} perPage={10} total={sent.total} onPage={setPage} label="Invites" />
-            </div>
-              </>
-            )}
-          </Panel>
+          <p className="px-1 text-[12.5px] text-ink-3">Everyone you invited is in Sent, where you can also unsubscribe someone who replied “stop”.</p>
         </div>
         <EmailMessage
           picker={

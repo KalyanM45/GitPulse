@@ -204,3 +204,54 @@ def test_all_time_reaches_back_past_90_days_and_nothing_expires(client):
     ins = client.get("/api/admin/insights?days=0", headers=me).json()
     assert ins["all_time"] and ins["days"] >= 200
     assert ins["totals"]["minutes"] >= 4 and ins["totals"]["people_active"] >= 1  # the 200-day-old use counts
+
+
+def test_requests_at_the_same_moment_count_one_block(client, monkeypatch):
+    """A page makes many at once: each can read the session before any has written."""
+    from app.auth import sessions
+
+    me = token(MEMBER, NOW - 60)
+    client.get("/api/auth/me", headers=me)
+    col = database.get_db()["sessions"]
+    col.update_one({}, {"$set": {"last_slot": 1}})
+
+    class Stale:
+        def find_one(self, *a, **k):
+            return {**col.find_one(*a, **k), "last_slot": 1}
+
+        def __getattr__(self, name):
+            return getattr(col, name)
+
+    monkeypatch.setattr(sessions, "_col", Stale)
+    for _ in range(4):
+        client.get("/api/auth/me", headers=me)
+    assert col.find_one()["active_slots"] == 2
+
+
+def test_leaving_admins_out_leaves_their_sessions_out(client):
+    client.get("/api/auth/me", headers=token(MEMBER, NOW - 60))
+    me = token(ADMIN, NOW - 30)
+    for include, n in (("true", 2), ("false", 1)):
+        ins = client.get(f"/api/admin/insights?include_admins={include}", headers=me).json()
+        assert ins["totals"]["sessions"] == n and sum(d["sessions"] for d in ins["daily"]) == n
+
+
+def test_metrics_follow_a_person_and_the_viewers_month(client):
+    from datetime import datetime, timezone
+
+    db = database.get_db()
+    db["meta"].insert_one({"_id": "usage_totals_backfill"})
+    client.get("/api/auth/me", headers=token(MEMBER, NOW - 60))
+    # The same person, from before they deleted their sign-in and made a new one.
+    db["usage_totals"].insert_one({"_id": "uid-old", "email": MEMBER, "minutes": 10, "sessions": 1, "active_days": 1,
+                                   "first_at": datetime(2026, 1, 31, tzinfo=timezone.utc), "last_at": datetime(2026, 1, 31, tzinfo=timezone.utc)})
+    # 31 January, 23:00 UTC: already February in India.
+    db["activity"].insert_one({"_id": "uid-old:2026-01-31", "uid": "uid-old", "email": MEMBER, "day": "2026-01-31", "slots": [690]})
+    me = token(ADMIN, NOW - 30)
+    for tz, month in ((0, "2026-01"), (330, "2026-02")):
+        m = client.get(f"/api/admin/metrics?tz={tz}", headers=me).json()
+        assert [x["minutes"] for x in m["monthly"] if x["month"] == month] == [2]
+    (p,) = m["people"]
+    assert p["has_account"] and p["minutes"] == 12 and p["sessions"] == 2 and p["first_at"].startswith("2026-01-31")
+    row = next(x for x in client.get("/api/admin/members", headers=me).json() if x["email"] == MEMBER)
+    assert row["minutes"] == 12

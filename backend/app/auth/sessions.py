@@ -156,15 +156,17 @@ def touch(claims: dict, request: Request) -> bool:
         if doc.get("ended_at"):
             return False
         if doc.get("last_slot") != slot:
-            # First request in this 2-minute block: 2 more active minutes.
-            _col().update_one({"_id": sid}, {
+            # First request in this 2-minute block: 2 more active minutes. A page makes
+            # many at once, so the database decides which one was first.
+            first = _col().update_one({"_id": sid, "last_slot": {"$ne": slot}}, {
                 "$set": {
                     "last_seen_at": now, "last_slot": slot,
                     "ip": client_ip(request), "user_agent": request.headers.get("user-agent", "")[:400],
                 },
                 "$inc": {"active_slots": 1},
-            })
-            _record_activity(claims["sub"], email, now)
+            }).modified_count
+            if first:
+                _record_activity(claims["sub"], email, now)
         return True
 
     started = datetime.fromtimestamp(int(claims.get("auth_time") or claims.get("iat") or 0), timezone.utc)

@@ -1,8 +1,9 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, Link2, RefreshCw, Trash2, UserPlus } from "lucide-react";
+import { Check, Copy, ExternalLink, Link2, Mail, RefreshCw, Trash2, UserPlus } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useConsole } from "@/components/admin/console";
 import { FormAlert } from "@/components/auth/auth-ui";
@@ -297,6 +298,12 @@ function Row({
       <div className="flex flex-wrap gap-2">
         {!p.claimed && (
           <>
+            <Button asChild variant="secondary" size="sm">
+              <Link href={`/admin/emails?tab=shared&person=${p.id}`} aria-label={`Email @${p.login}`}>
+                <Mail className="size-3.5" />
+                Email
+              </Link>
+            </Button>
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => onRotate(true)}>
               <Link2 className="size-3.5" />
               New link

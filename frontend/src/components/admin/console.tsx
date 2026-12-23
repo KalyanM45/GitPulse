@@ -40,7 +40,7 @@ const SECTIONS = [
     href: "/admin/errors",
     label: "Errors",
     icon: Bug,
-    description: "What went wrong for people: signing in, connecting GitHub, syncs, the API and pages. Kept for 90 days.",
+    description: "What went wrong for people: signing in, connecting GitHub, syncs, the API and pages. Every error is kept, fixed or not.",
   },
   {
     href: "/admin/members",
@@ -52,7 +52,7 @@ const SECTIONS = [
     href: "/admin/emails",
     label: "Emails",
     icon: Mail,
-    description: "Write to members about where they are, and invite people who don't have an account yet.",
+    description: "Write to members, invite people without an account, and follow up on shared pages.",
   },
   {
     href: "/admin/sessions",

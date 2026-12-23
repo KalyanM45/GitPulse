@@ -119,7 +119,9 @@ def _erase(user: dict) -> None:
         db["access_requests"].delete_many({"email": email})
         db["email_log"].delete_many({"email": email})
         # What admins did stays on record, without saying to whom.
-        db["admin_actions"].update_many({"target": email}, {"$set": {"target": "deleted account"}})
+        login = (user.get("github_link") or {}).get("login")
+        db["admin_actions"].update_many({"target": {"$in": [email, *([f"@{login}"] if login else [])]}},
+                                        {"$set": {"target": "deleted account"}})
     db["sync_runs"].update_many({"started_by": user["_id"]}, {"$unset": {"started_by": ""}})
     _users().delete_one({"_id": user["_id"]})
     log.info("Account %s deleted.", user["_id"])

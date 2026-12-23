@@ -1,21 +1,21 @@
 """The console's Emails page, the "stop these emails" link, and account emails."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from .. import access, audit, config
+from .. import access, audit, config, tracked
 from ..auth import firebase_admin, sessions
 from ..auth.deps import require_admin, require_session
-from ..emails import account, custom, invites, people, sender, service, templates
+from ..emails import account, custom, invites, people, sender, service, shared, templates
 
 router = APIRouter(tags=["emails"])
 
 _HOUR = 3600
 
 
-def _raise(e: sender.EmailError | access.AccessError):
+def _raise(e: sender.EmailError | access.AccessError | tracked.TrackedError):
     raise HTTPException(e.status, {"code": e.code, "message": e.message})
 
 
@@ -53,8 +53,9 @@ def emails_prompt(admin: dict = Depends(require_admin)):
 
 
 @router.get("/api/admin/emails/log")
-def emails_log(page: int = Query(1, ge=1, le=5000), admin: dict = Depends(require_admin)):
-    return service.history(page)
+def emails_log(page: int = Query(1, ge=1, le=5000), kind: Literal["member", "invite", "shared"] | None = None,
+               admin: dict = Depends(require_admin)):
+    return service.history(page, kind)
 
 
 class PreviewBody(BaseModel):
@@ -102,10 +103,10 @@ def send(body: SendBody, request: Request, admin: dict = Depends(require_admin))
 # ── Invites: one at a time, to people without an account ─────────────────────
 
 @router.get("/api/admin/emails/invites")
-def invites_page(page: int = Query(1, ge=1, le=5000), admin: dict = Depends(require_admin)):
+def invites_page(admin: dict = Depends(require_admin)):
     # An admins-only copy can't invite: its links lead where nobody else can sign in.
     return {"admins_only": access.admins_only(), "ready": sender.available(), "from": config.EMAIL_FROM or None,
-            "versions": [{**v, "needs_github": v["id"] not in invites.NO_GITHUB} for v in invites.VERSIONS], "sent": invites.sent(page)}
+            "versions": [{**v, "needs_github": v["id"] not in invites.NO_GITHUB} for v in invites.VERSIONS]}
 
 
 @router.get("/api/admin/emails/invites/person")
@@ -122,6 +123,11 @@ class InvitePreview(BaseModel):
     name: str = Field("", max_length=80)
     # What `person` answered, if they gave a username.
     person: dict | None = None
+
+
+def _live_only() -> None:
+    if access.admins_only():
+        raise HTTPException(409, {"code": "admins_only", "message": "This copy is for admins only. Write to people from the live one."})
 
 
 _BAD_PERSON = HTTPException(422, {"code": "bad_person", "message": "Look them up again."})
@@ -160,8 +166,7 @@ class InviteBody(BaseModel):
 
 @router.post("/api/admin/emails/invites")
 def invite(body: InviteBody, request: Request, admin: dict = Depends(require_admin)):
-    if access.admins_only():
-        raise HTTPException(409, {"code": "admins_only", "message": "This copy is for admins only. Invite people from the live one."})
+    _live_only()
     try:
         out = invites.send(access.normalize_email(body.email), body.login, body.name, body.version, admin)
     except (sender.EmailError, access.AccessError) as e:
@@ -171,10 +176,65 @@ def invite(body: InviteBody, request: Request, admin: dict = Depends(require_adm
 
 
 @router.post("/api/admin/emails/invites/{contact_id}/stop")
-def stop_invites(contact_id: str, admin: dict = Depends(require_admin)):
-    if not invites.stop(contact_id):
+def stop_invites(contact_id: str, request: Request, admin: dict = Depends(require_admin)):
+    who = invites.stop(contact_id)
+    if not who:
         raise HTTPException(404, {"code": "not_found", "message": "They aren't on the list."})
+    audit.record(request, admin, "emails_stopped", who)
     return {"ok": True}
+
+
+# ── Shared pages: to people who haven't opened theirs, or haven't signed up ──
+
+@router.get("/api/admin/emails/shared")
+def shared_page(admin: dict = Depends(require_admin)):
+    return {"admins_only": access.admins_only(), "ready": sender.available(), "from": config.EMAIL_FROM or None,
+            "versions": shared.VERSIONS, "people": shared.people()}
+
+
+class SharedPreview(BaseModel):
+    version: str = Field(max_length=20)
+    name: str = Field("", max_length=80)
+    # Without one, a made-up person.
+    profile: str | None = Field(None, max_length=40)
+
+
+@router.post("/api/admin/emails/shared/preview")
+def shared_preview(body: SharedPreview, admin: dict = Depends(require_admin)):
+    try:
+        subject, html, _ = shared.preview(body.version, body.name, body.profile)
+    except (sender.EmailError, tracked.TrackedError) as e:
+        _raise(e)
+    return {"subject": subject, "html": html}
+
+
+@router.post("/api/admin/emails/shared/test")
+def shared_test(body: SharedPreview, admin: dict = Depends(require_admin)):
+    if not access.allow(f"email-test:{admin['_id']}", 20, _HOUR):
+        raise HTTPException(429, {"code": "too_many", "message": "That's 20 tests this hour. Try again later."})
+    try:
+        shared.send_test(body.version, body.name, body.profile, admin)
+    except (sender.EmailError, tracked.TrackedError) as e:
+        _raise(e)
+    return {"to": admin["email"]}
+
+
+class SharedBody(BaseModel):
+    profile: str = Field(max_length=40)
+    email: str = Field(max_length=254)
+    name: str = Field("", max_length=80)
+    version: str = Field(max_length=20)
+
+
+@router.post("/api/admin/emails/shared")
+def send_shared(body: SharedBody, request: Request, admin: dict = Depends(require_admin)):
+    _live_only()
+    try:
+        out = shared.send(body.profile, access.normalize_email(body.email), body.name, body.version, admin)
+    except (sender.EmailError, access.AccessError, tracked.TrackedError) as e:
+        _raise(e)
+    audit.record(request, admin, "shared_emailed", out["email"], out["subject"])
+    return out
 
 
 # ── Stop these emails (no sign-in: the link itself says who) ─────────────────

@@ -151,6 +151,10 @@ def github(monkeypatch):
     return known
 
 
+def sent_log(client, kind="invite"):
+    return client.get("/api/admin/emails/log" + (f"?kind={kind}" if kind else ""), headers=h(ADMIN)).json()
+
+
 def invite(client, login="sam-dev", version="days", email="Sam@Example.com"):
     return client.post("/api/admin/emails/invites", headers=h(ADMIN), json={"email": email, "login": login, "name": "sam", "version": version})
 
@@ -166,7 +170,7 @@ def test_an_invite_is_about_them_and_can_be_stopped(client, github, outbox):
     assert "<b>gallery" not in m["html"] and "<img" not in m["html"] and "ai-<b>gallery has" not in m["html"]
     stop = m["headers"]["List-Unsubscribe"].strip("<>").removeprefix(config.APP_URL)
     assert stop.split("t=")[1] in m["html"] and stop.split("t=")[1] in m["text"]
-    row = client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["sent"]["items"][0]
+    row = sent_log(client)["items"][0]
     assert (row["email"], row["login"], row["unsubscribed"]) == ("sam@example.com", "sam-dev", False)
     assert invite(client).json()["detail"]["code"] == "already_invited"
     assert client.post(stop).json() == {"stopped": True}
@@ -188,7 +192,7 @@ def test_an_invite_without_github(client, outbox):
     assert invite(client, "", "general").status_code == 200 and invite(client, "", "beginner", "b@example.com").status_code == 200
     html = outbox[0][1]["html"]
     assert "Hi Sam" in html and "sam-dev" not in html and "ai-gallery" not in html  # nothing made up
-    assert client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["sent"]["total"] == 2
+    assert sent_log(client)["total"] == 2
 
 
 def test_inviting_again_after_a_while(client, github, outbox):
@@ -209,7 +213,7 @@ def test_an_invite_that_fails(client, outbox, monkeypatch):
     monkeypatch.setattr(sender.requests, "post", down)
     assert invite(client, "", "general").json()["detail"]["code"] == "email_no_answer"
     # It may have gone: its link works, but it isn't listed as sent.
-    assert contacts.count_documents({}) == 1 and invites.sent()["total"] == 0
+    assert contacts.count_documents({}) == 1 and sent_log(client)["total"] == 0
     monkeypatch.setattr(sender.requests, "post", works)
     assert invite(client, "", "general").status_code == 200 and [k for k, _ in outbox] == seen
     monkeypatch.setattr(sender, "send", lambda *a: (_ for _ in ()).throw(sender.EmailError(502, "email_refused", "x")))
@@ -263,7 +267,7 @@ def test_who_cannot_be_invited(client, github, outbox, monkeypatch):
 
 def test_someone_who_replied_stop(client, github, outbox):
     invite(client)
-    cid = client.get("/api/admin/emails/invites", headers=h(ADMIN)).json()["sent"]["items"][0]["id"]
+    cid = sent_log(client)["items"][0]["contact_id"]
     assert client.post(f"/api/admin/emails/invites/{cid}/stop", headers=h(ADMIN)).json() == {"ok": True}
     assert client.post("/api/admin/emails/invites/nonsense/stop", headers=h(ADMIN)).status_code == 404
     assert invite(client).json()["detail"]["code"] == "unsubscribed"
@@ -389,3 +393,117 @@ def test_the_prompt_shows_the_design_we_send(client):
         assert colour in invite_html + member_html, colour
     _, html, _ = custom.parse(custom.example())
     assert html.count("style=") == custom.example().count("style=")
+
+
+# ── One list of everything sent ──────────────────────────────────────────────
+
+def test_everything_sent_is_in_one_list(client, outbox):
+    add("m@example.com")
+    send(client, ["m@example.com"])
+    invite(client, "", "general")
+    database.get_db()["email_contacts"].insert_one(  # invited before invites were logged
+        {"email": "old@example.com", "at": NOW - timedelta(days=9), "version": "beginner", "by": ADMIN})
+    rows = sent_log(client, None)
+    assert rows["total"] == 3 and [(r["kind"], r["email"], r["template"]) for r in rows["items"]][1:] == [
+        ("member", "m@example.com", rows["items"][1]["template"]), ("invite", "old@example.com", "Beginner")]
+    assert rows["items"][0]["subject"] == "How many people visit your GitHub?"
+    assert sent_log(client, "member")["total"] == 1 and sent_log(client, "invite")["total"] == 2 and sent_log(client, "shared")["total"] == 0
+    cid = rows["items"][2]["contact_id"]
+    assert rows["items"][1]["contact_id"] is None
+    client.post(f"/api/admin/emails/invites/{cid}/stop", headers=h(ADMIN))
+    assert [r["unsubscribed"] for r in sent_log(client, None)["items"]] == [False, False, True]
+    assert client.get("/api/admin/activity", headers=h(ADMIN)).json()["items"][0]["action"] == "emails_stopped"
+
+
+# ── Shared pages ─────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def page(client):
+    """A shared page nobody has opened yet: (its id, its first code)."""
+    from app import tracked
+
+    client.get("/api/admin/emails", headers=h(ADMIN))
+    code = "FIRSTCODE"
+    doc = {"github_id": 77, "login": "sam-dev", "name": "Sam Roy", "data_id": "d77", "added_by": 1, "added_at": NOW,
+           "share_token": "tok", **tracked._code_fields(code), "failures": 0, "next_sync_at": None, "link_expires_at": NOW + timedelta(days=1)}
+    return str(database.get_db()["tracked_profiles"].insert_one(doc).inserted_id), code
+
+
+def share(client, pid, version="not_opened", email="Sam@Example.com"):
+    return client.post("/api/admin/emails/shared", headers=h(ADMIN), json={"profile": pid, "email": email, "name": "sam", "version": version})
+
+
+def opens(code):
+    from app import tracked
+
+    try:
+        return bool(tracked.open_share("tok", code))
+    except tracked.TrackedError as e:
+        return e.code
+
+
+def test_a_shared_page_nobody_opened(client, outbox, page, monkeypatch):
+    from app import tracked
+    from app.services import sync_runner
+
+    monkeypatch.setattr(sync_runner, "start_job", lambda *a, **k: True)
+    pid, old = page
+    (p,) = client.get("/api/admin/emails/shared", headers=h(ADMIN)).json()["people"]
+    assert (p["login"], p["version"], p["email"], p["expired"]) == ("sam-dev", "not_opened", "", False)
+    assert share(client, pid, "not_joined").json()["detail"]["code"] == "wrong_version" and outbox == []
+    assert share(client, pid).json() == {"email": "sam@example.com", "subject": "Your GitHub dashboard is ready to open"}
+    m = outbox[0][1]
+    code = m["text"].split("/shared#t=tok&c=")[1].split()[0]
+    assert f"/shared#t=tok&amp;c={code}" in m["html"] and "Hi Sam" in m["html"] and m["headers"]["List-Unsubscribe"]
+    assert code not in str(sent_log(client, None)) and code not in str(client.get("/api/admin/activity", headers=h(ADMIN)).json())
+    assert opens(old) == "share_code_wrong" and opens(code) is True
+    doc = database.get_db()["tracked_profiles"].find_one()
+    assert tracked._aware(doc["link_expires_at"]) > datetime.now(timezone.utc) + timedelta(days=13)
+    # Opened now, so the other email is the true one. The address is remembered.
+    (p,) = client.get("/api/admin/emails/shared", headers=h(ADMIN)).json()["people"]
+    assert (p["version"], p["email"], bool(p["last_email_at"])) == ("not_joined", "sam@example.com", True)
+    assert share(client, pid).json()["detail"]["code"] == "wrong_version"
+    assert share(client, pid, "not_joined").status_code == 200 and opens(code) is True  # keeps their link
+    assert "/shared#" not in outbox[1][1]["html"] and "/signup?" in outbox[1][1]["html"]
+    assert share(client, pid, "not_joined").json()["detail"]["code"] == "already_sent" and len(outbox) == 2
+    assert [(r["kind"], r["template"], r["login"]) for r in sent_log(client, None)["items"]] == [
+        ("shared", "Hasn't signed up", "sam-dev"), ("shared", "Hasn't opened it", "sam-dev")]
+    # A shared email isn't an invite: it doesn't stop one.
+    assert invite(client, "", "general").status_code == 200
+
+
+def test_a_shared_email_that_fails_keeps_the_old_link(client, outbox, page, monkeypatch):
+    from app.services import sync_runner
+
+    monkeypatch.setattr(sync_runner, "start_job", lambda *a, **k: True)
+    pid, old = page
+    works = sender.send
+    monkeypatch.setattr(sender, "send", lambda *a: (_ for _ in ()).throw(sender.EmailError(502, "email_refused", "x")))
+    assert share(client, pid).status_code == 502 and sent_log(client, None)["total"] == 0
+    assert database.get_db()["email_contacts"].count_documents({}) == 0
+    monkeypatch.setattr(sender, "send", works)
+    assert opens(old) is True
+
+
+def test_who_cannot_get_a_shared_email(client, outbox, page, monkeypatch):
+    pid, _ = page
+    assert share(client, "nonsense").status_code == 404 and share(client, pid, email="not an email").status_code == 422
+    r = client.post("/api/admin/emails/shared/test", headers=h(ADMIN), json={"version": "not_opened", "profile": pid})
+    assert r.json() == {"to": ADMIN} and "/demo/dashboard" in outbox[0][1]["html"] and "/shared#" not in outbox[0][1]["html"]
+    share(client, pid)
+    client.post(outbox[1][1]["headers"]["List-Unsubscribe"].strip("<>").removeprefix(config.APP_URL))
+    assert share(client, pid).json()["detail"]["code"] == "unsubscribed" and invite(client, "", "general").json()["detail"]["code"] == "unsubscribed"
+    assert client.get("/api/admin/emails/shared", headers=h(ADMIN)).json()["people"][0]["unsubscribed"]
+    add("sam@example.com")
+    assert share(client, pid).json()["detail"]["code"] == "already_member"
+    add("joined@example.com", github={"id": 77, "data_id": "d77"})
+    assert client.get("/api/admin/emails/shared", headers=h(ADMIN)).json()["people"] == []
+    assert share(client, pid, email="x@example.com").json()["detail"]["code"] == "already_member"
+    monkeypatch.setattr(access, "ACCESS_MODE", "admins")
+    assert share(client, pid).json()["detail"]["code"] == "admins_only" and len(outbox) == 2
+
+
+@pytest.mark.parametrize("version", ["not_opened", "not_joined"])
+def test_shared_previews(client, version):
+    r = client.post("/api/admin/emails/shared/preview", headers=h(ADMIN), json={"version": version}).json()
+    assert "@sam-dev" in r["html"] and "Hi Sam" in r["html"] and "<img" not in r["html"] and "<style" not in r["html"]

@@ -145,51 +145,69 @@ def forget(email: str | None, github_id: int | None) -> None:
     who = same_person(email, github_id)
     if not who:
         return
+    ids = [r["_id"] for r in _contacts().find({"$or": who}, {"_id": 1})]
+    database.get_db()["email_log"].delete_many({"contact_id": {"$in": ids}})
     _contacts().delete_many({"$or": who, "email_opt_out_at": None})
     _contacts().update_many({"$or": who}, {"$unset": {"login": "", "email": ""}, **({"$set": {"email_hash": email_hash(email)}} if email else {})})
 
 
-def _headers(token: str) -> dict:
+def headers(token: str) -> dict:
     return {"List-Unsubscribe": f"<{config.APP_URL}/api/email/stop?t={token}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
 
 
 def send(email: str, login: str, name: str, version: str, admin: dict) -> dict:
     """Invite one person. Without a GitHub username, only a version with no numbers can go."""
-    from .service import opt_out_token
-
     if not sender.available():
         sender.send([], "")  # raises: not set up
-    if database.get_db()["users"].find_one({"email": email}, {"_id": 1}):
-        raise EmailError(409, "already_member", f"{email} already has an account. Write to them from Members.")
+    reach(email, None)  # before asking GitHub anything
     person = look_up(login, admin) if login.strip() else None
     if version not in (fits(person) if person else NO_GITHUB):
         raise EmailError(400, "wrong_version", "That version isn't true for this person." if person
                          else "That version needs their GitHub username.")
     gid, now = person["github_id"] if person else None, datetime.now(timezone.utc)
-    before = list(_contacts().find({"$or": same_person(email, gid)}))
-    if any(r.get("email_opt_out_at") for r in before):
-        raise EmailError(409, "unsubscribed", f"{email} unsubscribed. Don't write to them.")
+    row, before = reach(email, gid)
     if any(r.get("email") and r.get("at") and now - aware(r["at"]) < AGAIN_AFTER for r in before):
         raise EmailError(409, "already_invited", f"They were invited in the last {AGAIN_AFTER.days} days.")
+    who = {"email": email, **({"github_id": gid, "login": person["login"]} if person else {})}
+    # `logged`: listed from email_log. Invites from before that have only this row.
+    return deliver(row, who, lambda stop: preview(version, name, person, stop), admin, "invite", version,
+                   {"version": version, "by": admin["email"], "at": now, "logged": True})
+
+
+def reach(email: str, github_id: int | None) -> tuple[dict | None, list[dict]]:
+    """(the contact row to use, all rows of this person). Raises if they mustn't be
+    written to: they have an account, or unsubscribed."""
+    if database.get_db()["users"].find_one({"email": email}, {"_id": 1}):
+        raise EmailError(409, "already_member", f"{email} already has an account. Write to them from Members.")
+    before = list(_contacts().find({"$or": same_person(email, github_id)}))
+    if any(r.get("email_opt_out_at") for r in before):
+        raise EmailError(409, "unsubscribed", f"{email} unsubscribed. Don't write to them.")
+    row = next((r for r in before if r.get("email") == email), None) or next((r for r in before if not r.get("email")), None)
+    return row, before
+
+
+def deliver(row: dict | None, who: dict, write, admin: dict, kind: str, version: str, after: dict) -> dict:
+    """Send one email to someone without an account and put it in the log. `write` makes
+    (subject, html, text) for an unsubscribe link; `after` is kept on their row."""
+    from .service import log_one, opt_out_token
 
     # Their row comes first: its id signs the unsubscribe link.
-    row = next((r for r in before if r.get("email") == email), None) or next((r for r in before if not r.get("email")), None)
-    known = {"email": email, **({"github_id": gid, "login": person["login"]} if person else {})}
     if row:
-        _contacts().update_one({"_id": row["_id"]}, {"$set": known})
-    cid = row["_id"] if row else _contacts().insert_one(known).inserted_id
+        _contacts().update_one({"_id": row["_id"]}, {"$set": who})
+    cid = row["_id"] if row else _contacts().insert_one(dict(who)).inserted_id
     token = opt_out_token(cid)
-    subject, html, text = preview(version, name, person, f"{config.APP_URL}/email-preferences?t={token}")
+    subject, html, text = write(f"{config.APP_URL}/email-preferences?t={token}")
     # The same email to the same person has the same key, so trying again can't send two.
-    key = "invite:" + hashlib.sha256(f"{cid}:{subject}:{html}".encode()).hexdigest()
+    key = f"{kind}:" + hashlib.sha256(f"{cid}:{subject}:{html}".encode()).hexdigest()
     try:
-        sender.send([sender.message(email, subject, html, text, _headers(token))], key)
+        ids = sender.send([sender.message(who["email"], subject, html, text, headers(token))], key)
     except EmailError as e:
-        if e.code != "email_no_answer":  # without an answer it may have gone, and its link must work
-            _contacts().delete_one({"_id": cid, "at": None})
+        if not row and e.code != "email_no_answer":  # without an answer it may have gone, and its link must work
+            _contacts().delete_one({"_id": cid})
         raise
-    _contacts().update_one({"_id": cid}, {"$set": {"version": version, "by": admin["email"], "at": now}})
-    return {"email": email, "subject": subject}
+    _contacts().update_one({"_id": cid}, {"$set": after})
+    log_one(kind, cid, who, version, subject, admin, ids[0] if ids else "")
+    return {"email": who["email"], "subject": subject}
 
 
 def send_test(version: str, name: str, person: dict | None, admin: dict) -> None:
@@ -197,24 +215,20 @@ def send_test(version: str, name: str, person: dict | None, admin: dict) -> None
 
     token = opt_out_token(admin["_id"])
     subject, html, text = preview(version, name, person, f"{config.APP_URL}/email-preferences?t={token}")
-    sender.send([sender.message(admin["email"], f"[Test] {subject}", html, text, _headers(token))],
+    sender.send([sender.message(admin["email"], f"[Test] {subject}", html, text, headers(token))],
                 f"invite-test:{admin['_id']}:{datetime.now(timezone.utc).timestamp()}")
 
 
-def stop(contact_id: str) -> bool:
-    """For someone who replied "stop" instead of pressing the link."""
+def stop(contact_id: str) -> str | None:
+    """For someone who replied "stop" instead of pressing the link. Returns their address."""
+    from bson import ObjectId
+
     from .service import opt_out_token, set_opt_out
 
-    return set_opt_out(opt_out_token(contact_id))
-
-
-def sent(page: int = 1, limit: int = 10) -> dict:
-    went = {"at": {"$ne": None}}
-    rows = _contacts().find(went).sort([("at", -1), ("_id", 1)]).skip((page - 1) * limit).limit(limit)
-    names = {v["id"]: v["name"] for v in VERSIONS}
-    return {"page": page, "total": _contacts().count_documents(went), "items": [{
-        "id": str(r["_id"]), "email": r.get("email", ""), "login": r.get("login", ""), "version": names.get(r.get("version"), ""),
-        "by": r.get("by", ""), "at": aware(r["at"]).isoformat(), "unsubscribed": bool(r.get("email_opt_out_at"))} for r in rows]}
+    if not set_opt_out(opt_out_token(contact_id)):
+        return None
+    row = _contacts().find_one({"_id": ObjectId(contact_id)}) or {}
+    return row.get("email") or f"@{row.get('login', '')}"
 
 
 # ── The email ────────────────────────────────────────────────────────────────
@@ -294,7 +308,7 @@ def small_print(html: str) -> str:
     return f'<p style="{_FONT}margin:2px 0 22px;font-size:13px;line-height:20px;color:#6b6b74;text-align:center">{html}</p>'
 
 
-def _page(subject: str, content: str, unsubscribe: str, source: str = "") -> str:
+def page(subject: str, content: str, unsubscribe: str, source: str = "") -> str:
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
         f'<title>{escape(subject)}</title></head><body style="margin:0;padding:16px;background-color:#ffffff">'
@@ -304,8 +318,15 @@ def _page(subject: str, content: str, unsubscribe: str, source: str = "") -> str
         "</td></tr></table></body></html>")
 
 
-def _stop_text(unsubscribe: str) -> str:
+def stop_text(unsubscribe: str) -> str:
     return f'Don\'t want these emails? Unsubscribe: {unsubscribe} or reply "stop".'
+
+
+def greeting(today: datetime) -> str:
+    """What follows "Hi Sam"."""
+    if (today.month, today.day) >= (12, 15):
+        return f", and an early Happy New Year {today.year + 1}!"
+    return f", and Happy New Year {today.year}!" if today.month == 1 else ","
 
 
 def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime | None = None) -> tuple[str, str, str]:
@@ -326,8 +347,6 @@ def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime |
     # Said to everyone, just before the button.
     once = (f"<b {INK}>Connect once, then forget about it.</b> There's nothing to check and nothing to keep up. "
             "Focus on your work, and let the numbers wait until you want to look back on your year.")
-    greeting = (f", and an early Happy New Year {year}!" if (today.month, today.day) >= (12, 15)
-                else f", and Happy New Year {year}!" if today.month == 1 else ",")
 
     if version == "days":
         subject, head = f"Your {p['active']} days on GitHub", f"You were active on GitHub {p['active']} of the last 365 days"
@@ -361,13 +380,13 @@ def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime |
         chart, after = _reach_chart(), [forgets, saves]
 
     source = f"The numbers are from your public GitHub profile, @{escape(p['login'])}. " if version in ("days", "contributions", "stars") else ""
-    html = _page(subject, (
-        heading(head) + paragraph(f"Hi {escape(first_name(name))}{greeting}") + "".join(paragraph(x) for x in story if x) + chart
+    html = page(subject, (
+        heading(head) + paragraph(f"Hi {escape(first_name(name))}{greeting(today)}") + "".join(paragraph(x) for x in story if x) + chart
         + "".join(paragraph(a) for a in [*after, once]) + paragraph(f"<b {INK}>{start}</b>")
         + _button(f"Start my {year} record", "/signup", True) + _button("See an example first", "/demo/dashboard", False)
         + small_print("Free, and it never changes anything in your GitHub account.")), unsubscribe, source)
     text = "\n\n".join(unescape(re.sub(r"<[^>]+>", "", x)) for x in [
-        head, f"Hi {escape(first_name(name))}{greeting}", *(x for x in story if x), *after, once, start,
+        head, f"Hi {escape(first_name(name))}{greeting(today)}", *(x for x in story if x), *after, once, start,
         f"Start my {year} record: {config.APP_URL}/signup", f"See an example first: {config.APP_URL}/demo/dashboard",
-        source + escape(_stop_text(unsubscribe))])
+        source + escape(stop_text(unsubscribe))])
     return subject, html, text

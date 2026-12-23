@@ -263,3 +263,23 @@ def test_an_error_before_sign_in_names_who_used_that_browser(client):
     finally:
         account_deletion.firebase_admin.delete_user = keep
     assert db["error_events"].count_documents({"device_id": mine}) == 0
+
+
+def test_errors_are_kept_for_good_fixed_or_not(client):
+    from app import indexes
+
+    db, me = database.get_db(), token(ADMIN, now() - 5)
+    db["error_events"].create_index("expires_at", expireAfterSeconds=0)  # the old deletion index
+    indexes.ensure_indexes()
+    assert "expires_at_1" not in db["error_events"].index_information()
+    errors.record("page", message="old one", where="/a", email=MEMBER)
+    errors.record("page", message="new one", where="/b", email=MEMBER)
+    assert "expires_at" not in db["error_events"].find_one()
+    db["error_events"].update_one({"message": "old one"}, {"$set": {"at": datetime.now(timezone.utc) - timedelta(days=400)}})
+    rows = client.get("/api/admin/errors", headers=me).json()["problems"]
+    assert [r["message"] for r in rows] == ["new one", "old one"]
+    assert [r["message"] for r in client.get("/api/admin/errors?days=90", headers=me).json()["problems"]] == ["new one"]
+    assert client.get("/api/admin/overview", headers=me).json()["open_problems"] == 2
+    client.put(f"/api/admin/errors/{rows[1]['id']}", headers=me, json={"fixed": True})
+    old = client.get("/api/admin/errors", headers=me).json()["problems"][1]
+    assert old["status"] == "fixed" and old["fixed_at"] and client.get("/api/admin/overview", headers=me).json()["open_problems"] == 1

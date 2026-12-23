@@ -1,7 +1,8 @@
 """Sending from the admin console, its log, and "Stop these emails".
 
-One `email_log` row per person per send (_id = "<send id>:<email>"), kept until the
-person's account is deleted. It holds the subject, not the message.
+One `email_log` row per person per send, kept until the person's account is deleted. It
+holds the subject, not the message. `kind` is "invite" or "shared" for people without an
+account, with their row in email_contacts; members' rows have none (_id = "<send id>:<email>").
 """
 
 import hashlib
@@ -12,7 +13,7 @@ from pymongo.errors import DuplicateKeyError
 
 from .. import config, database
 from ..auth.sessions import aware
-from . import custom, invites, people, sender, templates
+from . import custom, invites, people, sender, shared, templates
 from .sender import EmailError
 
 
@@ -22,6 +23,10 @@ def _users():
 
 def _log():
     return database.get_db()["email_log"]
+
+
+def _contacts():
+    return database.get_db()["email_contacts"]
 
 
 def _signature(user_id: str) -> str:
@@ -126,10 +131,38 @@ def send(send_id: str, draft: dict, emails: list[str], admin: dict) -> dict:
     return {"sent": len(claimed), "skipped": skipped}
 
 
-def history(page: int = 1, limit: int = 20) -> dict:
-    found = _log().find({}).sort([("at", -1), ("_id", 1)]).skip((page - 1) * limit).limit(limit)
-    return {"page": page, "total": _log().count_documents({}), "items": [{
-        "id": d["_id"], "email": d["email"], "subject": d["subject"], "by": d["by"], "status": d["status"],
-        "template": (templates.BY_ID.get(d["template"]) or {}).get("name", ""), "error": d.get("error"),
+def log_one(kind: str, contact_id, who: dict, version: str, subject: str, admin: dict, resend_id: str) -> None:
+    """An email to someone without an account ("invite" or "shared")."""
+    now = datetime.now(timezone.utc)
+    _log().insert_one({"_id": f"{kind}:{contact_id}:{int(now.timestamp() * 1000)}", "kind": kind, "contact_id": contact_id,
+                       "email": who["email"], "login": who.get("login", ""), "template": version, "subject": subject[:200],
+                       "by": admin["email"], "at": now, "status": "sent", "resend_id": resend_id})
+
+
+KINDS = ("member", "invite", "shared")
+
+
+def history(page: int = 1, kind: str | None = None, limit: int = 20) -> dict:
+    """Everything sent from the console, newest first, whoever it was to."""
+    q = {} if kind is None else {"kind": {"$exists": False}} if kind == "member" else {"kind": kind}
+    # Invites from before they were logged have only their contact row: a handful, so all are read.
+    old = [] if kind not in (None, "invite") else [
+        {**r, "_id": f"invite:{r['_id']}", "contact_id": r["_id"], "kind": "invite", "template": r.get("version"), "status": "sent",
+         "subject": "Invite"} for r in _contacts().find({"at": {"$ne": None}, "logged": {"$ne": True}, "email": {"$type": "string"}})]
+    end = page * limit
+    rows = [*_log().find(q).sort([("at", -1), ("_id", 1)]).limit(end), *old]
+    rows = sorted(rows, key=lambda d: aware(d["at"]), reverse=True)[end - limit:end]
+    names = {"member": {k: t["name"] for k, t in templates.BY_ID.items()},
+             "invite": {v["id"]: v["name"] for v in invites.VERSIONS}, "shared": {v["id"]: v["name"] for v in shared.VERSIONS}}
+    stopped = {r["_id"] for r in _contacts().find({"_id": {"$in": [d["contact_id"] for d in rows if d.get("contact_id")]},
+                                                   "email_opt_out_at": {"$ne": None}}, {"_id": 1})}
+    left = {u["email"] for u in _users().find({"email": {"$in": [d["email"] for d in rows]}, "email_opt_out_at": {"$ne": None}}, {"email": 1})}
+    return {"page": page, "total": _log().count_documents(q) + len(old), "items": [{
+        "id": d["_id"], "kind": d.get("kind", "member"), "email": d["email"], "login": d.get("login") or "",
+        "subject": d["subject"], "by": d.get("by", ""), "status": d["status"], "error": d.get("error"),
+        "template": names[d.get("kind", "member")].get(d.get("template"), ""),
+        # Set for people without an account: how the console unsubscribes them.
+        "contact_id": str(d["contact_id"]) if d.get("contact_id") else None,
+        "unsubscribed": d.get("contact_id") in stopped or d["email"] in left,
         "at": aware(d["at"]).isoformat(),
-    } for d in found]}
+    } for d in rows]}

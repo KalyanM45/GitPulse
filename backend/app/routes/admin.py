@@ -74,7 +74,7 @@ def console_session(request: Request, admin: dict = Depends(require_admin)):
 # ── Errors and activity ──────────────────────────────────────────────────────
 
 @router.get("/api/admin/errors")
-def list_problems(days: int = Query(30, ge=1, le=90), source: Literal["signin", "connect", "sync", "api", "page"] | None = None,
+def list_problems(days: int = Query(0, ge=0, le=3660, description="0 = all time"), source: Literal["signin", "connect", "sync", "api", "page"] | None = None,
                   admin: dict = Depends(require_admin)):
     return {"problems": errors.problems(days, source)}
 
@@ -197,9 +197,11 @@ def usage_insights(
 
 
 @router.get("/api/admin/metrics")
-def usage_metrics(include_admins: bool = Query(False), admin: dict = Depends(require_admin)):
+def usage_metrics(include_admins: bool = Query(False),
+                  tz: int = Query(0, ge=-14 * 60, le=14 * 60, description="viewer's offset from UTC, in minutes east"),
+                  admin: dict = Depends(require_admin)):
     """All-time totals: accounts, people who used it, sessions and hours, per person."""
-    return usage.compute(include_admins)
+    return usage.compute(include_admins, tz)
 
 
 # ── Sessions ─────────────────────────────────────────────────────────────────

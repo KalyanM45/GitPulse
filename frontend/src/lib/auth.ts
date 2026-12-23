@@ -417,6 +417,8 @@ export interface Member {
   github_login: string | null;
   avatar_url: string | null;
   last_seen_at: string | null;
+  /** All-time minutes spent in GitPulse */
+  minutes: number;
   /** The plan they have, or will have when they sign up */
   plan: Plan | null;
   /** On a paid plan because of a subscription (not because they're an admin or were given one) */
@@ -572,6 +574,7 @@ export interface Problem {
   /** Marked fixed once, then happened again */
   came_back: boolean;
   fixed_by: string | null;
+  fixed_at: string | null;
 }
 
 export interface ProblemEvent {
@@ -631,8 +634,32 @@ export interface InvitesPage {
   ready: boolean;
   from: string | null;
   versions: { id: string; name: string; about: string; needs_github: boolean }[];
-  /** `email` and `login` are empty when not known or erased */
-  sent: Paged<{ id: string; email: string; login: string; version: string; by: string; at: string; unsubscribed: boolean }>;
+}
+
+/** Someone with a shared page who hasn't signed up */
+export interface SharedPerson {
+  id: string;
+  login: string;
+  name: string;
+  avatar_url: string;
+  /** The email that's true for them now */
+  version: string;
+  added_at: string;
+  last_viewed_at: string | null;
+  /** Nobody opened the link in time */
+  expired: boolean;
+  /** Where they were written to before, if they were */
+  email: string;
+  unsubscribed: boolean;
+  last_email_at: string | null;
+}
+
+export interface SharedEmailsPage {
+  admins_only: boolean;
+  ready: boolean;
+  from: string | null;
+  versions: { id: string; name: string; about: string }[];
+  people: SharedPerson[];
 }
 
 export interface EmailDraft {
@@ -664,9 +691,16 @@ export interface EmailsPage {
   templates: EmailTemplate[];
 }
 
+export type SentKind = "member" | "invite" | "shared";
+
 export interface SentEmail {
   id: string;
+  kind: SentKind;
   email: string;
+  login: string;
+  /** Set for people without an account: how to unsubscribe them */
+  contact_id: string | null;
+  unsubscribed: boolean;
   subject: string;
   template: string;
   by: string;
@@ -766,6 +800,7 @@ export const adminApi = {
       throw e;
     }
   },
+  /** `days` 0: all time */
   problems: (days: number, source: ProblemSource | "all") =>
     apiCall<{ problems: Problem[] }>(`/api/admin/errors?days=${days}${source === "all" ? "" : `&source=${source}`}`),
   problemEvents: (id: string, page: number) =>
@@ -804,7 +839,8 @@ export const adminApi = {
       body: JSON.stringify({ role }),
     }),
   emails: () => apiCall<EmailsPage>("/api/admin/emails"),
-  emailLog: (page: number) => apiCall<Paged<SentEmail>>(`/api/admin/emails/log?page=${page}`),
+  emailLog: (page: number, kind: SentKind | "all") =>
+    apiCall<Paged<SentEmail>>(`/api/admin/emails/log?page=${page}${kind === "all" ? "" : `&kind=${kind}`}`),
   /** What to give ChatGPT so it writes an email in our design. */
   emailPrompt: () => apiCall<{ prompt: string }>("/api/admin/emails/prompt"),
   previewEmail: (draft: EmailDraft, name: string) =>
@@ -816,7 +852,7 @@ export const adminApi = {
       "/api/admin/emails/send",
       jsonBody({ send_id: sendId, draft, emails }),
     ),
-  invites: (page: number) => apiCall<InvitesPage>(`/api/admin/emails/invites?page=${page}`),
+  invites: () => apiCall<InvitesPage>("/api/admin/emails/invites"),
   invitePerson: (login: string) =>
     apiCall<InvitePerson>(`/api/admin/emails/invites/person?login=${encodeURIComponent(login)}`),
   /** Without a person, a made-up one. */
@@ -827,6 +863,15 @@ export const adminApi = {
     apiCall<{ to: string }>("/api/admin/emails/invites/test", jsonBody({ version, name, person })),
   sendInvite: (invite: { email: string; login: string; name: string; version: string }) =>
     apiCall<{ email: string; subject: string }>("/api/admin/emails/invites", jsonBody(invite)),
+  sharedEmails: () => apiCall<SharedEmailsPage>("/api/admin/emails/shared"),
+  /** Without a profile, a made-up person. */
+  previewShared: (version: string, name: string, profile: string | null) =>
+    apiCall<{ subject: string; html: string }>("/api/admin/emails/shared/preview", jsonBody({ version, name, profile })),
+  testShared: (version: string, name: string, profile: string | null) =>
+    apiCall<{ to: string }>("/api/admin/emails/shared/test", jsonBody({ version, name, profile })),
+  sendShared: (body: { profile: string; email: string; name: string; version: string }) =>
+    apiCall<{ email: string; subject: string }>("/api/admin/emails/shared", jsonBody(body)),
+  /** Unsubscribe someone without an account. */
   stopInvites: (id: string) => apiCall<{ ok: boolean }>(`/api/admin/emails/invites/${id}/stop`, { method: "POST" }),
   overview: () => apiCall<AdminOverview>("/api/admin/overview"),
   /** Who's online, sessions, time spent; days and hours in this browser's time zone. */
@@ -836,7 +881,8 @@ export const adminApi = {
         `&tz=${-new Date().getTimezoneOffset()}`,
     ),
   /** All-time totals: accounts, people who used it, sessions and hours. */
-  metrics: (includeAdmins: boolean) => apiCall<AdminMetrics>(`/api/admin/metrics?include_admins=${includeAdmins}`),
+  metrics: (includeAdmins: boolean) => 
+    apiCall<AdminMetrics>(`/api/admin/metrics?include_admins=${includeAdmins}&tz=${-new Date().getTimezoneOffset()}`),
   sessions: (status: SessionFilter, includeShared = false) =>
     apiCall<Session[]>(`/api/admin/sessions?status=${status}&include_shared=${includeShared}`),
   endSession: (id: string) =>
@@ -919,7 +965,7 @@ export interface Session {
 }
 
 export interface AdminOverview {
-  /** Errors nobody has marked fixed, last 30 days */
+  /** Errors nobody has marked fixed */
   open_problems: number;
   people: {
     members: number;

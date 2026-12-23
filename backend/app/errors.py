@@ -17,8 +17,8 @@ random id (see auth/sessions.py), so whoever signs in on it, before or after, ca
 named as the likely person. It's a guess (browsers get shared) and is shown as one.
 
 Never stored: tokens, passwords, query strings, request bodies or IP addresses.
-Occurrences are deleted after KEEP_FOR, and at most _DAILY_CAP a day are stored
-per side, so neither a bug nor a stranger can fill the database.
+Occurrences are kept until the person's account is deleted, fixed or not. At most
+_DAILY_CAP a day are stored per side, so neither a bug nor a stranger can fill the database.
 """
 
 import hashlib
@@ -35,7 +35,6 @@ from .auth.sessions import aware, device
 
 log = logging.getLogger(__name__)
 
-KEEP_FOR = timedelta(days=90)
 SOURCES = ("signin", "connect", "sync", "api", "page")
 BROWSER_SOURCES = ("signin", "connect", "page")
 _DAILY_CAP = 500
@@ -104,7 +103,7 @@ def record(source: str, *, code: str = "", message: str = "", where: str = "", u
             "login": (login or "")[:40] or None, "account": account,
             "browser": f"{ua['browser']} on {ua['os']}" if ua else None,
             "status": status, "trace": trace or None, "device_id": device_id,
-            "at": now, "expires_at": now + KEEP_FOR,
+            "at": now,
         })
         return True
     except Exception:
@@ -220,34 +219,39 @@ def public_event(e: dict, likely: str | None = None) -> dict:
     }
 
 
-def problems(days: int = 30, source: str | None = None) -> list[dict]:
-    """Every problem seen in the last `days`, the open ones first, then the latest."""
-    q: dict = {"at": {"$gte": _now() - timedelta(days=days)}}
+def problems(days: int = 0, source: str | None = None) -> list[dict]:
+    """Every problem seen in the last `days` (0: ever), the open ones first, then the latest."""
+    q: dict = {"at": {"$gte": _now() - timedelta(days=days)}} if days else {}
     if source:
         q["source"] = source
+    # Counted by the database, since occurrences are kept for good: one row per
+    # problem and person (or browser, when nobody was signed in).
+    found = list(_events().aggregate([
+        {"$match": q}, {"$sort": {"at": -1, "_id": -1}},
+        {"$group": {"_id": {"fp": "$fp", "email": "$email", "uid": "$uid", "device": "$device_id", "sure": "$email_verified"},
+                    "event": {"$first": "$_id"}, "count": {"$sum": 1}, "last_at": {"$max": "$at"}, "first_at": {"$min": "$at"},
+                    "source": {"$first": "$source"}, "code": {"$first": "$code"}, "message": {"$first": "$message"},
+                    "where": {"$first": "$where"}}},
+    ], allowDiskUse=True))
+    found.sort(key=lambda g: (g["last_at"], g["event"]), reverse=True)  # each problem shows its latest message
+    likely = _likely([{"_id": g["event"], "at": g["last_at"], "email": g["_id"].get("email"), "uid": g["_id"].get("uid"),
+                       "device_id": g["_id"].get("device")} for g in found])
     out: dict[str, dict] = {}
-    # Newest first, so each problem shows its latest message. Bounded by the
-    # daily caps and the 90-day life of an occurrence.
-    found = list(_events().find(q, {"trace": 0}).sort([("at", -1), ("_id", -1)]))
-    likely = _likely(found)
     for e in found:
-        g = out.get(e["fp"])
-        if g is None:
-            g = out[e["fp"]] = {
-                "id": e["fp"], "source": e["source"], "code": e.get("code") or "", "message": e.get("message") or "",
-                "where": e.get("where") or "", "count": 0, "_people": {}, "last_at": e["at"], "first_at": e["at"],
-            }
-        g["count"] += 1
-        g["first_at"] = e["at"]
-        who = e.get("email") or e.get("uid") or likely.get(e["_id"])
+        by = e["_id"]
+        g = out.setdefault(by["fp"], {
+            "id": by["fp"], "source": e["source"], "code": e.get("code") or "", "message": e.get("message") or "",
+            "where": e.get("where") or "", "count": 0, "_people": {}, "last_at": e["last_at"], "first_at": e["first_at"]})
+        g["count"] += e["count"]
+        g["first_at"] = min(g["first_at"], e["first_at"])
+        who = by.get("email") or by.get("uid") or likely.get(e["event"])
         if who:
-            sure = bool(e.get("uid") or e.get("email_verified"))
-            g["_people"][who] = g["_people"].get(who, False) or sure
+            g["_people"][who] = g["_people"].get(who, False) or bool(by.get("uid") or by.get("sure"))
     fixed = {g["_id"]: g for g in _groups().find({"_id": {"$in": list(out)}})}
     rows = []
     for fp, g in out.items():
         f = fixed.get(fp)
-        is_fixed = bool(f and f.get("fixed_at") and aware(f["fixed_at"]) >= aware(g["last_at"]))
+        is_fixed = _is_fixed(f, g["last_at"])
         rows.append({
             **{k: v for k, v in g.items() if k != "_people"},
             "people": len(g["_people"]),
@@ -257,10 +261,15 @@ def problems(days: int = 30, source: str | None = None) -> list[dict]:
             "status": "fixed" if is_fixed else "open",
             "came_back": bool(f and f.get("fixed_at") and not is_fixed),
             "fixed_by": f.get("fixed_by") if is_fixed else None,
+            "fixed_at": _iso(f.get("fixed_at")) if is_fixed else None,
         })
     rows.sort(key=lambda r: r["last_at"], reverse=True)
     rows.sort(key=lambda r: r["status"] != "open")
     return rows
+
+
+def _is_fixed(group: dict | None, last_at: datetime) -> bool:
+    return bool(group and group.get("fixed_at") and aware(group["fixed_at"]) >= aware(last_at))
 
 
 def occurrences(problem: str, page: int = 1, limit: int = 20) -> dict:
@@ -292,5 +301,7 @@ def mark(problem: str, fixed: bool, by: str) -> bool:
     return True
 
 
-def open_count(days: int = 30) -> int:
-    return sum(1 for p in problems(days) if p["status"] == "open")
+def open_count() -> int:
+    fixed = {g["_id"]: g for g in _groups().find({})}
+    return sum(not _is_fixed(fixed.get(g["_id"]), g["last_at"])
+               for g in _events().aggregate([{"$group": {"_id": "$fp", "last_at": {"$max": "$at"}}}]))

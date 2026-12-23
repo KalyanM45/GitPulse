@@ -186,7 +186,7 @@ function GitHubPanel({ d }: { d: MemberDetail }) {
 
 function Problems({ d }: { d: MemberDetail }) {
   return (
-    <List title="Errors they ran into" description="The latest 20, from the last 90 days." empty="None recorded.">
+    <List title="Errors they ran into" description="The latest 20." empty="None recorded.">
       {d.problems.map((p) => (
         <Line key={p.id} title={problemTitle(p)} detail={`${SOURCE_LABEL[p.source]} · ${p.where}`} at={p.at} />
       ))}
