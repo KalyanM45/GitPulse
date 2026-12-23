@@ -7,6 +7,7 @@
 # addresses of the app and the admin console) and holds two secrets (docs/developer/environments.md):
 #   AWS_DEPLOY_ROLE_ARN  the role from infra/github-deploy-role.yaml
 #   SAMCONFIG            a whole samconfig.toml for that environment ([default.*])
+# and optionally ADMIN_EMAILS (comma-separated), used instead of SAMCONFIG's AdminEmails.
 name: Deploy backend
 
 on:
@@ -73,6 +74,17 @@ jobs:
           }
           set_param AdminAppUrl "$ADMIN_APP_URL"
           set_param AppUrl "$APP_URL"
+
+      - name: Set the admins
+        # Optional: replaces SAMCONFIG's AdminEmails. A secret so the logs hide it.
+        env:
+          ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+        run: |
+          if [ -z "$ADMIN_EMAILS" ]; then exit 0; fi
+          sed -i "s|\"AdminEmails=[^\"]*\"|\"AdminEmails=$ADMIN_EMAILS\"|" samconfig.toml
+          if ! grep -qF "\"AdminEmails=$ADMIN_EMAILS\"" samconfig.toml; then
+            echo "::error::Couldn't set the admins: SAMCONFIG has no AdminEmails line."; exit 1
+          fi
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
