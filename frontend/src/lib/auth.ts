@@ -254,6 +254,8 @@ export interface AppUser {
   timezone: string | null;
   /** Chose "Later" when asked to set a password after a GitHub sign-up */
   password_skipped: boolean;
+  /** Asked for in Settings: the account is erased on delete_at */
+  deletion: { requested_at: string; delete_at: string } | null;
 }
 
 export type Plan = "free" | "pro" | "pro_max";
@@ -430,6 +432,9 @@ export interface SyncRun {
 }
 
 export const settingsApi = {
+  /** Set the account to be deleted in 30 days; keepAccount takes it back. */
+  deleteAccount: () => apiCall<Pick<AppUser, "deletion">>("/api/settings/deletion", { method: "POST" }),
+  keepAccount: () => apiCall<Pick<AppUser, "deletion">>("/api/settings/deletion", { method: "DELETE" }),
   get: () => apiCall<UserSettings>("/api/settings"),
   save: (body: { timezone: string | null }) =>
     apiCall<UserSettings>("/api/settings", {

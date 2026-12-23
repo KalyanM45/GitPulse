@@ -10,7 +10,7 @@ for anything large, so the approach can be agreed. Finished items move to
 |---|---|
 | [Product](#product) | Landing page refresh, Issues page, choosing your sync time, paid plans, AI reports, profile view counter |
 | [Platform and infrastructure](#platform-and-infrastructure) | Terraform, per-environment OAuth apps, deploy checks, CI updates |
-| [Security](#security) | Content-Security-Policy, origin-verified API, read-only GitHub App, key rotation, account deletion |
+| [Security](#security) | Content-Security-Policy, origin-verified API, read-only GitHub App, key rotation, data export |
 | [Performance and scale](#performance-and-scale) | Demo caching, lighter syncs, smaller bundles |
 | [Developer growth](#developer-growth) | README stat badges, public profiles, comparing your repositories, weekly digest, milestone alerts, friend comparison and leaderboards, an AI growth coach |
 | [Experience and polish](#experience-and-polish) | Payments UX, page titles and link previews, accessibility, visual smoothness |
@@ -176,8 +176,7 @@ encryption key can be rotated without everyone reconnecting GitHub.
 
 ### 15. Your data, your control
 - Disconnecting GitHub also revokes the grant at GitHub, not only the stored token.
-- A "Delete my account and data" button: the Firebase user, the user record, and
-  any synced data not shared with another account.
+- Download a copy of your data from Settings.
 
 ---
 

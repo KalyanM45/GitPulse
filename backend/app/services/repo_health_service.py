@@ -13,7 +13,8 @@ archived, one batched GraphQL request (a few repositories at a time) brings:
     quickly others get an answer). Each span is kept, so the overall figure is a
     median over every item rather than a median of per-repository medians;
   - releases and how often their files were downloaded;
-  - the license.
+  - the license;
+  - forks people kept working on: pushed to after they were made.
 
 The figures are written onto each repo_snapshots document, and the waiting items
 are replaced as a whole in `attention_items` on every sync.
@@ -103,6 +104,18 @@ def _reviewed_merges(nodes: list[dict], me: str) -> list[dict]:
             != ((n.get("author") or {}).get("login") or "").lower()]
 
 
+def _active_forks(nodes: list[dict]) -> list[dict]:
+    """Forks with a push of their own. A new fork carries over the original's last
+    push, so only one clearly later than the fork itself counts."""
+    out = []
+    for n in nodes:
+        made, pushed = _parse((n or {}).get("createdAt")), _parse((n or {}).get("pushedAt"))
+        if made and pushed and (pushed - made).total_seconds() > 3600:
+            out.append({"full_name": n["nameWithOwner"], "url": n["url"], "pushed_at": n["pushedAt"],
+                        "stars": n.get("stargazerCount") or 0})
+    return out
+
+
 def summarize(raw: dict, me: str, now: datetime) -> tuple[dict, list[dict]]:
     """One repository's figures, and the items waiting for the owner."""
     issues = (raw.get("issueList") or {}).get("nodes") or []
@@ -127,6 +140,8 @@ def summarize(raw: dict, me: str, now: datetime) -> tuple[dict, list[dict]]:
     ])
 
     license_info = raw.get("licenseInfo") or {}
+    # The 30 most recently pushed: with all 30 active there are probably more.
+    active_forks = _active_forks((raw.get("forks") or {}).get("nodes") or [])
     figures = {
         "open_issues_only": (raw.get("openIssues") or {}).get("totalCount", 0),
         "open_prs": (raw.get("openPrs") or {}).get("totalCount", 0),
@@ -144,6 +159,8 @@ def summarize(raw: dict, me: str, now: datetime) -> tuple[dict, list[dict]]:
             "published_at": latest.get("publishedAt"),
             "url": latest.get("url", ""),
         } if latest else None,
+        "active_forks_count": len(active_forks),
+        "active_forks": active_forks[:5],
         # NOASSERTION: a license file GitHub couldn't identify. Still a license.
         "license": license_info.get("spdxId") or license_info.get("name") or "",
     }

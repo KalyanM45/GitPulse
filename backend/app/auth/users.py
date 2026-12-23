@@ -15,6 +15,10 @@ from .. import access, database
 # Writing last_seen_at on every request would turn every read into a write.
 _SEEN_RESOLUTION = timedelta(hours=1)
 
+# The terms and privacy policy shown next to the sign-up button. Change the date
+# when they change (frontend: src/lib/legal.ts).
+TERMS_VERSION = "2026-12-23"
+
 
 def _col():
     return database.get_db()["users"]
@@ -42,6 +46,7 @@ def get_or_create(claims: dict) -> dict:
                     "name": name,
                     "created_at": now,
                     "last_seen_at": now,
+                    "terms": {"version": TERMS_VERSION, "accepted_at": now},
                     # Pro an admin gave them before they signed up.
                     **(access.pending_grant(email) or {}),
                 }

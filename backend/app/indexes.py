@@ -94,6 +94,8 @@ def ensure_indexes() -> None:
         repos.create_index([O, (field, -1), ("name", 1)])
 
     db["star_snapshots"].create_index([O, ("repo", 1), ("captured_at", 1)])
+    db["stargazer_lists"].create_index([O, ("repo", 1)], unique=True)
+    db["star_events"].create_index([O, ("repo", 1), ("event_at", -1)])
     db["sync_days"].create_index([O, ("day", 1)], unique=True)
 
     tp = db["tracked_profiles"]
@@ -179,4 +181,5 @@ def ensure_user_indexes() -> None:
         users.drop_index("github.id_1")
     users.create_index("github.id")
     users.create_index("github.data_id")
+    users.create_index("deletion.delete_at", sparse=True)
     register_existing_accounts()

@@ -48,7 +48,7 @@ def _visibility_filter(name: str, tenant: Tenant) -> dict:
         return {}
     if name == "repo_snapshots":
         return {"is_private": False}
-    if name in ("traffic_daily", "star_snapshots", "attention_items"):
+    if name in ("traffic_daily", "star_snapshots", "attention_items", "stargazer_lists", "star_events"):
         return {"repo": {"$in": sorted(tenant.public_repos)}}
     return {}
 

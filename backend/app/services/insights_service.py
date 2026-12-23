@@ -16,6 +16,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 from ..tenant import tenant_db as get_db
+from .follower_service import mark_relation
 
 RANGES = (7, 30, 90, 0)  # days; 0 = everything recorded
 _TRAFFIC_WINDOW = 14  # days of traffic GitHub returns on each sync
@@ -297,16 +298,13 @@ def _audience(db, days: list[date], prev: list[date], bucket: int, sync_days: li
     recent = list(events.find(
         {"event_type": "followed", "event_at": {"$gt": first_at}}
         if baseline else {"_id": None},
-        {"_id": 0, "login": 1, "avatar_url": 1, "html_url": 1, "event_at": 1, "since_at": 1},
+        {"_id": 0, "github_id": 1, "login": 1, "avatar_url": 1, "html_url": 1, "event_at": 1, "since_at": 1},
     ).sort("event_at", -1).limit(6))
-    still = {
-        s["login"] for s in db["follower_snapshots"].find(
-            {"login": {"$in": [r["login"] for r in recent]}}, {"login": 1})
-    }
+    mark_relation(recent, "follower_snapshots", "still_following")
     for r in recent:
         r["event_at"] = r["event_at"].isoformat()
         r["since_at"] = r["since_at"].isoformat() if isinstance(r.get("since_at"), datetime) else None
-        r["still_following"] = r["login"] in still
+        r.pop("github_id", None)
 
     return {
         "series": series,

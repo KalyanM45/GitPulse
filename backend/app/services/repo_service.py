@@ -21,6 +21,7 @@ from .github_service import (
     fetch_repo_referrers,
     fetch_repo_popular_paths,
 )
+from .repo_identity import follow_renames
 
 log = logging.getLogger(__name__)
 
@@ -137,6 +138,7 @@ _HEALTH_KEYS = (
     "open_issues_only", "open_prs", "bot_prs_open", "waiting_count",
     "median_issue_close_hours", "median_pr_merge_hours", "releases_count",
     "release_downloads", "latest_release", "health_synced_at",
+    "active_forks_count", "active_forks",
 )
 _FAILED = object()  # a call that raised (but not a traffic error: those are kept)
 
@@ -218,6 +220,7 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
 
     public_only = current().public_only
     repos = fetch_all_repos()
+    follow_renames(repos)
     total = len(repos)
     if on_repo:
         on_repo(0, total, repos[0]["name"] if repos else "")
@@ -288,6 +291,8 @@ def sync_repos(on_repo: Callable[[int, int, str], None] | None = None) -> dict:
 
         doc = {
             "name": r["name"],
+            # What the repository is known by when its name changes (repo_identity).
+            "repo_id": r.get("id"),
             "full_name": full_name,
             "description": r.get("description") or "",
             "html_url": r["html_url"],

@@ -1,7 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Query, HTTPException
-from ..services import insights_service, repo_analytics_service, repo_health_service, repo_service
+from ..services import insights_service, repo_analytics_service, repo_health_service, repo_service, stargazer_service
 
 router = APIRouter(prefix="/api", tags=["repos"])
 log = logging.getLogger(__name__)
@@ -23,6 +23,16 @@ def repos_overview():
 def repos_attention():
     """Issues and pull requests waiting for the owner, with open-work totals."""
     return repo_health_service.get_attention()
+
+
+@router.get("/repos/unstarred")
+def unstarred(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(10, ge=1, le=100),
+    repo: str | None = Query(None),
+):
+    """People who took their star back, across all repositories or for one."""
+    return stargazer_service.get_unstarred(page, per_page, repo)
 
 
 @router.get("/repos")
@@ -60,6 +70,14 @@ def repo_analytics(name: str, days: int = Query(0)):
     if out is None:
         raise HTTPException(status_code=404, detail="Repository not found")
     return out
+
+
+@router.get("/repos/{name}/stargazers")
+def stargazers(name: str):
+    """Who stars a repository: the newest, and how they relate to the account."""
+    if not repo_service.get_repo(name):
+        raise HTTPException(status_code=404, detail="Repository not found")
+    return stargazer_service.get_stargazers(name)
 
 
 @router.get("/repos/{name}/star-history")

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { BookMarked, ExternalLink, SearchX, Star } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { UnstarredPanel } from "@/components/repos/stargazers";
 import { Panel } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Column, DataTable, Pagination, SortHeader } from "@/components/ui/data-table";
@@ -294,6 +295,9 @@ export default function RepositoriesPage() {
 
         <Pagination page={page} perPage={perPage} total={total} onPage={setPage} />
       </Panel>
+
+      {/* Who left is for the owner: visitors to the demo or a shared page never see names. */}
+      {base === "" && <UnstarredPanel />}
 
     </div>
   );

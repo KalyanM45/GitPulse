@@ -261,10 +261,10 @@ def _search_filter(search: str) -> dict:
 
 def mark_relation(docs: list[dict], col: str, key: str) -> None:
     """Set `key` on each row: whether that person is also in `col` (followers or
-    following), by id first and login as fallback. Only this page's people are
-    looked up."""
+    following). By id; by login only for old rows without one, since a username can
+    pass to someone else. Only this page's people are looked up."""
     ids = [d["github_id"] for d in docs if d.get("github_id")]
-    logins = [d["login"] for d in docs if d.get("login")]
+    logins = [d["login"] for d in docs if d.get("login") and not d.get("github_id")]
     if not docs:
         return
     found = list(get_db()[col].find(
@@ -274,7 +274,8 @@ def mark_relation(docs: list[dict], col: str, key: str) -> None:
     found_ids = {f.get("github_id") for f in found if f.get("github_id")}
     found_logins = {(f.get("login") or "").lower() for f in found}
     for d in docs:
-        d[key] = d.get("github_id") in found_ids or (d.get("login") or "").lower() in found_logins
+        d[key] = (d["github_id"] in found_ids if d.get("github_id")
+                  else (d.get("login") or "").lower() in found_logins)
 
 
 def get_current_followers(page: int = 1, per_page: int = 30, search: str = "") -> dict:
@@ -337,7 +338,7 @@ def _still_following(candidates: list[dict]) -> tuple[set, set]:
     served by the indexes that already exist.
     """
     ids = [c["github_id"] for c in candidates if c.get("github_id")]
-    logins = [c["login"] for c in candidates if c.get("login")]
+    logins = [c["login"] for c in candidates if c.get("login") and not c.get("github_id")]
     if not ids and not logins:
         return set(), set()
 
@@ -363,12 +364,13 @@ def _unfollowed_rows(search: str = "") -> list[dict]:
     if not candidates:
         return []
 
-    # Matched by id first, login as fallback, so a rename can never leave a phantom
-    # entry stranded here.
+    # Matched by id, and by login only for old events without one, so neither a
+    # rename nor a reused username can hide or strand anyone here.
     following_ids, following_logins = _still_following(candidates)
     return [
         c for c in candidates
-        if c.get("github_id") not in following_ids and c.get("login") not in following_logins
+        if (c["github_id"] not in following_ids if c.get("github_id")
+            else c.get("login") not in following_logins)
     ]
 
 
@@ -406,7 +408,8 @@ def get_follower_history(login: str) -> list[dict]:
         ev = col.find_one({"login": login}, {"github_id": 1, "_id": 0})
         gid = (ev or {}).get("github_id")
 
-    query = {"$or": [{"github_id": gid}, {"login": login}]} if gid else {"login": login}
+    # Old events may have no id; any other person's with this username are left out.
+    query = {"$or": [{"github_id": gid}, {"login": login, "github_id": None}]} if gid else {"login": login}
     docs = list(col.find(query, {"_id": 0, "owner_id": 0}).sort("event_at", 1))
     for d in docs:
         for key in ("event_at", "created_at", "since_at"):

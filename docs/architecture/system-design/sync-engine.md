@@ -24,7 +24,8 @@ still fails it):
 | Optional step | GitHub calls | Stored as |
 |---|---|---|
 | Issues and PRs (`repo_health_service`) | GraphQL, 8 repositories per request: open issues and PRs, releases, license | Figures on `repo_snapshots`; `attention_items` (replaced per repository checked) |
-| Star history backfill (`star_service`) | Stargazer dates, once per repository that hasn't been backfilled | `star_snapshots` marked `backfilled` |
+| Star history backfill (`star_service`) | Stars per day, once per repository that hasn't been backfilled: from stargazer dates up to 500 stars, from GitHub's daily star counts above that | `star_snapshots` marked `backfilled` |
+| Stargazers (`stargazer_service`) | The star count and 50 newest stargazers of each public repository; the full list when those don't add up, and once a week | `stargazer_lists`, `star_events` |
 | Profile views (`profile_views_service`) | The profile README's view counter: once a day on schedule, and on every sync someone starts | `profile_views` |
 
 Finally `meta.sync:<user>` is stamped. Open browser tabs poll that timestamp and
@@ -50,8 +51,17 @@ flowchart LR
   `event_at` in the person's time zone. The first sync's events are the baseline.
   If the list is rebuilt over existing history (an account connected again), each
   follower keeps the date of their last recorded follow and no event is repeated.
-- **Stars:** a snapshot per repository per sync, plus the backfilled history from
-  stargazer dates, gives star growth from the first star.
+- **Stars:** a snapshot per repository per sync, plus the backfilled history, gives
+  star growth from the first star.
+- **Unstars:** the list of stargazers is compared with the last one by GitHub user
+  id. If the total grew by exactly the number of new stars, nobody left and the full
+  list isn't read. Someone missing must be missing from two readings before they
+  count as gone, and an account GitHub no longer has is marked as such. The first
+  sync is the baseline. Private repositories, and those over 20,000 stars, aren't
+  compared.
+- **Names change, ids don't:** each sync first asks GitHub for the account's current
+  username by id. A repository whose id shows up under a new name takes its history
+  along; a new repository that reuses an old name starts from nothing.
 
 ## Reliability rules
 

@@ -34,9 +34,19 @@ def _load() -> tuple[Tenant | None, dict | None]:
     if not DEMO_GITHUB_LOGIN:
         return None, None
     db = database.get_db()
-    user = db["users"].find_one(
-        {"github.login": {"$regex": f"^{re.escape(DEMO_GITHUB_LOGIN)}$", "$options": "i"}}
-    )
+    # The username picks the account once; from then on it is that account's id, so
+    # the demo survives a rename and never passes to whoever takes the name next.
+    # Setting another username picks again.
+    wanted = DEMO_GITHUB_LOGIN.lower()
+    pinned = db["meta"].find_one({"_id": "demo_account"}) or {}
+    if pinned.get("setting") == wanted:
+        user = db["users"].find_one({"github.id": pinned["github_id"]})
+    else:
+        user = db["users"].find_one(
+            {"github.login": {"$regex": f"^{re.escape(DEMO_GITHUB_LOGIN)}$", "$options": "i"}})
+        if user and user["github"].get("id"):
+            db["meta"].update_one({"_id": "demo_account"}, {"$set": {
+                "setting": wanted, "github_id": user["github"]["id"]}}, upsert=True)
     tenant = tenant_for(user) if user else None
     if tenant is None:
         return None, None

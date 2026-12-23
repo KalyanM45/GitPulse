@@ -165,6 +165,21 @@ def mark_email_verified(firebase_uid: str, email: str, set_email: bool = False) 
     raise AdminError(502, "firebase_admin_failed", "Couldn't finish signing in. Please try again.")
 
 
+def delete_user(firebase_uid: str) -> None:
+    """Delete an account's sign-in. Fine if it's already gone."""
+    key = _load_key()
+    if key is None:
+        raise AdminError(503, "firebase_admin_unavailable", "The Firebase admin key isn't set.")
+    project = config.FIREBASE_PROJECT_ID or key.get("project_id")
+    r = requests.post(
+        f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:delete",
+        json={"localId": firebase_uid}, headers={"Authorization": f"Bearer {_access_token(key)}"}, timeout=10)
+    if r.status_code == 200 or "USER_NOT_FOUND" in r.text:
+        return
+    log.error("Firebase account deletion failed: %s %s", r.status_code, r.text[:200])
+    raise AdminError(502, "firebase_admin_failed", "Firebase didn't delete the account.")
+
+
 def revoke_refresh_tokens(firebase_uid: str) -> bool:
     """Make Firebase refuse to refresh any of this user's existing sign-ins, so
     signed-out devices can't even get a new token. Best effort: without the

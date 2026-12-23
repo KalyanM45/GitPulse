@@ -38,6 +38,7 @@ import {
   signed,
 } from "@/components/dashboard/insights";
 import { KpiGrid, type Kpi } from "@/components/dashboard/kpi";
+import { StargazerPanels } from "@/components/repos/stargazers";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { QueryGate } from "@/components/ui/error-state";
@@ -136,6 +137,7 @@ export function RepoPage({ name }: { name: string }) {
                 <StarsPanel data={d} />
                 <WeekdayPanel data={d} />
               </div>
+              {hasStars && <StargazerPanels name={name} />}
               <CommitsPanel data={d} />
             </>
           )}
@@ -698,7 +700,26 @@ function FactsPanel({ data }: { data: RepoAnalytics | undefined }) {
       ) : (
         <dl className="divide-y divide-hairline border-t border-hairline">
           <FactRow label="Created" value={formatDate(r.created_at)} hint={relativeTime(r.created_at)} />
-          <FactRow label="Forks" value={comma(r.forks)} />
+          <FactRow
+            label="Forks"
+            value={comma(r.forks)}
+            hint={
+              r.active_forks_count
+                ? `${r.active_forks_count >= 30 ? "30 or more" : comma(r.active_forks_count)} worked on since`
+                : undefined
+            }
+          />
+          {r.active_forks?.[0] && (
+            <FactRow
+              label="Latest fork worked on"
+              value={
+                <a href={r.active_forks[0].url} target="_blank" rel="noreferrer" className="break-all hover:text-indigo-lift">
+                  {r.active_forks[0].full_name}
+                </a>
+              }
+              hint={relativeTime(r.active_forks[0].pushed_at)}
+            />
+          )}
           <FactRow label="Watchers" value={comma(r.watchers)} />
           <FactRow label="Branches" value={comma(r.branches)} />
           <FactRow label="Size" value={bytes(r.size * 1024)} />

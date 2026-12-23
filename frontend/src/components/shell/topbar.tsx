@@ -151,7 +151,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             <Menu className="size-4.5" />
           </button>
 
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex items-center gap-2 sm:gap-3">
             {!isDemo && (
               <>
             {running && <SyncStatusText job={job} />}
@@ -210,7 +210,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             {isLoading ? (
               <div className="flex items-center gap-2.5 lg:hidden">
                 <Skeleton className="size-7 rounded-full" />
-                <Skeleton className="h-3.5 w-24" />
+                <Skeleton className="hidden h-3.5 w-24 sm:block" />
               </div>
             ) : profile ? (
               <a

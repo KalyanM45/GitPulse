@@ -263,6 +263,25 @@ export function GitHubSignInButton({
   );
 }
 
+/** Goes under every button that can make an account. The server records which
+ * version was shown (TERMS_VERSION in backend/app/auth/users.py). */
+export function AgreeNote() {
+  const link = "text-ink-2 underline decoration-ink-3/60 underline-offset-2 hover:text-ink";
+  return (
+    <p className="text-center text-[12px] leading-relaxed text-ink-3">
+      By continuing you accept the{" "}
+      <Link href="/terms" target="_blank" className={link}>
+        Terms
+      </Link>{" "}
+      and{" "}
+      <Link href="/privacy" target="_blank" className={link}>
+        Privacy Policy
+      </Link>
+      . Under 18? Ask a parent first; 13 is the minimum.
+    </p>
+  );
+}
+
 /** A thin rule with a word in the middle ("or"). */
 export function Divider({ children }: { children: ReactNode }) {
   return (

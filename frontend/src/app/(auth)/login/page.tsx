@@ -8,6 +8,7 @@ import {
   Divider,
   Field,
   FormAlert,
+  AgreeNote,
   GitHubSignInButton,
   PasswordInput,
   TextLink,
@@ -62,6 +63,7 @@ export default function LoginPage() {
         )}
         <FormAlert>{error}</FormAlert>
         <GitHubSignInButton onError={setError} />
+        <AgreeNote />
         <Divider>or sign in with a password</Divider>
       </div>
 

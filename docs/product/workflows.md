@@ -153,7 +153,8 @@ sequenceDiagram
     W->>W: Decrypt their token, scope to them
     W->>G: Profile, followers, following, repos, traffic
     W->>G: Issues, PRs, releases (GraphQL, 8 repos per request)
-    W->>G: Stargazer dates, once per repository (star history backfill)
+    W->>G: Star history, once per repository
+    W->>G: Newest stargazers; the full list when someone may have left
     W->>G: Contributions, and contributions by repository
     W->>G: Profile README view counter (once a day, or when someone started the sync)
     W->>D: Snapshots, events, daily traffic, star history, attention items, profile views

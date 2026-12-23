@@ -32,6 +32,15 @@ def _github_recheck_refuses(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _github_username_unchanged(monkeypatch):
+    """Every sync first asks GitHub for the account's current username. By default
+    it hasn't changed; tests about renames override this."""
+    from app import github_account
+
+    monkeypatch.setattr(github_account, "refresh_identity", lambda tenant: tenant)
+
+
+@pytest.fixture(autouse=True)
 def _console_already_open(request, monkeypatch):
     """Admin routes need the console's own sign-in. Tests about what those routes
     do skip that step; tests marked `console_sign_in` are about the step itself."""

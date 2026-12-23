@@ -10,6 +10,7 @@ data stays put while people connect and disconnect.
 
 import logging
 from collections import defaultdict
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Iterator
 
@@ -27,6 +28,7 @@ log = logging.getLogger(__name__)
 DATA_COLLECTIONS = [
     "follower_snapshots", "follower_events", "following_snapshots", "repo_snapshots",
     "star_snapshots", "traffic_daily", "contributions", "contribution_repos", "attention_items",
+    "stargazer_lists", "star_events",
     "profile_views", "sync_days", "pulse_extras", "pulse_jobs", "ranks", "rank_history",
 ]
 
@@ -169,6 +171,29 @@ def tenant_for(user: dict) -> Tenant | None:
                   github_token=token, token_owner=user["_id"])
 
 
+def refresh_identity(tenant: Tenant) -> Tenant:
+    """The tenant under its GitHub account's current username. Run before every sync.
+
+    The account is known by its id; the username only addresses GitHub's API, and it
+    can change. Syncing under an old one would fail or, once someone else has taken
+    it, read that person's data. So the id is asked for the name it has now, and
+    every place that keeps the name to show or search by is updated."""
+    from .services.github_service import fetch_user_by_id
+
+    gh = fetch_user_by_id(tenant.github_id)
+    login = (gh or {}).get("login")
+    if not login or login == tenant.github_login:
+        return tenant
+    db, gid = database.get_db(), tenant.github_id
+    _users().update_many({"github.id": gid}, {"$set": {"github.login": login}})
+    _users().update_many({"github_link.id": gid}, {"$set": {"github_link.login": login}})
+    _users().update_many({"pro_github_id": gid}, {"$set": {"pro_github_login": login}})
+    _accounts().update_one({"_id": gid}, {"$set": {"login": login}})
+    db["tracked_profiles"].update_one({"github_id": gid}, {"$set": {"login": login}})
+    log.info("GitHub account %s changed its username; updated.", gid)
+    return replace(tenant, github_login=login)
+
+
 def _failed_request(error: Exception | None) -> str:
     """Which GitHub request got the 401, for the record (no query string)."""
     req = getattr(getattr(error, "response", None), "request", None)
@@ -220,7 +245,9 @@ def mark_token_revoked(tenant: Tenant, error: Exception | None = None) -> bool:
     return True
 
 
-_USABLE = {"github.token_enc": {"$exists": True}, "github.token_revoked_at": {"$exists": False}}
+# Not for someone who asked for their account to be deleted: their syncs have stopped.
+_USABLE = {"github.token_enc": {"$exists": True}, "github.token_revoked_at": {"$exists": False},
+           "deletion": {"$exists": False}}
 
 
 def iter_connected_users() -> Iterator[tuple[dict, Tenant]]:

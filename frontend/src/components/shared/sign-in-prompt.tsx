@@ -3,7 +3,7 @@
 import { Github, Lock, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { FormAlert } from "@/components/auth/auth-ui";
+import { AgreeNote, FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/overlays";
 import { authApi, authMessage } from "@/lib/auth";
@@ -79,6 +79,7 @@ export function SignInPromptProvider({ children }: { children: ReactNode }) {
               ))}
             </ul>
             <GitHubButton className="w-full" />
+            <AgreeNote />
             <Button variant="ghost" size="sm" className="w-full" onClick={later}>
               Maybe later
             </Button>

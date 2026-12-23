@@ -5,6 +5,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import ContextVar
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 
 import logging
@@ -548,6 +549,9 @@ _HEALTH_FIELDS = """
     nodes { tagName name publishedAt url isPrerelease
       releaseAssets(first: 30) { nodes { downloadCount } } }
   }
+  forks(first: 30, orderBy: {field: PUSHED_AT, direction: DESC}) {
+    nodes { nameWithOwner url createdAt pushedAt stargazerCount }
+  }
 """
 
 
@@ -572,24 +576,79 @@ def fetch_repos_health(full_names: list[str], batch: int = 8) -> dict[str, dict]
     return out
 
 
-def fetch_stargazer_dates(full_name: str, max_pages: int = 40) -> list[str] | None:
-    """When each current stargazer starred the repository (ISO timestamps, oldest
-    first). The `star+json` media type adds `starred_at`, which the plain list lacks.
-    None when the repository has more than max_pages × 100 stars (too costly)."""
-    dates: list[str] = []
-    for page in range(1, max_pages + 1):
-        resp = _get(
-            f"https://api.github.com/repos/{full_name}/stargazers",
-            headers={**_headers(), "Accept": "application/vnd.github.star+json"},
-            params={"per_page": 100, "page": page},
-            timeout=20,
-        )
+def fetch_star_history(full_name: str) -> dict[date, int]:
+    """Stars per day since the repository was created, days without any left out.
+    Counts the people who star it now, whatever their number: one request covers
+    30 weeks. Weeks come newest first, each a start time and seven daily counts."""
+    per_day: dict[date, int] = {}
+    for page in range(1, 101):
+        resp = _get(f"https://api.github.com/repos/{full_name}/stargazers/history",
+                    headers=_headers(), params={"per_page": 30, "page": page}, timeout=20)
         resp.raise_for_status()
-        rows = resp.json() or []
-        dates.extend(r["starred_at"] for r in rows if r.get("starred_at"))
-        if len(rows) < 100:
-            return dates
-    return None
+        weeks = resp.json() or []
+        for w in weeks:
+            # Half a day in, so a week that starts a few hours off midnight UTC
+            # still gives the right dates.
+            start = datetime.fromtimestamp(w["week"], timezone.utc) + timedelta(hours=12)
+            for i, n in enumerate(w["days"]):
+                if n:
+                    per_day[(start + timedelta(days=i)).date()] = n
+        if len(weeks) < 30:
+            break
+    return per_day
+
+
+def _unix(ts: str) -> int:
+    return int(datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
+
+
+def fetch_newest_stars(full_names: list[str], batch: int = 10) -> dict[str, tuple[int, dict, bool]]:
+    """Each repository's star count, its newest 50 stars as {id: (unix time, login)},
+    and whether there are more than those. Ten repositories a request; one GitHub
+    can't return is missing."""
+    out: dict[str, tuple[int, dict, bool]] = {}
+    for i in range(0, len(full_names), batch):
+        chunk = full_names[i:i + batch]
+        parts, variables, decls = [], {}, []
+        for n, full in enumerate(chunk):
+            variables[f"o{n}"], variables[f"n{n}"] = full.split("/", 1)
+            decls.append(f"$o{n}: String!, $n{n}: String!")
+            parts.append(f"r{n}: repository(owner: $o{n}, name: $n{n}) {{ stargazers(first: 50, "
+                         "orderBy: {field: STARRED_AT, direction: DESC}) { totalCount pageInfo { hasNextPage } "
+                         "edges { starredAt node { databaseId login } } } }")
+        data = _graphql(f"query ({', '.join(decls)}) {{ {' '.join(parts)} }}", variables, timeout=60)
+        for n, full in enumerate(chunk):
+            sg = (data.get(f"r{n}") or {}).get("stargazers")
+            if sg:
+                stars = {e["node"]["databaseId"]: (_unix(e["starredAt"]), e["node"]["login"])
+                         for e in sg["edges"] if e and e.get("node") and e["node"].get("databaseId")}
+                out[full] = (sg["totalCount"], stars, sg["pageInfo"]["hasNextPage"])
+    return out
+
+
+# Pages of a stargazer list asked for at once.
+STAR_PARALLEL = 6
+
+
+def fetch_stargazers(full_name: str) -> dict[int, tuple[int, str]]:
+    """Everyone who stars a repository now: {id: (unix time, login)}. One request
+    per 100 stars. The `star+json` media type adds the time."""
+    def page(n: int) -> tuple[list[dict], int]:
+        resp = _get(f"https://api.github.com/repos/{full_name}/stargazers",
+                    headers={**_headers(), "Accept": "application/vnd.github.star+json"},
+                    params={"per_page": 100, "page": n}, timeout=20)
+        resp.raise_for_status()
+        last = re.search(r'[?&]page=(\d+)[^>]*>;\s*rel="last"', resp.headers.get("Link", ""))
+        return resp.json() or [], int(last.group(1)) if last else n
+
+    rows, last = page(1)
+    if last > 1:
+        with ThreadPoolExecutor(max_workers=STAR_PARALLEL, thread_name_prefix="stars") as pool:
+            futures = [pool.submit(contextvars.copy_context().run, page, n) for n in range(2, last + 1)]
+            for f in futures:
+                rows = rows + f.result()[0]
+    return {r["user"]["id"]: (_unix(r["starred_at"]), r["user"]["login"])
+            for r in rows if r.get("user") and r.get("starred_at")}
 
 
 def fetch_contributions_by_repository(username: str) -> list[dict]:

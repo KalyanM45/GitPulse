@@ -7,6 +7,7 @@ import {
   AuthLoading,
   AuthShell,
   FormAlert,
+  AgreeNote,
   GitHubSignInButton,
   TextLink,
   useAuthRedirect,
@@ -17,6 +18,12 @@ import {
  * email GitHub has verified) and connects GitHub. A password is set right after,
  * so they can also sign in with email.
  */
+const POINTS = [
+  { icon: Eye, title: "Only reads your GitHub", body: "GitHub will ask for the “repo” permission: it's the only way to see traffic." },
+  { icon: ShieldCheck, title: "Your token is encrypted", body: "GitPulse never changes anything on GitHub." },
+  { icon: KeyRound, title: "A password comes next", body: "So you can also sign in with your email." },
+];
+
 export default function SignupPage() {
   const status = useAuthRedirect("anonymous");
   const next = useSearchParams().get("next");
@@ -28,7 +35,7 @@ export default function SignupPage() {
   return (
     <AuthShell
       title="Create your account"
-      subtitle="Sign up with GitHub to get your own analytics dashboard. Your account uses the email GitHub has verified."
+      subtitle="Your own analytics dashboard, using your verified GitHub email."
       footer={
         <>
           Already have an account? <TextLink href={`/login${nextQs}`}>Sign in</TextLink>
@@ -36,28 +43,21 @@ export default function SignupPage() {
       }
     >
       <div className="space-y-5">
-        <ul className="space-y-3 text-[13px] leading-relaxed text-ink-2">
-          <li className="flex gap-3">
-            <Eye className="mt-0.5 size-4 shrink-0 text-indigo-lift" />
-            <span>
-              <b className="font-medium text-ink">Read access</b> to your profile, followers and repositories,
-              including traffic. GitHub only shares traffic with the{" "}
-              <code className="rounded bg-white/5 px-1 font-mono text-[12px]">repo</code> permission, so it will ask
-              for that.
-            </span>
-          </li>
-          <li className="flex gap-3">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-indigo-lift" />
-            <span>GitPulse never changes anything on your GitHub account. Your access token is stored encrypted.</span>
-          </li>
-          <li className="flex gap-3">
-            <KeyRound className="mt-0.5 size-4 shrink-0 text-indigo-lift" />
-            <span>Next, you&apos;ll set a password, so you can also sign in with your email.</span>
-          </li>
+        <ul className="divide-y divide-hairline rounded-control border border-hairline bg-base/50 text-[13px]">
+          {POINTS.map(({ icon: Icon, title, body }) => (
+            <li key={title} className="flex gap-3 px-4 py-3">
+              <Icon className="mt-0.5 size-4 shrink-0 text-indigo-lift" aria-hidden />
+              <div>
+                <p className="font-medium text-ink">{title}</p>
+                <p className="text-[12.5px] leading-relaxed text-ink-3">{body}</p>
+              </div>
+            </li>
+          ))}
         </ul>
 
         <FormAlert>{error}</FormAlert>
         <GitHubSignInButton label="Sign up with GitHub" onError={setError} />
+        <AgreeNote />
       </div>
     </AuthShell>
   );

@@ -48,6 +48,8 @@ export const keys = {
   starHistory: (name: string) => ["star-history", name] as const,
   repoAnalytics: (name: string, days: InsightRange) => ["repo-analytics", name, days] as const,
   attention: ["attention"] as const,
+  stargazers: (name: string) => ["stargazers", name] as const,
+  unstarred: (args: { page: number; per_page: number; repo?: string }) => ["unstarred", args] as const,
   contributionsByRepo: ["contributions-by-repo"] as const,
 };
 
@@ -183,6 +185,20 @@ export const useRepoAnalytics = (name: string, days: InsightRange) =>
     queryFn: ({ signal }) => api.repoAnalytics(name, days, signal),
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === name ? prev : undefined),
     enabled: !!name,
+  });
+
+export const useStargazers = (name: string) =>
+  useQuery({
+    queryKey: keys.stargazers(name),
+    queryFn: ({ signal }) => api.stargazers(name, signal),
+    enabled: !!name,
+  });
+
+export const useUnstarred = (args: { page: number; per_page: number; repo?: string }) =>
+  useQuery({
+    queryKey: keys.unstarred(args),
+    queryFn: ({ signal }) => api.unstarred(args, signal),
+    placeholderData: keepPreviousData,
   });
 
 export const useStarHistory = (name: string | null) =>

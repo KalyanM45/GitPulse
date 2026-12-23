@@ -37,6 +37,8 @@ COLLECTIONS = {
     "repo_snapshots": "Repository stats, per sync",
     "traffic_daily": "Repository views and clones, per day",
     "star_snapshots": "Star counts, per repository, one row per change",
+    "stargazer_lists": "Who stars each repository now, one row per repository",
+    "star_events": "Stars taken back, one row per person",
     "sync_days": "Days a repository sync ran",
     "follower_snapshots": "Followers, per sync",
     "following_snapshots": "Following, per sync",
