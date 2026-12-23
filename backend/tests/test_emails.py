@@ -155,6 +155,20 @@ def test_text_is_never_html(client):
     assert "<script>" not in r["html"] and "<img" not in r["html"] and "<b>x" not in r["html"].lower()
 
 
+def test_the_signature_is_optional_and_every_email_stays_small(client):
+    def html(tid, **over):
+        return client.post("/api/admin/emails/preview", headers=h(ADMIN),
+                           json={"name": "Ana", "draft": draft(tid, **over)}).json()["html"]
+
+    for tid in templates.BY_ID:
+        got = html(tid)
+        assert all(u in got for _, u in templates.SIGNATURE["links"]) and "<img" not in got
+        assert len(got.encode()) < 30_000  # Gmail cuts emails off at about 102 KB
+    assert templates.SIGNATURE["links"][0][1] not in html("news", signature=False)
+    _, _, text = templates.render({**draft(), "signature": True}, "Ana")
+    assert "LinkedIn: https://www.linkedin.com/in/hemakalyan" in text
+
+
 def test_nothing_goes_out_until_it_is_set_up(client):
     add("a@example.com")
     assert send(client, ["a@example.com"]).json()["detail"]["code"] == "email_unavailable"
@@ -175,6 +189,7 @@ def test_password_reset_email(client, outbox, monkeypatch):
     for e in ("a@example.com", "nobody@example.com"):
         assert client.post("/api/auth/email/reset", json={"email": e}).json() == {"ok": True}
     assert len(outbox) == 1 and "oobCode=1" in outbox[0][1]["html"] and "Stop these" not in outbox[0][1]["html"]
+    assert "linkedin" not in outbox[0][1]["html"]  # security emails hold one link
     # Resend down: Firebase sends its own.
     monkeypatch.setattr(sender, "send", lambda *a: (_ for _ in ()).throw(sender.EmailError(502, "x", "x")))
     assert client.post("/api/auth/email/reset", json={"email": "a@example.com"}).json() == {"ok": True}

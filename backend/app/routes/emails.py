@@ -26,6 +26,7 @@ class Draft(BaseModel):
     message: str = Field(max_length=5000)
     button: str = Field("", max_length=40)
     link: str = Field("", max_length=500)
+    signature: bool = True  # the developer's name and links at the end
 
 
 class SendBody(BaseModel):

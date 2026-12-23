@@ -610,9 +610,11 @@ export interface EmailDraft {
   button: string;
   /** A page of the app ("/connect") or an https address */
   link: string;
+  /** End with the developer's name and links */
+  signature: boolean;
 }
 
-export interface EmailTemplate extends Omit<EmailDraft, "template"> {
+export interface EmailTemplate extends Omit<EmailDraft, "template" | "signature"> {
   id: string;
   name: string;
   about: string;
