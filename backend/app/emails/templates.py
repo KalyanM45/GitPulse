@@ -18,6 +18,15 @@ _DARK, _ACCENT, _BUTTON = "#0c0c0d", "#f76b15", "#c2410c"
 
 # `group`: who the console suggests it for (people.py). `link` is a page of the app.
 TEMPLATES = [
+    # Its button becomes each person's own link (service.py).
+    {"id": "finish_signup", "name": "Finish signing up", "group": "verify",
+     "about": "They started signing up but never got in.",
+     "subject": "Finish signing up for GitPulse",
+     "heading": "You're one click from getting in",
+     "message": "Hi {name},\n\nYou started signing up for GitPulse but didn't get all the way in.\n\nPress the button to "
+                "confirm this is your email address. Then sign in, connect GitHub, and your dashboard fills itself in.\n\n"
+                "If you didn't sign up, ignore this email.",
+     "steps": [], "button": "Finish signing up", "link": "/verify-email"},
     {"id": "connect_github", "name": "Connect GitHub", "group": "connect",
      "about": "They signed up but haven't connected GitHub.",
      "subject": "One step left: connect your GitHub",

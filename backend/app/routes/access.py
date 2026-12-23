@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import access, audit
+from .. import access, audit, unfinished
 from ..access import AccessError
 from .. import database
 from ..auth import firebase_admin, sessions
@@ -36,7 +36,7 @@ def my_status(claims: dict = Depends(require_identity)):
 
 @router.get("/api/admin/members")
 def admin_members(admin: dict = Depends(require_admin)):
-    return access.list_members()
+    return access.list_members(unfinished.people())
 
 
 PLAN_NAMES = {"free": "Free", "pro": "Pro", "pro_max": "Pro Max"}

@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 type Group = EmailTemplate["group"];
 
 const GROUPS: { id: Group; label: string; none: string }[] = [
+  { id: "verify", label: "Didn't finish signing up", none: "Everyone finished signing up" },
   { id: "connect", label: "Not connected", none: "Everyone has connected GitHub" },
   { id: "reconnect", label: "Reconnect", none: "Every connection works" },
   { id: "first_sync", label: "First sync", none: "Every first sync finished" },
@@ -41,7 +42,9 @@ const GROUPS: { id: Group; label: string; none: string }[] = [
   { id: "all", label: "Everyone", none: "No members yet" },
 ];
 
-const inGroup = (p: EmailPerson, g: Group) => (g === "all" ? true : g === "issue" ? !!p.problem : p.stage === g);
+/** Until they've signed up, only the reminder to finish can go to them. */
+const inGroup = (p: EmailPerson, g: Group) =>
+  p.stage === "verify" || g === "verify" ? p.stage === g : g === "all" ? true : g === "issue" ? !!p.problem : p.stage === g;
 
 const toDraft = (t: EmailTemplate): EmailDraft => ({
   template: t.id,
@@ -334,7 +337,7 @@ function People({
       {!rows.length ? (
         <Empty
           compact
-          art={query ? "search" : group === "issue" || group === "reconnect" || group === "first_sync" ? "clear" : "people"}
+          art={query ? "search" : group === "verify" || group === "issue" || group === "reconnect" || group === "first_sync" ? "clear" : "people"}
           title={query ? `No results for “${query}”` : current.none}
         />
       ) : (
@@ -375,7 +378,9 @@ function People({
                     <span className="block truncate text-[12.5px] text-ink-3">
                       {group === "issue" && p.problem
                         ? `${p.problem.what || "Something went wrong"} · ${relativeTime(p.problem.at)}`
-                        : `Joined ${relativeTime(p.joined_at)} · last seen ${relativeTime(p.last_seen_at)}`}
+                        : p.stage === "verify"
+                          ? `Started ${relativeTime(p.joined_at)}`
+                          : `Joined ${relativeTime(p.joined_at)} · last seen ${relativeTime(p.last_seen_at)}`}
                       {p.last_email && (
                         <span title={p.last_email.subject}> · emailed {relativeTime(p.last_email.at)}</span>
                       )}

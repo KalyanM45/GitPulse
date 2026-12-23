@@ -70,7 +70,7 @@ def preview(body: PreviewBody, admin: dict = Depends(require_admin)):
     if body.draft.template == "custom" and not draft["html"].strip():
         draft["html"] = custom.example()  # what the design looks like
     try:
-        subject, html, _ = templates.render({**draft, "steps": t.get("steps")}, body.name, f"{config.APP_URL}/email-preferences")
+        subject, html, _ = service.render({**draft, "steps": t.get("steps")}, body.name, f"{config.APP_URL}/email-preferences")
     except sender.EmailError as e:
         _raise(e)
     return {"subject": subject, "html": html}

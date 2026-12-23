@@ -66,6 +66,16 @@ one it has no numbers.
   it for someone who replied "stop". If their account is deleted, only a hash of the
   address and the GitHub id stay, so it still holds.
 
+## People who didn't finish signing up
+
+An account is stored the first time someone comes in with a verified email, so those who
+stop before that exist only in Firebase. `backend/app/unfinished.py` lists them for the
+Members and Emails pages.
+
+- **One email, once a week.** They can only get "Finish signing up", at most once in 7 days.
+  Like a verification email, it has no unsubscribe link.
+- **Their own link.** The button verifies their email, or opens the dashboard if it already is.
+
 ## Shared pages
 
 The Shared pages tab writes to people an admin made a shared page for, until they sign up.

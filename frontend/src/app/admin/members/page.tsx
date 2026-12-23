@@ -18,7 +18,8 @@ import { FormAlert } from "@/components/auth/auth-ui";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { usePaged } from "@/components/ui/data-table";
 import { Empty } from "@/components/ui/empty";
-import { SearchInput, Skeleton } from "@/components/ui/primitives";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
+import { Badge, SearchInput, Skeleton } from "@/components/ui/primitives";
 import type { Member, Plan } from "@/lib/auth";
 import { formatDate, formatDateTime, minutesLabel, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -29,27 +30,38 @@ export default function MembersPage() {
   const { data, isLoading } = useMembers();
   const { owner } = useConsole();
   const [query, setQuery] = useState("");
+  const [only, setOnly] = useState("all");
+  const unfinished = (data ?? []).filter((m) => m.unfinished).length;
   const [error, setError] = useState("");
   const { setPlan } = useMemberActions(setError);
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (data ?? []).filter(
       (m) =>
-        !q ||
-        m.email.includes(q) ||
-        (m.name ?? "").toLowerCase().includes(q) ||
-        (m.github_login ?? "").toLowerCase().includes(q),
+        (only === "all" || !!m.unfinished) &&
+        (!q ||
+          m.email.includes(q) ||
+          (m.name ?? "").toLowerCase().includes(q) ||
+          (m.github_login ?? "").toLowerCase().includes(q)),
     );
-  }, [data, query]);
-  const { shown, pager } = usePaged(rows, 20, query);
+  }, [data, query, only]);
+  const { shown, pager } = usePaged(rows, 20, `${only}|${query}`);
 
   return (
     <Panel>
       <PanelHeader
         title="Members"
-        description="Everyone with an account. Anyone can sign up; give someone a plan without paying here."
+        description="Give someone a plan without paying here."
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <Tabs value={only} onValueChange={setOnly}>
+              <TabsList>
+                <TabsTrigger value="all">All</TabsTrigger>
+                <TabsTrigger value="unfinished">
+                  Not finished <span className="ml-1.5 text-ink-3 tabular-nums">{unfinished}</span>
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
             <SearchInput value={query} onChange={setQuery} placeholder="Search members" />
             {owner && <AddAdmin />}
           </div>
@@ -63,7 +75,7 @@ export default function MembersPage() {
       {isLoading ? (
         <ListSkeleton />
       ) : !rows.length ? (
-        <Empty compact art={query ? "search" : "people"} title={query ? `No results for “${query}”` : "No members yet"} />
+        <Empty compact art={query ? "search" : "people"} title={query ? `No results for “${query}”` : only === "all" ? "No members yet" : "Everyone finished signing up"} />
       ) : (
         <>
           <Heads />
@@ -114,7 +126,7 @@ function MemberRow({
   onSetPlan: (plan: Plan) => void;
 }) {
   const others = m.shares_github_with?.length ?? 0;
-  const github = m.github_login ? `@${m.github_login}` : m.signed_up ? "Not connected" : "Not signed up";
+  const github = m.unfinished && !m.github_login ? "Not connected" : m.github_login ? `@${m.github_login}` : m.signed_up ? "Not connected" : "Not signed up";
   const billing = subscriptionText(m).replace(/^ · /, "");
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 transition-colors hover:bg-white/[0.02]">
@@ -128,6 +140,7 @@ function MemberRow({
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="truncate text-[13.5px] font-medium text-ink">{m.name || m.email}</span>
               <RoleBadge m={m} />
+              {m.unfinished && <Badge tone="warning">{m.unfinished === "verify" ? "email not verified" : "never came in"}</Badge>}
               {m.plan && (
                 <span className="lg:hidden">
                   <PlanBadge m={m} />

@@ -507,3 +507,75 @@ def test_who_cannot_get_a_shared_email(client, outbox, page, monkeypatch):
 def test_shared_previews(client, version):
     r = client.post("/api/admin/emails/shared/preview", headers=h(ADMIN), json={"version": version}).json()
     assert "@sam-dev" in r["html"] and "Hi Sam" in r["html"] and "<img" not in r["html"] and "<style" not in r["html"]
+
+
+@pytest.fixture
+def begun(monkeypatch):
+    """What Firebase holds: started, came back never, stuck after a password, and a finished member."""
+    rows = [("half@example.com", False), ("away@example.com", True), ("stuck@example.com", False), ("done@example.com", True)]
+    monkeypatch.setattr(firebase_admin, "list_accounts", lambda: [
+        {"uid": f"uid-{e}", "email": e, "name": "Dee Ray", "verified": v, "created_at": NOW - timedelta(days=10)} for e, v in rows])
+    monkeypatch.setattr(firebase_admin, "email_link", lambda kind, email, firebase_sends=False:
+                        f"https://p.firebaseapp.com/__/auth/action?mode=verifyEmail&oobCode=code-{email.split('@')[0]}")
+    add("stuck@example.com")
+    add("done@example.com")
+
+
+def test_who_did_not_finish_signing_up(client, begun, monkeypatch):
+    members = {m["email"]: m for m in client.get("/api/admin/members", headers=h(ADMIN)).json()}
+    assert {e: m["unfinished"] for e, m in members.items() if m["unfinished"]} == {
+        "half@example.com": "verify", "away@example.com": "come_in", "stuck@example.com": "verify"}
+    assert members["half@example.com"]["name"] == "Dee Ray" and not members["half@example.com"]["signed_up"]
+    assert client.get("/api/admin/members/half@example.com", headers=h(ADMIN)).json()["next_step"] == "verify"
+    people = {p["email"]: p["stage"] for p in client.get("/api/admin/emails", headers=h(ADMIN)).json()["people"]}
+    assert [people[f"{n}@example.com"] for n in ("half", "away", "stuck", "done")] == ["verify", "verify", "verify", "connect"]
+    # Someone deleting their account isn't chased.
+    database.get_db()["users"].update_one({"email": "stuck@example.com"}, {"$set": {"deletion": {"requested_at": NOW}}})
+    assert "stuck@example.com" not in {p["email"] for p in client.get("/api/admin/emails", headers=h(ADMIN)).json()["people"]}
+
+    # The pages still open when Firebase can't be reached.
+    def down():
+        raise firebase_admin.AdminError(502, "x", "down")
+    monkeypatch.setattr(firebase_admin, "list_accounts", down)
+    assert "done@example.com" in {m["email"] for m in client.get("/api/admin/members", headers=h(ADMIN)).json()}
+
+
+def test_the_reminder_to_finish(client, begun, outbox):
+    r = send(client, ["half@example.com", "away@example.com", "done@example.com"], draft("finish_signup")).json()
+    assert r == {"sent": 2, "skipped": [{"email": "done@example.com", "why": "Already signed up"}]}
+    by = {m["to"][0]: m for _, m in outbox}
+    assert "/account-link#mode=verifyEmail&amp;code=code-half" in by["half@example.com"]["html"]
+    assert "code-half" not in by["away@example.com"]["html"] and "/dashboard" in by["away@example.com"]["html"]
+    assert "Hi Dee," in by["half@example.com"]["text"] and "headers" not in by["half@example.com"]
+    seen = client.post("/api/admin/emails/preview", headers=h(ADMIN), json={"draft": draft("finish_signup"), "name": "Dee"}).json()["html"]
+    assert all("used to sign up" in x and "Stop these emails" not in x for x in (seen, by["half@example.com"]["html"]))
+    # Once a week, and nothing else until they've signed up.
+    again = send(client, ["half@example.com"], draft("finish_signup"), sid="send-again-0123456789").json()
+    other = send(client, ["half@example.com"], draft("come_back"), sid="send-other-0123456789").json()
+    assert (again["skipped"][0]["why"], other["skipped"][0]["why"]) == ("Reminded in the last 7 days", "Hasn't finished signing up")
+    assert len(outbox) == 2
+    assert {i["email"] for i in client.get("/api/admin/emails/log", headers=h(ADMIN)).json()["items"]} == {"half@example.com", "away@example.com"}
+
+
+def test_a_reminder_whose_link_cannot_be_made(client, begun, outbox, monkeypatch):
+    def down(*a, **k):
+        raise firebase_admin.AdminError(502, "x", "down")
+    monkeypatch.setattr(firebase_admin, "email_link", down)
+    assert send(client, ["half@example.com"], draft("finish_signup")).json()["skipped"][0]["why"] == "Couldn't make their link"
+    assert not outbox
+
+
+def test_firebase_accounts_are_read_page_by_page(monkeypatch):
+    pages = {"": {"users": [{"localId": "1", "email": "A@x.com", "createdAt": "1700000000000"}, {"localId": "2"}], "nextPageToken": "n"},
+             "n": {"users": [{"localId": "3", "email": "b@x.com", "emailVerified": True}, {"localId": "4", "email": "c@x.com", "disabled": True}]}}
+
+    class R:
+        status_code = 200
+
+        def __init__(self, body):
+            self.json = lambda: body
+
+    monkeypatch.setattr(firebase_admin, "_load_key", lambda: {"project_id": "p"})
+    monkeypatch.setattr(firebase_admin, "_access_token", lambda key: "t")
+    monkeypatch.setattr(firebase_admin.requests, "get", lambda url, params, headers, timeout: R(pages[params.get("nextPageToken", "")]))
+    assert [(a["email"], a["verified"]) for a in firebase_admin.list_accounts()] == [("a@x.com", False), ("b@x.com", True)]

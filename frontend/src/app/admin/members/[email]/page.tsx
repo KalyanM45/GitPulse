@@ -70,7 +70,7 @@ function Loaded({ d }: { d: MemberDetail }) {
             <PlanBadge m={m} />
           </div>
         </div>
-        {m.signed_up && (
+        {(m.signed_up || m.unfinished) && (
           <Button asChild variant="secondary" size="sm" className="ml-auto shrink-0 gap-1.5">
             <Link href={`/admin/emails?to=${encodeURIComponent(m.email)}`}>
               <Mail className="size-3.5" /> Email
@@ -108,6 +108,7 @@ const ORDER = ["sign_up", "connect", "first_sync", "done"] as const;
 const STEP_LABELS = ["Signed up", "Connected GitHub", "First sync"];
 const NEXT: Record<MemberDetail["next_step"], string> = {
   sign_up: "They haven't signed up yet.",
+  verify: "They started signing up but never got in. Email them a link to finish.",
   connect: "They have an account but haven't connected GitHub, so they have no dashboard yet.",
   reconnect: "Their GitHub connection has stopped. They need to connect again; their history is kept.",
   first_sync: "GitHub is connected, but no sync has finished yet.",
@@ -115,7 +116,7 @@ const NEXT: Record<MemberDetail["next_step"], string> = {
 };
 
 function Steps({ d }: { d: MemberDetail }) {
-  const at = ORDER.indexOf(d.next_step === "reconnect" ? "connect" : d.next_step);
+  const at = d.next_step === "verify" ? 0 : ORDER.indexOf(d.next_step === "reconnect" ? "connect" : d.next_step);
   return (
     <Panel className="flex flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4">
       <ol className="flex flex-wrap gap-x-5 gap-y-2">

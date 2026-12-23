@@ -40,6 +40,12 @@ def _our_link(firebase_link: str) -> str:
     return "/account-link#" + urlencode({"mode": q["mode"][0], "code": q["oobCode"][0]})
 
 
+def own_link(email: str) -> str | None:
+    """A link that verifies this email; None when Firebase has no such account."""
+    link = firebase_admin.email_link("VERIFY_EMAIL", email)
+    return _our_link(link) if link else None
+
+
 def send(kind: str, email: str, name: str = "") -> None:
     """Does nothing when Firebase has no account with this email."""
     link = firebase_admin.email_link(kind, email)

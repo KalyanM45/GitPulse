@@ -7,13 +7,15 @@ account, with their row in email_contacts; members' rows have none (_id = "<send
 
 import hashlib
 import hmac
-from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 from pymongo.errors import DuplicateKeyError
 
-from .. import config, database
+from .. import config, database, unfinished
+from ..auth import firebase_admin
 from ..auth.sessions import aware
-from . import custom, invites, people, sender, shared, templates
+from . import account, custom, invites, people, sender, shared, templates
 from .sender import EmailError
 
 
@@ -79,9 +81,32 @@ def check(draft: dict) -> dict:
     return {**draft, "steps": t["steps"]}
 
 
+SIGN_UP = "finish_signup"
+_SIGN_UP_AGAIN = timedelta(days=7)
+
+
+def _finish_link(email: str, verified: bool) -> str | None:
+    """Where the sign-up reminder takes them; None when it can't be made."""
+    if verified:
+        return "/dashboard"
+    try:
+        return account.own_link(email)
+    except firebase_admin.AdminError:
+        return None
+
+
+def render(draft: dict, name: str, unsubscribe: str) -> tuple[str, str, str]:
+    if draft["template"] == SIGN_UP:
+        # About their own sign-up, like a verification email: nothing to unsubscribe from.
+        return templates.render(draft, name, reason="this address was used to sign up for GitPulse")
+    return templates.render(draft, name, unsubscribe)
+
+
 def _message(draft: dict, email: str, name: str, user_id) -> dict:
+    if draft["template"] == SIGN_UP:
+        return sender.message(email, *render(draft, name, ""))
     token = opt_out_token(user_id)
-    subject, html, text = templates.render(draft, name, f"{config.APP_URL}/email-preferences?t={token}")
+    subject, html, text = render(draft, name, f"{config.APP_URL}/email-preferences?t={token}")
     return sender.message(email, subject, html, text, {
         # Mail apps show their own Unsubscribe button with these.
         "List-Unsubscribe": f"<{config.APP_URL}/api/email/stop?t={token}>",
@@ -103,10 +128,26 @@ def send(send_id: str, draft: dict, emails: list[str], admin: dict) -> dict:
     known = {p["email"]: p for p in people.everyone()}
     ids = {u["email"]: u["_id"] for u in _users().find({"email": {"$in": emails}}, {"email": 1})}
     now, claimed, skipped = datetime.now(timezone.utc), [], []
+    links, reminded, key = {}, set(), send_id
+    if draft["template"] == SIGN_UP:
+        begun = unfinished.people()
+        to = [e for e in sorted(set(emails)) if e in begun and e in known]
+        with ThreadPoolExecutor(8) as pool:
+            links = dict(zip(to, pool.map(lambda e: _finish_link(e, begun[e]["verified"]), to)))
+        reminded = {r["email"] for r in _log().find({"email": {"$in": to}, "template": SIGN_UP, "status": "sent",
+                                                     "send_id": {"$ne": send_id}, "at": {"$gt": now - _SIGN_UP_AGAIN}}, {"email": 1})}
+        # A retry has new links, and Resend refuses an old key with a changed email.
+        key = f"{send_id}:{now.timestamp()}"
     for email in sorted(set(emails)):
         p = known.get(email)
         if p is None or p["opted_out"]:
             skipped.append({"email": email, "why": "Stopped emails" if p else "Can't be emailed"})
+            continue
+        why = (("Already signed up" if p["stage"] != "verify" else "Reminded in the last 7 days" if email in reminded
+                else "Couldn't make their link" if not links.get(email) else "") if draft["template"] == SIGN_UP
+               else "Hasn't finished signing up" if p["stage"] == "verify" else "")
+        if why:
+            skipped.append({"email": email, "why": why})
             continue
         row = {"send_id": send_id, "email": email, "template": draft["template"], "subject": templates.render(draft, p["name"])[0][:200],
                "by": admin["email"], "at": now, "status": "sending"}
@@ -121,7 +162,8 @@ def send(send_id: str, draft: dict, emails: list[str], admin: dict) -> dict:
         return {"sent": 0, "skipped": skipped}
     rows = {"_id": {"$in": [f"{send_id}:{e}" for e in claimed]}}
     try:
-        ids_sent = sender.send([_message(draft, e, known[e]["name"], ids[e]) for e in claimed], send_id)
+        ids_sent = sender.send([_message({**draft, "link": links.get(e, draft["link"])}, e, known[e]["name"], ids.get(e))
+                                for e in claimed], key)
     except Exception as e:
         _log().update_many(rows, {"$set": {"status": "failed", "error": getattr(e, "message", "Couldn't send.")}})
         raise

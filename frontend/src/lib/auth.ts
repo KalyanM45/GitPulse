@@ -407,6 +407,8 @@ export interface Member {
   /** An admin set at deploy, who can't be removed here and who chooses the others */
   owner: boolean;
   signed_up: boolean;
+  /** Started signing up and never got in: hasn't verified the email, or hasn't come back since */
+  unfinished: "verify" | "come_in" | null;
   /** An admin can type in a new password for them */
   can_set_password: boolean;
   name: string;
@@ -596,7 +598,7 @@ export interface ProblemEvent {
   at: string;
 }
 
-export type EmailStage = "connect" | "reconnect" | "first_sync" | "quiet" | "active";
+export type EmailStage = "verify" | "connect" | "reconnect" | "first_sync" | "quiet" | "active";
 
 export interface EmailPerson {
   email: string;
@@ -743,7 +745,7 @@ export interface MemberDetail {
     followers: number;
   } | null;
   linked_login: string | null;
-  next_step: "sign_up" | "connect" | "reconnect" | "first_sync" | "done";
+  next_step: "sign_up" | "verify" | "connect" | "reconnect" | "first_sync" | "done";
   syncs: {
     id: string;
     kind: "full" | "followers";
