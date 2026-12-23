@@ -106,7 +106,7 @@ function Content({ r }: { r: Ranks }) {
       icon: Globe2,
       label: "World, by followers",
       value: `#${comma(f.world)}`,
-      sub: [top(f.world, f.users), `${comma(f.count)} followers`].filter(Boolean).join(" · "),
+      sub: [top(f.world, f.users), `${comma(f.count)} ${f.count === 1 ? "follower" : "followers"}`].filter(Boolean).join(" · "),
       hint: `Your place among ${comma(f.users)} GitHub accounts by followers.`,
     });
     for (const p of [f.country, f.region]) {
@@ -554,10 +554,9 @@ function RepoRanks({ r }: { r: Ranks }) {
         description={`Every public repository of yours with ${r.min_repo_stars}+ stars, against every public repository on GitHub`}
       />
       {r.repos.length === 0 ? (
-        <p className="px-6 pb-6 text-[13px] text-ink-3">
-          A repository shows here once it has {r.min_repo_stars} stars: below that, a place among hundreds of millions
-          says little.
-        </p>
+        <Empty art="stars" title={`Ranked from ${r.min_repo_stars} stars`}>
+          A repository shows here once it has that many. Below it, a place among hundreds of millions says little.
+        </Empty>
       ) : (
         <>
         <ul className="divide-y divide-hairline border-t border-hairline">

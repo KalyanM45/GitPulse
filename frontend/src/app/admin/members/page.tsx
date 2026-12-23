@@ -15,6 +15,7 @@ import {
 import { FormAlert } from "@/components/auth/auth-ui";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { usePaged } from "@/components/ui/data-table";
+import { Empty } from "@/components/ui/empty";
 import { Badge, SearchInput, Skeleton } from "@/components/ui/primitives";
 import type { Member, Plan } from "@/lib/auth";
 import { relativeTime } from "@/lib/format";
@@ -51,7 +52,7 @@ export default function MembersPage() {
         {isLoading ? (
           <ListSkeleton />
         ) : !rows.length ? (
-          <p className="py-2 text-[13px] text-ink-3">Nobody to show.</p>
+          <Empty compact art={query ? "search" : "people"} title={query ? `No results for “${query}”` : "No members yet"} className="mx-0 mb-0" />
         ) : (
           <ul className="divide-y divide-hairline">
             {shown.map((m) => (

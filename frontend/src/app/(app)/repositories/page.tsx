@@ -286,8 +286,12 @@ export default function RepositoriesPage() {
             ) : (
               <EmptyState
                 art="list"
-                title="No repositories synced"
-                description="Run a sync to pull your repositories from GitHub."
+                title={visibility === "all" ? "No repositories yet" : `No ${visibility} repositories`}
+                description={
+                  visibility === "all"
+                    ? "Create one on GitHub and it shows here after the next sync."
+                    : "Any you add on GitHub show here after the next sync."
+                }
               />
             )
           }

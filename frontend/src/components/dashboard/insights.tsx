@@ -20,6 +20,7 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { usePaged } from "@/components/ui/data-table";
 import { Empty } from "@/components/ui/empty";
 import { Tabs, TabsList, TabsTrigger, Tooltip } from "@/components/ui/overlays";
 import { Badge, Skeleton } from "@/components/ui/primitives";
@@ -226,6 +227,9 @@ function TrafficPanel({ data, loading }: { data: Insights | undefined; loading: 
         <Skeleton className="mx-6 mt-5 mb-6 h-80" />
       ) : t.recorded_days === 0 ? (
         <Empty title="No traffic in this range yet">Each sync saves the last 14 days GitHub keeps.</Empty>
+      ) : t.recorded_days === 1 ? (
+        // One point is a lone dot, not a chart: the figures above already say it.
+        <Empty title="One day recorded so far">The chart starts with the second day.</Empty>
       ) : (
         <div className="pt-5">
           <TrafficChart traffic={t} metric={metric} bucketDays={data?.range.bucket_days ?? 1} />
@@ -288,7 +292,9 @@ export function AudiencePanel({
       {loading || !a ? (
         <Skeleton className="mx-6 mb-6 h-72" />
       ) : !tracked ? (
-        <Empty art="people" title="No follower changes yet">They're tracked from your first sync onwards.</Empty>
+        <Empty art="people" title={a.total ? "No follower changes yet" : "No followers yet"}>
+          {a.total ? "They're tracked from your first sync onwards." : "Your growth chart starts with the first one."}
+        </Empty>
       ) : (
         (() => {
           const chart =
@@ -315,7 +321,9 @@ function RecentFollowers({ rows }: { rows: Insights["audience"]["recent"] }) {
     <>
       <SideTitle>Newest followers</SideTitle>
       {rows.length === 0 ? (
-        <p className="text-[12.5px] leading-relaxed text-ink-3">No new followers since tracking began.</p>
+        <Empty art="people" title="No new followers yet" className="mx-0 mb-0 min-h-0 px-2 py-6">
+          The next person to follow you shows here.
+        </Empty>
       ) : (
         <ul className="-mx-2 space-y-0.5">
           {rows.map((f) => (
@@ -355,6 +363,10 @@ function StarsPanel({ data, loading }: { data: Insights | undefined; loading: bo
         .sort((x, y) => y.stars_gained - x.stars_gained),
     [data?.trending],
   );
+  const { shown: gainersShown, pager: gainersPager } = usePaged(gainers, 6, days, {
+    label: "Most new stars pages",
+    className: "mt-4 border-t-0 px-0 py-0",
+  });
   const top = gainers[0];
   const maxGain = top?.stars_gained ?? 1;
 
@@ -364,7 +376,7 @@ function StarsPanel({ data, loading }: { data: Insights | undefined; loading: bo
       <StatStrip
         loading={loading || !s}
         items={[
-          { label: "Total stars", value: s?.total != null ? comma(s.total) : "—" },
+          { label: "Total stars", value: s ? comma(s.total ?? 0) : "—" },
           { label: "Gained", value: s ? signed(s.gained) : "—" },
           { label: "Repos gaining", value: comma(gainers.length) },
           { label: "Top gainer", value: top ? <span className="text-[15px]">{top.name}</span> : "—",
@@ -373,6 +385,8 @@ function StarsPanel({ data, loading }: { data: Insights | undefined; loading: bo
       />
       {loading || !s ? (
         <Skeleton className="mx-6 mb-6 h-72" />
+      ) : !s.total && !s.series.some((p) => p.stars) ? (
+        <Empty art="stars" title="Waiting for your first star">Your star chart starts with it.</Empty>
       ) : known < 2 ? (
         <Empty art="stars" title="Your star chart starts soon">It needs at least two syncs to draw.</Empty>
       ) : (
@@ -386,10 +400,12 @@ function StarsPanel({ data, loading }: { data: Insights | undefined; loading: bo
             <>
               <SideTitle>Most new stars</SideTitle>
               {gainers.length === 0 ? (
-                <p className="text-[12.5px] leading-relaxed text-ink-3">No repository gained stars {rangeName(days)}.</p>
+                <Empty art="stars" title="No new stars" className="mx-0 mb-0 min-h-0 px-2 py-6">
+                  None {rangeName(days)}.
+                </Empty>
               ) : (
                 <ul className="space-y-3.5">
-                  {gainers.slice(0, 6).map((r) => (
+                  {gainersShown.map((r) => (
                     <li key={r.name}>
                       <div className="flex items-baseline justify-between gap-3">
                         <a
@@ -412,6 +428,7 @@ function StarsPanel({ data, loading }: { data: Insights | undefined; loading: bo
                   ))}
                 </ul>
               )}
+              {gainersPager}
             </>
           }
         />
@@ -449,8 +466,9 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
   const rows = useMemo(() => {
     const list = data?.trending ?? [];
     const key = (r: TrendingRepo) => (by === "views" ? r.views : r.stars_gained);
-    return [...list].filter((r) => key(r) > 0).sort((a, b) => key(b) - key(a) || b.views - a.views).slice(0, 8);
+    return [...list].filter((r) => key(r) > 0).sort((a, b) => key(b) - key(a) || b.views - a.views);
   }, [data?.trending, by]);
+  const { shown, pager, from } = usePaged(rows, 8, `${by}${data?.range.days}`, { label: "Trending repositories pages" });
   return (
     <Panel>
       <PanelHeader
@@ -490,7 +508,7 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
               <Head right>Stars</Head>
             </div>
             <div role="rowgroup">
-              {rows.map((r, i) => (
+              {shown.map((r, i) => (
                 /* The name link stretches over the row, so the whole row opens the repo. */
                 <div
                   key={r.name}
@@ -498,7 +516,7 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
                   className={cn(TGRID, "group relative border-b border-hairline px-3 py-3 transition-colors last:border-b-0 hover:bg-white/[0.025]", "has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-[-2px] has-[a:focus-visible]:outline-indigo-lift")}
                 >
                   <div role="cell" className="flex min-w-0 items-center gap-3">
-                    <span className="w-5 shrink-0 text-right text-[12px] text-ink-3 tnum">{i + 1}</span>
+                    <span className="w-5 shrink-0 text-right text-[12px] text-ink-3 tnum">{from + i}</span>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <Link href={`${base}/repositories/${encodeURIComponent(r.name)}`} className="flex min-w-0 outline-none after:absolute after:inset-0 after:content-['']">
@@ -528,6 +546,7 @@ function TrendingPanel({ data, loading }: { data: Insights | undefined; loading:
           </div>
         </div>
       )}
+      {pager}
     </Panel>
   );
 }
@@ -545,6 +564,7 @@ export function RailList({
   empty: string;
   first: string;
 }) {
+  const { shown, pager } = usePaged(rows ?? [], 8, undefined, { label: `${first} list pages` });
   if (loading || !rows) {
     return (
       <div className="space-y-1 px-4 pb-4">
@@ -557,13 +577,14 @@ export function RailList({
   if (!rows.length) return <Empty art="list" title={empty}>GitHub keeps the last 14 days.</Empty>;
   const max = Math.max(...rows.map((r) => r.count), 1);
   return (
+    <>
     <div role="table" className="px-4 pb-4">
       <div role="row" className="grid grid-cols-[minmax(0,1fr)_64px_64px] gap-3 border-b border-hairline px-3 pb-3">
         <Head>{first}</Head>
         <Head right>Views</Head>
         <Head right>Unique</Head>
       </div>
-      {rows.slice(0, 8).map((r) => (
+      {shown.map((r) => (
         <div role="row" key={r.key} className="grid grid-cols-[minmax(0,1fr)_64px_64px] items-center gap-3 border-b border-hairline px-3 py-2.5 last:border-b-0">
           <div role="cell" className="min-w-0">
             <p className="truncate text-[13px] font-medium text-ink">{r.title}</p>
@@ -578,6 +599,8 @@ export function RailList({
         </div>
       ))}
     </div>
+    {pager}
+    </>
   );
 }
 
@@ -594,7 +617,7 @@ export function SourcesPanels({ data, loading }: { data: Insights | undefined; l
           title="Top referrers"
           description={
             s?.referrers.length
-              ? `Sites that sent ${comma(s.referral_views)} views · last 14 days (GitHub's limit)`
+              ? `Sites that sent ${plural(s.referral_views, "view")} · last 14 days (GitHub's limit)`
               : "Sites that send visitors to your repositories · last 14 days (GitHub's limit)"
           }
         />
@@ -698,6 +721,8 @@ export function RhythmPanel({ data, loading }: { data: Insights | undefined; loa
       />
       {loading || !r ? (
         <Skeleton className="mx-6 mt-5 mb-6 h-56" />
+      ) : !r.weekday_avg.some((v) => v > 0) ? (
+        <Empty title="No contributions in this range">Commits, issues, pull requests and reviews all count.</Empty>
       ) : (
         <div className="px-6 pt-5 pb-6">
           <SideTitle>Average contributions per weekday</SideTitle>

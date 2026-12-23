@@ -40,6 +40,7 @@ import { StargazerPanels } from "@/components/repos/stargazers";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { usePaged } from "@/components/ui/data-table";
 import { QueryGate } from "@/components/ui/error-state";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, EmptyState, Skeleton } from "@/components/ui/primitives";
@@ -277,13 +278,13 @@ function kpis(d: RepoAnalytics | undefined): Kpi[] {
       label: "Views",
       value: t?.views,
       icon: Eye,
-      sub: t ? `${comma(t.views_uniques)} unique visitors` : undefined,
+      sub: t ? plural(t.views_uniques, "unique visitor") : undefined,
     },
     {
       label: "Clones",
       value: t?.clones,
       icon: Download,
-      sub: t ? `${comma(t.clones_uniques)} unique cloners` : undefined,
+      sub: t ? plural(t.clones_uniques, "unique cloner") : undefined,
     },
     {
       label: "Stars",
@@ -324,7 +325,7 @@ function privateKpis(d: RepoAnalytics): Kpi[] {
       sub: `${comma(t.clones_uniques)} unique cloners ${rangeName(d.range.days)}`,
     },
     t.views > 0
-      ? { label: "Views", value: t.views, icon: Eye, hint: "Only people with access can view a private repository", sub: `${comma(t.views_uniques)} unique visitors` }
+      ? { label: "Views", value: t.views, icon: Eye, hint: "Only people with access can view a private repository", sub: plural(t.views_uniques, "unique visitor") }
       : { label: "Open issues", value: r.open_issues_only ?? 0, icon: CircleDot, sub: "As of the last sync" },
     r.stars > 0
       ? { label: "Stars", value: r.stars, icon: Star, sub: "Kept from when it was public" }
@@ -465,6 +466,9 @@ function TrafficPanel({ data, clonesOnly = false }: { data: RepoAnalytics | unde
         <Skeleton className="mx-6 mb-6 h-80" />
       ) : t.recorded_days === 0 ? (
         <Empty title="No traffic in this range yet">Each sync saves the last 14 days GitHub keeps.</Empty>
+      ) : t.recorded_days === 1 ? (
+        // One point is a lone dot, not a chart: the figures above already say it.
+        <Empty title="One day recorded so far">The chart starts with the second day.</Empty>
       ) : (
         <div className="border-t border-hairline pt-5">
           <TrafficChart traffic={t} metric={metric} bucketDays={data?.range.bucket_days ?? 1} />
@@ -628,6 +632,7 @@ function OpenWorkPanel({ data }: { data: RepoAnalytics | undefined }) {
 
 function WaitingPanel({ data }: { data: RepoAnalytics | undefined }) {
   const items = data?.waiting ?? [];
+  const { shown, pager } = usePaged(items, 5, undefined, { label: "Needs your reply pages" });
   return (
     <Panel className="flex flex-col">
       <PanelHeader
@@ -644,12 +649,13 @@ function WaitingPanel({ data }: { data: RepoAnalytics | undefined }) {
       ) : !items.length ? (
         <Empty art="clear" title="You're all caught up">Nobody is waiting on you here.</Empty>
       ) : (
-        <ul className="max-h-[408px] divide-y divide-hairline overflow-y-auto border-t border-hairline">
-          {items.map((it) => (
+        <ul className="divide-y divide-hairline border-t border-hairline">
+          {shown.map((it) => (
             <AttentionRow key={`${it.kind}#${it.number}`} item={it} />
           ))}
         </ul>
       )}
+      {pager}
     </Panel>
   );
 }

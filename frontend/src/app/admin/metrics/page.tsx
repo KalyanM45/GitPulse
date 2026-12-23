@@ -11,6 +11,7 @@ import { FormAlert } from "@/components/auth/auth-ui";
 import { KpiGrid } from "@/components/dashboard/kpi";
 import { usePaged } from "@/components/ui/data-table";
 import { Panel, PanelHeader } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
 import { Switch, Tabs, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { Badge, SearchInput, Skeleton } from "@/components/ui/primitives";
 import { adminApi, authMessage, type AdminMetrics, type Plan } from "@/lib/auth";
@@ -209,7 +210,7 @@ function People({ data }: { data: AdminMetrics | undefined }) {
           <Skeleton className="h-40 w-full" />
         </div>
       ) : !rows.length ? (
-        <p className="px-6 pb-5 text-[13px] text-ink-3">Nobody to show.</p>
+        <Empty compact art="people" title="Nobody to show" />
       ) : (
         <>
         <div className="overflow-x-auto">

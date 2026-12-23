@@ -210,7 +210,7 @@ def _iso(v):
     return v.isoformat() if hasattr(v, "isoformat") else v
 
 
-def get_attention(limit: int = 50) -> dict:
+def get_attention(limit: int = 200) -> dict:
     """What is waiting for the owner, longest-waiting first, with repository totals."""
     db = get_db()
     items = list(db["attention_items"].find({}, {"_id": 0, "owner_id": 0})

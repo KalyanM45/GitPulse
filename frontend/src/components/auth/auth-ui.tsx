@@ -25,10 +25,13 @@ export function AuthShell({
   title,
   subtitle,
   children,
+  legal,
   footer,
 }: {
   title: string;
   subtitle?: ReactNode;
+  /** The terms line under the card, on pages that sign someone in or up. */
+  legal?: "signing in" | "signing up";
   children: ReactNode;
   footer?: ReactNode;
 }) {
@@ -53,6 +56,11 @@ export function AuthShell({
           <div className="mt-6">{children}</div>
         </Panel>
 
+        {legal && (
+          <div className="mt-5">
+            <AgreeNote action={legal} />
+          </div>
+        )}
         {footer && <p className="mt-6 text-center text-[13px] text-ink-3">{footer}</p>}
       </motion.main>
     </div>
@@ -263,13 +271,13 @@ export function GitHubSignInButton({
   );
 }
 
-/** Goes under every button that can make an account. The server records which
+/** The usual line on every page that can make an account. The server records which
  * version was shown (TERMS_VERSION in backend/app/auth/users.py). */
-export function AgreeNote() {
-  const link = "text-ink-2 underline decoration-ink-3/60 underline-offset-2 hover:text-ink";
+export function AgreeNote({ action = "signing in" }: { action?: "signing in" | "signing up" }) {
+  const link = "underline decoration-ink-3/60 underline-offset-2 transition-colors hover:text-ink";
   return (
     <p className="text-center text-[12px] leading-relaxed text-ink-3">
-      By continuing you accept the{" "}
+      By {action}, you agree to our{" "}
       <Link href="/terms" target="_blank" className={link}>
         Terms
       </Link>{" "}
@@ -277,7 +285,7 @@ export function AgreeNote() {
       <Link href="/privacy" target="_blank" className={link}>
         Privacy Policy
       </Link>
-      . Under 18? Ask a parent first; 13 is the minimum.
+      .
     </p>
   );
 }

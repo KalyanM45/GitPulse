@@ -8,7 +8,6 @@ import {
   Divider,
   Field,
   FormAlert,
-  AgreeNote,
   GitHubSignInButton,
   PasswordInput,
   TextLink,
@@ -51,6 +50,7 @@ export default function LoginPage() {
     <AuthShell
       title="Welcome back"
       subtitle="Sign in to your GitPulse dashboard."
+      legal="signing in"
       footer={
         <>
           New to GitPulse? <TextLink href={`/signup${nextQs}`}>Create an account</TextLink>
@@ -63,7 +63,6 @@ export default function LoginPage() {
         )}
         <FormAlert>{error}</FormAlert>
         <GitHubSignInButton onError={setError} />
-        <AgreeNote />
         <Divider>or sign in with a password</Divider>
       </div>
 

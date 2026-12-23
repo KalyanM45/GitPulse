@@ -33,12 +33,12 @@ const COPY: Record<AudienceView, { title: string; empty: string; emptyHint: stri
   followers: {
     title: "Followers",
     empty: "No followers yet",
-    emptyHint: "Run a sync to pull your audience from GitHub.",
+    emptyHint: "People who follow you on GitHub show here after the next sync.",
   },
   following: {
     title: "Following",
     empty: "Not following anyone",
-    emptyHint: "Run a sync to pull the accounts you follow.",
+    emptyHint: "Accounts you follow on GitHub show here after the next sync.",
   },
   repeat: {
     title: "Back and forth",

@@ -7,7 +7,6 @@ import {
   AuthLoading,
   AuthShell,
   FormAlert,
-  AgreeNote,
   GitHubSignInButton,
   TextLink,
   useAuthRedirect,
@@ -36,6 +35,7 @@ export default function SignupPage() {
     <AuthShell
       title="Create your account"
       subtitle="Your own analytics dashboard, using your verified GitHub email."
+      legal="signing up"
       footer={
         <>
           Already have an account? <TextLink href={`/login${nextQs}`}>Sign in</TextLink>
@@ -57,7 +57,6 @@ export default function SignupPage() {
 
         <FormAlert>{error}</FormAlert>
         <GitHubSignInButton label="Sign up with GitHub" onError={setError} />
-        <AgreeNote />
       </div>
     </AuthShell>
   );

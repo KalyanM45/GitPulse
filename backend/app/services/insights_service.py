@@ -449,8 +449,8 @@ def _sources(repos: dict[str, dict]) -> dict:
                           "count": p.get("count") or 0, "uniques": p.get("uniques") or 0})
     referrers = sorted(({"referrer": k, **v} for k, v in refs.items()), key=lambda x: -x["count"])
     return {
-        "referrers": referrers[:8],
-        "paths": sorted(paths, key=lambda x: -x["count"])[:8],
+        "referrers": referrers[:100],
+        "paths": sorted(paths, key=lambda x: -x["count"])[:100],
         "referral_views": sum(r["count"] for r in referrers),
     }
 
@@ -518,7 +518,8 @@ def get_insights(days: int = 30) -> dict:
             "total": stars_now,
         },
         "audience": _audience(db, span, prev, bucket, _sync_days(db, public=True)),
-        "trending": trending[:30],
+        # The most viewed, and every one that gained stars, however few its views.
+        "trending": trending[:30] + [t for t in trending[30:] if t["stars_gained"] > 0],
         "rhythm": _rhythm(db, today, start if days else None),
         "profile_views": _profile_views(db, span, prev, bucket),
         "sources": _sources(repos),

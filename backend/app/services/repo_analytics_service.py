@@ -89,7 +89,7 @@ def get_repo_analytics(name: str, days: int = 0) -> dict | None:
     star_series, gained = ins._stars(db, span, {name: repo})
 
     waiting = list(db["attention_items"].find({"repo": name}, {"_id": 0, "owner_id": 0})
-                   .sort("waiting_since", 1).limit(20))
+                   .sort("waiting_since", 1).limit(100))
     for it in waiting:
         for k in ("created_at", "waiting_since"):
             it[k] = _iso(it.get(k))

@@ -134,7 +134,7 @@ export function ContributionsByYear({
 
   if (loading) return <Skeleton className="mx-6 mb-6 h-64" />;
   if (!data.length)
-    return <p className="px-6 pb-6 text-[13px] text-ink-3">No contribution history yet.</p>;
+    return <Empty title="No contributions yet">Your years on GitHub show here after the next sync.</Empty>;
 
   return (
     <>
@@ -225,7 +225,7 @@ export function LanguageDonut({
 
   if (loading) return <Skeleton className="mx-6 mb-6 h-64" />;
   if (!slices.length)
-    return <p className="px-6 pb-6 text-[13px] text-ink-3">No language data yet.</p>;
+    return <Empty title="No languages yet">They show once a repository has code in it.</Empty>;
 
   const pct = (b: number) => (total ? `${((b / total) * 100).toFixed(1)}%` : "—");
 
@@ -237,8 +237,8 @@ export function LanguageDonut({
     // ring and legend centre in the space and a summary row closes the card at the
     // bottom instead of leaving it empty.
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex flex-1 flex-col items-center justify-center gap-8 px-6 pb-6 sm:flex-row sm:gap-10">
-        <div className="relative size-48 shrink-0 xl:size-52">
+      <div className="flex flex-1 flex-col items-center justify-center gap-8 px-6 pb-6 sm:flex-row sm:gap-10 xl:gap-6 2xl:gap-10">
+        <div className="relative size-48 shrink-0 xl:size-36 2xl:size-52">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
@@ -249,9 +249,9 @@ export function LanguageDonut({
                 cy="50%"
                 innerRadius="64%"
                 outerRadius="96%"
-                paddingAngle={2} /* the 2px surface gap, in polar form */
+                paddingAngle={slices.length > 1 ? 2 : 0} /* the 2px surface gap, in polar form */
                 stroke={SURFACE}
-                strokeWidth={2}
+                strokeWidth={slices.length > 1 ? 2 : 0}
                 isAnimationActive
                 animationDuration={800}
               >
@@ -298,7 +298,7 @@ export function LanguageDonut({
                   <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: color }} aria-hidden />
                   <span className="truncate text-ink-2">{s.name}</span>
                   <span className="tnum ml-auto shrink-0 text-ink-3">
-                    {by === "count" && <span className="mr-2">{comma(s.bytes)}</span>}
+                    {by === "count" && <span className="mr-2 xl:max-2xl:hidden">{comma(s.bytes)}</span>}
                     <span className="text-ink-2">{pct(s.bytes)}</span>
                   </span>
                 </div>
@@ -394,6 +394,7 @@ function StarHistoryChart({ points }: { points: StarPoint[] }) {
             {...axisProps}
             width={44}
             domain={["dataMin - 1", "dataMax + 1"]}
+            allowDecimals={false}
             tickFormatter={(v: number) => compact(v)}
           />
           <RTooltip

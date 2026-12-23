@@ -9,6 +9,7 @@ import { FormAlert } from "@/components/auth/auth-ui";
 import { KpiGrid } from "@/components/dashboard/kpi";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { usePaged } from "@/components/ui/data-table";
+import { Empty } from "@/components/ui/empty";
 import { Skeleton, StatusPill } from "@/components/ui/primitives";
 import { adminApi, authMessage, type AdminOverview } from "@/lib/auth";
 import { relativeTime } from "@/lib/format";
@@ -202,7 +203,7 @@ function SyncHealth({ data }: { data: AdminOverview | undefined }) {
           <Skeleton className="h-24 w-full" />
         </div>
       ) : !data.accounts.length ? (
-        <p className="px-6 pb-5 text-[13px] text-ink-3">Nobody has connected GitHub yet.</p>
+        <Empty compact art="people" title="Nobody has connected GitHub yet" />
       ) : (
         <>
         <div className="overflow-x-auto">

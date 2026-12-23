@@ -9,6 +9,7 @@ import { FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/card";
 import { usePaged } from "@/components/ui/data-table";
+import { Empty } from "@/components/ui/empty";
 import { Dialog, DialogContent } from "@/components/ui/overlays";
 import { Input, Skeleton, StatusPill } from "@/components/ui/primitives";
 import { adminApi, authMessage, type TrackedProfile } from "@/lib/auth";
@@ -151,7 +152,7 @@ export default function TrackedPage() {
             <Skeleton className="h-14" />
           </div>
         ) : profiles.length === 0 ? (
-          <p className="px-5 pb-6 text-[13px] text-ink-3">Nobody is tracked yet.</p>
+          <Empty art="people" title="Nobody is tracked yet" />
         ) : (
           <ul className="divide-y divide-hairline">
             {shown.map((p) => (

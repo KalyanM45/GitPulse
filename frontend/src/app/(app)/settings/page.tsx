@@ -513,7 +513,7 @@ function Schedule() {
           ) : undefined
         }
       />
-      <div className="overflow-x-auto px-6">
+      <div className="overflow-x-auto px-6" tabIndex={0} role="region" aria-label="Automatic syncs">
         <table className="w-full min-w-[560px] text-left text-[13.5px]">
           <thead>
             <tr className="border-b border-hairline text-[12px] text-ink-3">
