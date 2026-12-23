@@ -35,7 +35,7 @@ export default function PrivacyPage() {
               { icon: Github, name: "GitHub data", note: "until you delete your account", what: "Profile, followers, following, repositories (private ones too), traffic, stars, contributions, and titles of open issues and pull requests. Never your code." },
               { icon: Activity, name: "Usage", note: "until you delete your account", what: "Sign-ins, time spent, IP address, browser and device, and a random ID for your browser." },
               { icon: Mail, name: "Emails", note: "until you delete your account", what: "Which emails we sent you, and when. If we invited you, your email address, your GitHub username if we had it, and whether you unsubscribed. Every email that isn't about your sign-in has a link to stop them." },
-              { icon: Bug, name: "Errors and syncs", note: "90 days", what: "Problems you ran into and when your data synced." },
+              { icon: Bug, name: "Errors and syncs", note: "90 days", what: "Problems you ran into, with the random ID for your browser, and when your data synced." },
               { icon: Link2, name: "Shared-page visits", note: "until the page is removed", what: "The same usage details when you open a private shared link." },
             ]}
           />

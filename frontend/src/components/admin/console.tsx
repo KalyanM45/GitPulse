@@ -17,6 +17,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { EmailPrompt } from "@/components/admin/email-prompt";
 import { useAuth } from "@/components/auth/auth-provider";
 import { AuthLoading, AuthShell, Divider, Field, FormAlert, PasswordInput } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
@@ -287,7 +288,7 @@ function Frame({ session, children }: { session: ConsoleSession; children: React
 
       <main id="main" className="px-5 py-8 lg:px-8 lg:py-10">
         <div className="mx-auto max-w-7xl space-y-8">
-          {!inside && <PageHeading title={current.label} description={current.description} />}
+          {!inside && <PageHeading title={current.label} description={current.description} aside={current.href === "/admin/emails" && <EmailPrompt />} />}
           {children}
         </div>
       </main>

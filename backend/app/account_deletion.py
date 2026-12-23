@@ -105,6 +105,8 @@ def _erase(user: dict) -> None:
         # Tokens already handed out work for up to an hour: refuse them, so a tab
         # still open can't make the account again.
         sessions.end_all(uid, "deleted")
+        devices = [d for d in db["sessions"].distinct("device_id", {"uid": uid}) if d]
+        db["error_events"].delete_many({"device_id": {"$in": devices}, "uid": None, "email": None})
         for name in ("sessions", "activity", "error_events"):
             db[name].delete_many({"uid": uid})
         db["usage_totals"].delete_one({"_id": uid})

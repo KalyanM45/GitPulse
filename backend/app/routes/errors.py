@@ -37,5 +37,6 @@ def report(body: ErrorBody, request: Request, creds: HTTPAuthorizationCredential
             body.source, code=body.code, message=body.message, where=body.where,
             uid=claims["sub"] if claims else None,
             email=claims["email"] if known else body.email, email_verified=known,
-            user_agent=request.headers.get("user-agent", "")[:400])
+            user_agent=request.headers.get("user-agent", "")[:400],
+            device_id=sessions.device_id(request))
     return {"ok": True}

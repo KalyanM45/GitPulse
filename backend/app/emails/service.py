@@ -12,7 +12,7 @@ from pymongo.errors import DuplicateKeyError
 
 from .. import config, database
 from ..auth.sessions import aware
-from . import invites, people, sender, templates
+from . import custom, invites, people, sender, templates
 from .sender import EmailError
 
 
@@ -61,6 +61,9 @@ def check(draft: dict) -> dict:
     t = templates.BY_ID.get(draft["template"])
     if t is None:
         raise EmailError(404, "no_template", "That template doesn't exist.")
+    if draft["template"] == "custom":
+        subject, _, _ = custom.parse(draft.get("html") or "")
+        return {**draft, "subject": subject, "steps": []}
     if not draft["subject"].strip():
         raise EmailError(400, "no_subject", "Add a subject.")
     body = draft["message"].replace("{name}", "").strip(" ,\r\n")

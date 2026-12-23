@@ -66,8 +66,21 @@ one it has no numbers.
   it for someone who replied "stop". If their account is deleted, only a hash of the
   address and the GitHub id stay, so it still holds.
 
+## Emails written elsewhere
+
+The info button beside the Emails title gives a prompt for ChatGPT with the whole design:
+colours, sizes, the rules mail apps need, and the HTML of each piece, taken from the code
+that makes our own emails (`emails/custom.py`). The answer is pasted into the Message box
+in Members, which recognises a finished design, and is sent like any other message.
+
+What's pasted is rebuilt from an allowed list of tags and attributes, so scripts, styles,
+images and forms never go out, and only `https:` and `mailto:` links stay. The unsubscribe
+line is added after it. The first line gives the subject: `<!-- Subject: … -->`.
+
 ## Verification and password reset
 
-Firebase makes the link and handles the click; GitPulse sends the email. If Resend
+Firebase makes the code; GitPulse sends the email, and its button opens `/account-link` on
+the app, which gives the code back to Firebase. (Links to a domain other than the
+sender's can count as spam.) The code comes after the `#`, so no server log has it. If Resend
 refuses, Firebase sends its own. A reset request gets the same answer whether or not
 the address has an account, and each address can ask 5 times an hour.

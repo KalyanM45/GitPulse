@@ -12,6 +12,10 @@ One document per occurrence in `error_events`, from two places:
 Occurrences with the same fingerprint are one problem. Marking a problem fixed is
 kept in `error_groups`; if it happens again after that, it's open again.
 
+Most sign-in problems happen before anyone is signed in. Those keep the browser's
+random id (see auth/sessions.py), so whoever signs in on it, before or after, can be
+named as the likely person. It's a guess (browsers get shared) and is shown as one.
+
 Never stored: tokens, passwords, query strings, request bodies or IP addresses.
 Occurrences are deleted after KEEP_FOR, and at most _DAILY_CAP a day are stored
 per side, so neither a bug nor a stranger can fill the database.
@@ -81,7 +85,8 @@ def fingerprint(source: str, code: str, where: str, message: str) -> str:
 
 def record(source: str, *, code: str = "", message: str = "", where: str = "", uid: str | None = None,
            email: str | None = None, email_verified: bool = True, login: str | None = None,
-           account=None, user_agent: str = "", status: int | None = None, trace: list[str] | None = None) -> bool:
+           account=None, user_agent: str = "", status: int | None = None, trace: list[str] | None = None,
+           device_id: str | None = None) -> bool:
     """Store one occurrence. Never raises: failing to log an error mustn't cause another."""
     try:
         side = "browser" if source in BROWSER_SOURCES else "server"
@@ -98,7 +103,7 @@ def record(source: str, *, code: str = "", message: str = "", where: str = "", u
             "email_verified": bool(email) and email_verified,
             "login": (login or "")[:40] or None, "account": account,
             "browser": f"{ua['browser']} on {ua['os']}" if ua else None,
-            "status": status, "trace": trace or None,
+            "status": status, "trace": trace or None, "device_id": device_id,
             "at": now, "expires_at": now + KEEP_FOR,
         })
         return True
@@ -180,8 +185,34 @@ class RecordUnhandledErrors:
 
 # ── Reading them (admin console) ─────────────────────────────────────────────
 
-def public_event(e: dict) -> dict:
+def _likely(events: list[dict]) -> dict:
+    """{event id: email} for events nobody was signed in for: the member whose sign-in
+    on that browser was closest in time."""
+    unknown = [e for e in events if e.get("device_id") and not e.get("email") and not e.get("uid")]
+    if not unknown:
+        return {}
+    db = database.get_db()
+    used: dict[str, list[dict]] = {}
+    for s in db["sessions"].find({"device_id": {"$in": list({e["device_id"] for e in unknown})}, "email": {"$nin": [None, ""]}},
+                                 {"device_id": 1, "email": 1, "signed_in_at": 1, "last_seen_at": 1}):
+        used.setdefault(s["device_id"], []).append(s)
+    members = {u["email"] for u in db["users"].find({"email": {"$in": list({s["email"] for v in used.values() for s in v})}}, {"email": 1})}
+
+    def apart(s: dict, at: datetime) -> timedelta:
+        start, end = aware(s["signed_in_at"]), aware(s["last_seen_at"])
+        return max(start - at, at - end, timedelta(0))
+
+    out = {}
+    for e in unknown:
+        near = [s for s in used.get(e["device_id"], []) if s["email"] in members]
+        if near:
+            out[e["_id"]] = min(near, key=lambda s: apart(s, aware(e["at"])))["email"]
+    return out
+
+
+def public_event(e: dict, likely: str | None = None) -> dict:
     return {
+        "likely_email": likely,
         "id": str(e["_id"]), "problem": e["fp"], "source": e["source"], "code": e.get("code") or "",
         "message": e.get("message") or "", "where": e.get("where") or "", "email": e.get("email"),
         "email_verified": bool(e.get("email_verified")), "login": e.get("login"), "browser": e.get("browser"),
@@ -197,17 +228,21 @@ def problems(days: int = 30, source: str | None = None) -> list[dict]:
     out: dict[str, dict] = {}
     # Newest first, so each problem shows its latest message. Bounded by the
     # daily caps and the 90-day life of an occurrence.
-    for e in _events().find(q, {"trace": 0}).sort([("at", -1), ("_id", -1)]):
+    found = list(_events().find(q, {"trace": 0}).sort([("at", -1), ("_id", -1)]))
+    likely = _likely(found)
+    for e in found:
         g = out.get(e["fp"])
         if g is None:
             g = out[e["fp"]] = {
                 "id": e["fp"], "source": e["source"], "code": e.get("code") or "", "message": e.get("message") or "",
-                "where": e.get("where") or "", "count": 0, "_people": set(), "last_at": e["at"], "first_at": e["at"],
+                "where": e.get("where") or "", "count": 0, "_people": {}, "last_at": e["at"], "first_at": e["at"],
             }
         g["count"] += 1
         g["first_at"] = e["at"]
-        if e.get("uid") or e.get("email"):
-            g["_people"].add(e.get("email") or e["uid"])
+        who = e.get("email") or e.get("uid") or likely.get(e["_id"])
+        if who:
+            sure = bool(e.get("uid") or e.get("email_verified"))
+            g["_people"][who] = g["_people"].get(who, False) or sure
     fixed = {g["_id"]: g for g in _groups().find({"_id": {"$in": list(out)}})}
     rows = []
     for fp, g in out.items():
@@ -215,7 +250,10 @@ def problems(days: int = 30, source: str | None = None) -> list[dict]:
         is_fixed = bool(f and f.get("fixed_at") and aware(f["fixed_at"]) >= aware(g["last_at"]))
         rows.append({
             **{k: v for k, v in g.items() if k != "_people"},
-            "people": len(g["_people"]), "last_at": _iso(g["last_at"]), "first_at": _iso(g["first_at"]),
+            "people": len(g["_people"]),
+            # The latest of them; `sure` is False for a guess or an unconfirmed address.
+            "who": next(({"email": k, "sure": v} for k, v in g["_people"].items() if "@" in k), None),
+            "last_at": _iso(g["last_at"]), "first_at": _iso(g["first_at"]),
             "status": "fixed" if is_fixed else "open",
             "came_back": bool(f and f.get("fixed_at") and not is_fixed),
             "fixed_by": f.get("fixed_by") if is_fixed else None,
@@ -227,8 +265,9 @@ def problems(days: int = 30, source: str | None = None) -> list[dict]:
 
 def occurrences(problem: str, page: int = 1, limit: int = 20) -> dict:
     q = {"fp": problem}
-    found = _events().find(q).sort([("at", -1), ("_id", -1)]).skip((page - 1) * limit).limit(limit)
-    return {"items": [public_event(e) for e in found], "total": _events().count_documents(q), "page": page}
+    found = list(_events().find(q).sort([("at", -1), ("_id", -1)]).skip((page - 1) * limit).limit(limit))
+    likely = _likely(found)
+    return {"items": [public_event(e, likely.get(e["_id"])) for e in found], "total": _events().count_documents(q), "page": page}
 
 
 def of_person(uid: str | None, email: str, account=None, limit: int = 20) -> list[dict]:

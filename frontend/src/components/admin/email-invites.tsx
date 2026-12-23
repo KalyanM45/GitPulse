@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FlaskConical, Send } from "lucide-react";
+import { ChevronDown, FlaskConical, Send } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Field, FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
@@ -9,11 +9,11 @@ import { Panel, PanelHeader } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm";
 import { Pagination } from "@/components/ui/data-table";
 import { Empty } from "@/components/ui/empty";
+import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from "@/components/ui/overlays";
 import { Badge, Input, Skeleton } from "@/components/ui/primitives";
 import { adminApi, authMessage, type InvitePerson } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
-import { cn } from "@/lib/utils";
-import { EmailPreview } from "./email-preview";
+import { EmailMessage } from "./email-message";
 
 const nameOf = (r: { email: string; login: string }) => r.email || (r.login ? `@${r.login}` : "Deleted account");
 
@@ -111,6 +111,8 @@ export function Invites() {
   if (list.error) return <FormAlert>{authMessage(list.error)}</FormAlert>;
   if (!list.data) return <Skeleton className="h-[36rem] w-full" />;
   const { versions, sent, admins_only, ready, from } = list.data;
+  const current = versions.find((v) => v.id === version)!;
+  const choices = person ? person.fits.map((id) => versions.find((v) => v.id === id)!) : versions;
   const typed = login.trim() !== "";
   const why = !ready
     ? "Sending isn't set up yet."
@@ -118,17 +120,17 @@ export function Invites() {
       ? "Only tests to yourself can be sent from this copy."
       : typed && !person
         ? "Press Look up first, or clear the GitHub username."
-        : !person && versions.find((v) => v.id === version)?.needs_github
+        : !person && current.needs_github
           ? "This one needs their GitHub username. Its numbers here are made up."
           : "";
 
   return (
-    <div className="space-y-6">
+    <>
       {confirmDialog}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <Panel>
-          <PanelHeader title="Who" description="Someone who agreed to hear about GitPulse. Their GitHub username makes it about them." />
-          <form id="invite" onSubmit={submit} className="space-y-4 px-6 pb-5">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <div className="flex min-w-0 flex-col gap-6 xl:h-[calc(100dvh-15rem)] xl:min-h-[34rem]">
+          <Panel className="shrink-0">
+          <form id="invite" onSubmit={submit} className="space-y-4 px-5 py-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Email" htmlFor="invite-email">
                 <Input
@@ -175,7 +177,7 @@ export function Invites() {
             </div>
           </form>
           {person && (
-            <div className="border-t border-hairline px-6 py-4">
+            <div className="border-t border-hairline px-5 py-4">
               <dl className="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5">
                 {(
                   [
@@ -195,75 +197,18 @@ export function Invites() {
             </div>
           )}
 
-          <fieldset className="border-t border-hairline px-6 py-4">
-            <legend className="sr-only">Version</legend>
-            <p className="pb-3 text-[12.5px] text-ink-3">
-              {person ? `What fits @${person.login}, best first.` : "General and Beginner work for anyone. The rest need a GitHub username."}
-            </p>
-            <div className="space-y-1.5">
-              {(person ? person.fits.map((id) => versions.find((v) => v.id === id)!) : versions).map((v, i) => (
-                <label
-                  key={v.id}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-3 rounded-control border px-3 py-2 transition-colors",
-                    "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-indigo-lift",
-                    v.id === version ? "border-indigo-2/50 bg-indigo-2/12" : "border-hairline hover:bg-glass-hover",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="invite-version"
-                    checked={v.id === version}
-                    onChange={() => {
-                      setVersion(v.id);
-                      setDone("");
-                    }}
-                    className="size-3.5 shrink-0 accent-indigo-2 outline-none"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[13.5px] font-medium text-ink">{v.name}</span>
-                    <span className="block text-[12.5px] text-ink-3">{v.about}</span>
-                  </span>
-                  {person && i === 0 && <Badge tone="brand">best fit</Badge>}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <div className="space-y-3 border-t border-hairline px-6 py-4">
-            <FormAlert>{error}</FormAlert>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => test.mutate()} loading={test.isPending} disabled={!ready}>
-                {!test.isPending && <FlaskConical className="size-3.5" />} Send me a test
-              </Button>
-              <Button type="submit" form="invite" variant="primary" size="sm" className="gap-1.5" loading={send.isPending} disabled={!!why || !email.trim()}>
-                {!send.isPending && <Send className="size-3.5" />} Send invite
-              </Button>
-            </div>
-            <p role="status" className="text-right text-[12.5px] text-ink-3">
-              {done || why || `Sent from ${from}, with an unsubscribe link.`}
-            </p>
-          </div>
-        </Panel>
-        <EmailPreview
-          title={person || !versions.find((v) => v.id === version)?.needs_github ? `As ${name || person?.login || "they"} will see it` : "With a made-up person"}
-          subject={preview.data?.subject}
-          html={preview.data?.html}
-          error={preview.error}
-        />
-      </div>
-
-      <Panel>
-        <PanelHeader title="Invited" description="Anyone who unsubscribes can't be written to again." />
-        {!sent.total ? (
-          <Empty compact art="people" title="No invites yet">
-            People appear here once you invite them.
-          </Empty>
-        ) : (
-          <>
-            <ul className="divide-y divide-hairline border-t border-hairline">
+          </Panel>
+          <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <PanelHeader title="Invited" className="shrink-0 px-5 pt-4 pb-3" />
+            {!sent.total ? (
+              <Empty compact art="people" title="No invites yet">
+                People appear here once you invite them.
+              </Empty>
+            ) : (
+              <>
+            <ul className="max-h-[26rem] min-h-0 flex-1 divide-y divide-hairline overflow-y-auto border-t border-hairline xl:max-h-none">
               {sent.items.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-6 py-3">
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-2">
                   <div className="min-w-0">
                     <p className="truncate text-[13.5px] text-ink">{nameOf(r)}</p>
                     <p className="text-[12.5px] break-words text-ink-3">
@@ -281,10 +226,70 @@ export function Invites() {
                 </li>
               ))}
             </ul>
-            <Pagination page={page} perPage={10} total={sent.total} onPage={setPage} label="Invites" />
-          </>
-        )}
-      </Panel>
-    </div>
+            <div className="shrink-0">
+              <Pagination page={page} perPage={10} total={sent.total} onPage={setPage} label="Invites" />
+            </div>
+              </>
+            )}
+          </Panel>
+        </div>
+        <EmailMessage
+          picker={
+            <Dropdown>
+              <DropdownTrigger asChild>
+                <Button variant="secondary" size="sm" className="gap-1.5" aria-label={`Email: ${current.name}`}>
+                  {current.name}
+                  {person && person.fits[0] === version && <Badge tone="brand">best fit</Badge>}
+                  <ChevronDown className="size-3.5 text-ink-3" />
+                </Button>
+              </DropdownTrigger>
+              <DropdownContent align="start">
+                {choices.map((v) => (
+                  <DropdownItem
+                    key={v.id}
+                    selected={v.id === version}
+                    onSelect={() => {
+                      setVersion(v.id);
+                      setDone("");
+                    }}
+                  >
+                    <span>
+                      <span className="block text-ink">{v.name}</span>
+                      <span className="block text-[12px] text-ink-3">{v.about}</span>
+                    </span>
+                  </DropdownItem>
+                ))}
+              </DropdownContent>
+            </Dropdown>
+          }
+          to={email.trim() || "Nobody yet"}
+          from={from}
+          subject={preview.data?.subject}
+          html={preview.data?.html}
+          error={preview.error}
+        >
+          <FormAlert>{error}</FormAlert>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <p role="status" className="min-w-0 flex-1 basis-48 text-[12.5px] text-ink-3">
+              {done || why}
+            </p>
+            <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => test.mutate()} loading={test.isPending} disabled={!ready}>
+              {!test.isPending && <FlaskConical className="size-3.5" />} Send me a test
+            </Button>
+            <Button
+              type="submit"
+              form="invite"
+              variant="primary"
+              size="sm"
+              className="gap-1.5"
+              loading={send.isPending}
+              disabled={!!why || !email.trim()}
+            >
+              {!send.isPending && <Send className="size-3.5" />} Send invite
+            </Button>
+          </div>
+        </EmailMessage>
+      </div>
+    </>
   );
 }

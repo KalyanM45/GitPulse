@@ -16,8 +16,11 @@ import {
   linkWithCredential,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
+  applyActionCode,
+  confirmPasswordReset,
   sendEmailVerification,
   sendPasswordResetEmail,
+  verifyPasswordResetCode,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   updatePassword,
@@ -70,6 +73,8 @@ const MESSAGES: Record<string, string> = {
   "auth/invalid-email": "Enter a valid email address.",
   "auth/missing-password": "Enter your password.",
   "auth/email-already-in-use": "An account with this email already exists. Try signing in instead.",
+  "auth/expired-action-code": "This link has expired.",
+  "auth/invalid-action-code": "This link was already used, or it has expired.",
   "auth/weak-password": "That password is too weak.",
   "auth/password-does-not-meet-requirements": "Your password doesn't meet the requirements below.",
   "auth/too-many-requests": "Too many attempts. Please wait a few minutes and try again.",
@@ -559,6 +564,8 @@ export interface Problem {
   where: string;
   count: number;
   people: number;
+  /** The latest person; not `sure` when it's a guess from their browser */
+  who: { email: string; sure: boolean } | null;
   first_at: string;
   last_at: string;
   status: "open" | "fixed";
@@ -577,6 +584,8 @@ export interface ProblemEvent {
   email: string | null;
   /** False: the email is what the browser said before anyone was signed in */
   email_verified: boolean;
+  /** Nobody was signed in: the member who used this browser closest to then */
+  likely_email: string | null;
   login: string | null;
   browser: string | null;
   status: number | null;
@@ -634,9 +643,11 @@ export interface EmailDraft {
   button: string;
   /** A page of the app ("/connect") or an https address */
   link: string;
+  /** For "custom": the whole email, pasted */
+  html: string;
 }
 
-export interface EmailTemplate extends Omit<EmailDraft, "template"> {
+export interface EmailTemplate extends Omit<EmailDraft, "template" | "html"> {
   id: string;
   name: string;
   about: string;
@@ -794,6 +805,8 @@ export const adminApi = {
     }),
   emails: () => apiCall<EmailsPage>("/api/admin/emails"),
   emailLog: (page: number) => apiCall<Paged<SentEmail>>(`/api/admin/emails/log?page=${page}`),
+  /** What to give ChatGPT so it writes an email in our design. */
+  emailPrompt: () => apiCall<{ prompt: string }>("/api/admin/emails/prompt"),
   previewEmail: (draft: EmailDraft, name: string) =>
     apiCall<{ subject: string; html: string }>("/api/admin/emails/preview", jsonBody({ draft, name })),
   testEmail: (draft: EmailDraft) => apiCall<{ to: string }>("/api/admin/emails/test", jsonBody({ draft })),
@@ -1124,6 +1137,12 @@ export const authApi = {
   },
 
   /** The answer is the same whether or not the email has an account. */
+  /** The code from a link in our emails; each works once. */
+  confirmEmail: (code: string) => applyActionCode(firebaseAuth(), code),
+  /** Whose password this code resets. */
+  checkResetCode: (code: string) => verifyPasswordResetCode(firebaseAuth(), code),
+  resetPassword: (code: string, password: string) => confirmPasswordReset(firebaseAuth(), code, password),
+
   sendPasswordReset: async (email: string) => {
     if (!(await sentByUs("/api/auth/email/reset", { email: email.trim() })))
       await sendPasswordResetEmail(firebaseAuth(), email.trim());

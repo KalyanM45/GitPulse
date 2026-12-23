@@ -1,11 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, FlaskConical, Pencil, Send } from "lucide-react";
+import { ChevronDown, FlaskConical, Send } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Invites } from "@/components/admin/email-invites";
-import { EmailPreview } from "@/components/admin/email-preview";
+import { EmailMessage, PANE } from "@/components/admin/email-message";
 import { Avatar } from "@/components/admin/member-bits";
 import { Field, FormAlert } from "@/components/auth/auth-ui";
 import { Button } from "@/components/ui/button";
@@ -28,14 +28,14 @@ import { cn } from "@/lib/utils";
 
 type Group = EmailTemplate["group"];
 
-const GROUPS: { id: Group; label: string; about: string; none: string }[] = [
-  { id: "connect", label: "Not connected", about: "Signed up, but never connected GitHub.", none: "Everyone has connected GitHub" },
-  { id: "reconnect", label: "Reconnect", about: "GitHub stopped working for them, or they disconnected.", none: "Every connection works" },
-  { id: "first_sync", label: "First sync", about: "Connected, but the first sync hasn't finished.", none: "Every first sync finished" },
-  { id: "issue", label: "Had a problem", about: "Ran into an error in the past 30 days.", none: "Nobody ran into a problem" },
-  { id: "quiet", label: "Quiet", about: "Set up, but not seen for two weeks.", none: "Nobody has gone quiet" },
-  { id: "active", label: "Active", about: "Set up and here in the past two weeks.", none: "Nobody active yet" },
-  { id: "all", label: "Everyone", about: "Everyone with an account.", none: "No members yet" },
+const GROUPS: { id: Group; label: string; none: string }[] = [
+  { id: "connect", label: "Not connected", none: "Everyone has connected GitHub" },
+  { id: "reconnect", label: "Reconnect", none: "Every connection works" },
+  { id: "first_sync", label: "First sync", none: "Every first sync finished" },
+  { id: "issue", label: "Had a problem", none: "Nobody ran into a problem" },
+  { id: "quiet", label: "Quiet", none: "Nobody has gone quiet" },
+  { id: "active", label: "Active", none: "Nobody active yet" },
+  { id: "all", label: "Everyone", none: "No members yet" },
 ];
 
 const inGroup = (p: EmailPerson, g: Group) => (g === "all" ? true : g === "issue" ? !!p.problem : p.stage === g);
@@ -47,7 +47,12 @@ const toDraft = (t: EmailTemplate): EmailDraft => ({
   message: t.message,
   button: t.button,
   link: t.link,
+  html: "",
 });
+
+/** What ChatGPT gives back for our prompt, rather than words to put in our design. */
+const isDesign = (text: string) => /^\s*(<|```)|<!--\s*subject\s*:/i.test(text);
+const pastedSubject = (html: string) => /<!--\s*subject\s*:\s*([\s\S]*?)\s*-->/i.exec(html)?.[1] ?? "";
 
 export default function EmailsAdminPage() {
   return (
@@ -98,7 +103,6 @@ function Composer({ data }: { data: EmailsPage }) {
   );
   const [picked, setPicked] = useState<string[]>(asked && !asked.opted_out ? [asked.email] : []);
   const [draft, setDraft] = useState<EmailDraft>(() => toDraft(suggest(group)));
-  // The preview already shows the words, so the form opens only to change them.
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -121,6 +125,19 @@ function Composer({ data }: { data: EmailsPage }) {
   };
 
   const first = data.people.find((p) => p.email === picked[0]);
+  // Follow the typing, but not every key.
+  const [settled, setSettled] = useState(draft);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(draft), 300);
+    return () => clearTimeout(t);
+  }, [draft]);
+  const name = first?.name ?? "";
+  const preview = useQuery({
+    queryKey: ["admin", "email-preview", settled, name],
+    queryFn: () => adminApi.previewEmail(settled, name),
+    placeholderData: (previous) => previous,
+    staleTime: Infinity,
+  });
   const send = useMutation({
     mutationFn: () => adminApi.sendEmail(sendId.current, draft, picked),
     onSuccess: (r) => {
@@ -163,76 +180,82 @@ function Composer({ data }: { data: EmailsPage }) {
           the sender address and the reply address are added to the server&apos;s settings.
         </FormAlert>
       )}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-6">
-          <People data={data} group={group} onGroup={choose} picked={picked} onPick={setPicked} />
-          <Panel>
-            <PanelHeader
-              title="Message"
-              description={template.about}
-              action={
-                <Dropdown>
-                  <DropdownTrigger asChild>
-                    <Button variant="secondary" size="sm" className="gap-1.5">
-                      {template.name} <ChevronDown className="size-3.5 text-ink-3" />
-                    </Button>
-                  </DropdownTrigger>
-                  <DropdownContent>
-                    {data.templates.map((t) => (
-                      <DropdownItem key={t.id} selected={t.id === template.id} onSelect={() => setDraft(toDraft(t))}>
-                        {t.name}
-                      </DropdownItem>
-                    ))}
-                  </DropdownContent>
-                </Dropdown>
-              }
-            />
-            {(editing || draft.template === "blank") && <Editor draft={draft} onChange={setDraft} />}
-            <div className="space-y-4 border-t border-hairline px-6 py-4">
-              <FormAlert>{error}</FormAlert>
-              {notice && <FormAlert tone="info">{notice}</FormAlert>}
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <div className="mr-auto flex gap-2">
-                  {draft.template !== "blank" && (
-                    <Button variant="ghost" size="sm" className="gap-1.5" aria-expanded={editing} onClick={() => setEditing(!editing)}>
-                      <Pencil className="size-3.5" /> {editing ? "Close editor" : "Edit message"}
-                    </Button>
-                  )}
-                  {edited && (
-                    <Button variant="ghost" size="sm" onClick={() => setDraft(toDraft(template))}>
-                      Undo my changes
-                    </Button>
-                  )}
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="gap-1.5"
-                  onClick={() => test.mutate()}
-                  loading={test.isPending}
-                  disabled={!data.ready}
-                >
-                  {!test.isPending && <FlaskConical className="size-3.5" />} Send me a test
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <People data={data} group={group} onGroup={choose} picked={picked} onPick={setPicked} />
+        <EmailMessage
+          picker={
+            <Dropdown>
+              <DropdownTrigger asChild>
+                <Button variant="secondary" size="sm" className="gap-1.5">
+                  {draft.template === "custom" ? "Write your own" : template.name} <ChevronDown className="size-3.5 text-ink-3" />
                 </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="gap-1.5"
-                  onClick={press}
-                  loading={send.isPending}
-                  disabled={!data.ready || !picked.length || picked.length > data.max_per_send || !draft.subject.trim()}
-                >
-                  {!send.isPending && <Send className="size-3.5" />}
-                  {picked.length ? `Send to ${picked.length}` : "Send"}
-                </Button>
-              </div>
-              {picked.length > data.max_per_send && (
-                <p className="text-right text-[12.5px] text-warning">At most {data.max_per_send} people at a time.</p>
-              )}
-            </div>
-          </Panel>
-        </div>
-        <Preview draft={draft} person={first} from={data.from} replyTo={data.reply_to} />
+              </DropdownTrigger>
+              <DropdownContent align="start">
+                {data.templates
+                  .filter((t) => t.id !== "custom") // chosen by pasting a design
+                  .map((t) => (
+                    <DropdownItem
+                      key={t.id}
+                      selected={t.id === template.id}
+                      onSelect={() => {
+                        setDraft(toDraft(t));
+                        setEditing(t.id === "blank");
+                      }}
+                    >
+                      {t.name}
+                    </DropdownItem>
+                  ))}
+              </DropdownContent>
+            </Dropdown>
+          }
+          to={first ? `${first.name || first.email}${picked.length > 1 ? ` and ${picked.length - 1} more` : ""}` : "Nobody picked yet"}
+          from={data.from}
+          subject={preview.data?.subject}
+          html={preview.data?.html}
+          error={preview.error}
+          editor={<Editor draft={draft} onChange={setDraft} />}
+          editing={editing}
+          onEditing={setEditing}
+        >
+          <FormAlert>{error}</FormAlert>
+          {notice && <FormAlert tone="info">{notice}</FormAlert>}
+          {picked.length > data.max_per_send && (
+            <p className="text-[12.5px] text-warning">At most {data.max_per_send} people at a time.</p>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {edited && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mr-auto"
+                onClick={() => setDraft(toDraft(data.templates.find((t) => t.id === (draft.template === "custom" ? "blank" : draft.template))!))}
+              >
+                Undo my changes
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => test.mutate()}
+              loading={test.isPending}
+              disabled={!data.ready}
+            >
+              {!test.isPending && <FlaskConical className="size-3.5" />} Send me a test
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="gap-1.5"
+              onClick={press}
+              loading={send.isPending}
+              disabled={!data.ready || !picked.length || picked.length > data.max_per_send || !draft.subject.trim()}
+            >
+              {!send.isPending && <Send className="size-3.5" />}
+              {picked.length ? `Send to ${picked.length}` : "Send"}
+            </Button>
+          </div>
+        </EmailMessage>
       </div>
     </>
   );
@@ -261,40 +284,32 @@ function People({
         (!q || p.email.includes(q) || p.name.toLowerCase().includes(q) || (p.github_login ?? "").toLowerCase().includes(q)),
     );
   }, [data, group, query]);
-  const { shown, pager } = usePaged(rows, 6, `${group}|${query}`, { label: "People" });
+  const { shown, pager } = usePaged(rows, 25, `${group}|${query}`, { label: "People" });
+  const count = (g: Group) => data.people.filter((p) => inGroup(p, g)).length;
   const open = rows.filter((p) => !p.opted_out).map((p) => p.email);
   const all = open.length > 0 && open.every((e) => picked.includes(e));
 
   return (
-    <Panel>
-      <PanelHeader
-        title="Who"
-        description={current.about}
-        action={<SearchInput value={query} onChange={setQuery} placeholder="Search people" />}
-      />
-      <div role="group" aria-label="Where they are" className="flex flex-wrap gap-1.5 px-6 pb-4">
-        {GROUPS.map((g) => {
-          const n = data.people.filter((p) => inGroup(p, g.id)).length;
-          if (!n && g.id !== group) return null; // groups with nobody in them are only noise
-          return (
-            <button
-              key={g.id}
-              type="button"
-              aria-pressed={g.id === group}
-              onClick={() => onGroup(g.id)}
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-control border px-2.5 text-[12.5px] font-medium transition-colors",
-                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-lift",
-                g.id === group
-                  ? "border-indigo-2/50 bg-indigo-2/12 text-ink"
-                  : "border-hairline text-ink-2 hover:bg-glass-hover hover:text-ink",
-              )}
-            >
-              {g.label}
-              <span className={cn("tabular-nums", g.id === group ? "text-indigo-lift" : "text-ink-3")}>{n}</span>
-            </button>
-          );
-        })}
+    <Panel className={PANE}>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 py-3.5">
+        <Dropdown>
+          <DropdownTrigger asChild>
+            <Button variant="secondary" size="sm" className="gap-1.5" aria-label={`Show: ${current.label}`}>
+              {current.label} <span className="text-indigo-lift tabular-nums">{count(group)}</span>
+              <ChevronDown className="size-3.5 text-ink-3" />
+            </Button>
+          </DropdownTrigger>
+          <DropdownContent align="start">
+            {GROUPS.map((g) => (
+              <DropdownItem key={g.id} selected={g.id === group} onSelect={() => onGroup(g.id)}>
+                <span className="flex flex-1 justify-between gap-6">
+                  {g.label} <span className="text-ink-3 tabular-nums">{count(g.id)}</span>
+                </span>
+              </DropdownItem>
+            ))}
+          </DropdownContent>
+        </Dropdown>
+        <SearchInput value={query} onChange={setQuery} placeholder="Search people" className="min-w-40 flex-1" />
       </div>
       {!rows.length ? (
         <Empty
@@ -303,8 +318,8 @@ function People({
           title={query ? `No results for “${query}”` : current.none}
         />
       ) : (
-        <div className="border-t border-hairline">
-          <label className="flex cursor-pointer items-center gap-3 px-6 py-2.5 text-[12.5px] text-ink-2">
+        <div className="flex min-h-0 flex-1 flex-col border-t border-hairline">
+          <label className="flex shrink-0 cursor-pointer items-center gap-3 px-5 py-2 text-[12.5px] text-ink-2">
             <Check
               checked={all}
               onChange={() => onPick(all ? picked.filter((e) => !open.includes(e)) : [...new Set([...picked, ...open])])}
@@ -313,12 +328,12 @@ function People({
             {all ? "Clear" : `Select all ${open.length}`}
             <span className="ml-auto text-ink-3">{picked.length} selected</span>
           </label>
-          <ul className="divide-y divide-hairline border-t border-hairline">
+          <ul className="max-h-[26rem] min-h-0 flex-1 divide-y divide-hairline overflow-y-auto border-t border-hairline xl:max-h-none">
             {shown.map((p) => (
               <li key={p.email}>
                 <label
                   className={cn(
-                    "flex items-center gap-3 px-6 py-3",
+                    "flex items-center gap-3 px-5 py-2",
                     p.opted_out ? "cursor-not-allowed" : "cursor-pointer hover:bg-glass-hover",
                   )}
                 >
@@ -337,22 +352,20 @@ function People({
                       {p.admin && <Badge tone="brand">admin</Badge>}
                       {p.opted_out && <Badge tone="neutral">stopped emails</Badge>}
                     </span>
-                    <span className="block text-[12.5px] break-words text-ink-3">
+                    <span className="block truncate text-[12.5px] text-ink-3">
                       {group === "issue" && p.problem
                         ? `${p.problem.what || "Something went wrong"} · ${relativeTime(p.problem.at)}`
                         : `Joined ${relativeTime(p.joined_at)} · last seen ${relativeTime(p.last_seen_at)}`}
+                      {p.last_email && (
+                        <span title={p.last_email.subject}> · emailed {relativeTime(p.last_email.at)}</span>
+                      )}
                     </span>
-                    {p.last_email && (
-                      <span className="block text-[12.5px] break-words text-ink-3">
-                        Last emailed {relativeTime(p.last_email.at)}: {p.last_email.subject}
-                      </span>
-                    )}
                   </span>
                 </label>
               </li>
             ))}
           </ul>
-          {pager}
+          {pager && <div className="shrink-0">{pager}</div>}
         </div>
       )}
     </Panel>
@@ -371,75 +384,61 @@ function Check(props: { checked: boolean; onChange: () => void; disabled?: boole
 
 function Editor({ draft, onChange }: { draft: EmailDraft; onChange: (d: EmailDraft) => void }) {
   const set = (key: keyof EmailDraft) => (e: { target: { value: string } }) => onChange({ ...draft, [key]: e.target.value });
+  const design = draft.template === "custom";
+  // A pasted design brings its own subject, heading and buttons.
+  const write = (text: string) =>
+    onChange(
+      isDesign(text)
+        ? { template: "custom", subject: pastedSubject(text), heading: "", message: "", button: "", link: "", html: text }
+        : { ...draft, template: design ? "blank" : draft.template, message: text.slice(0, 5000), html: "" },
+    );
   return (
-    <div className="space-y-4 px-6 pb-6">
-      <Field label="Subject" htmlFor="email-subject">
-        <Input id="email-subject" value={draft.subject} onChange={set("subject")} maxLength={150} />
-      </Field>
-      <Field label="Heading" htmlFor="email-heading">
-        <Input id="email-heading" value={draft.heading} onChange={set("heading")} maxLength={120} placeholder="Optional" />
-      </Field>
-      <Field label="Message" htmlFor="email-message">
+    <div className="flex min-h-full flex-col gap-4">
+      {!design && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Subject" htmlFor="email-subject">
+            <Input id="email-subject" value={draft.subject} onChange={set("subject")} maxLength={150} />
+          </Field>
+          <Field label="Heading" htmlFor="email-heading">
+            <Input id="email-heading" value={draft.heading} onChange={set("heading")} maxLength={120} placeholder="Optional" />
+          </Field>
+        </div>
+      )}
+      <div className="flex min-h-52 flex-1 flex-col gap-1.5">
+        <label htmlFor="email-message" className="text-[13px] font-medium text-ink-2">
+          Message
+        </label>
         <textarea
           id="email-message"
           aria-describedby="email-message-hint"
-          value={draft.message}
-          onChange={set("message")}
-          maxLength={5000}
-          rows={9}
-          className="block w-full resize-y rounded-control border border-hairline-strong bg-base px-3 py-2.5 text-[13.5px] leading-relaxed text-ink outline-none placeholder:text-ink-3 focus:border-indigo-2"
+          value={design ? draft.html : draft.message}
+          onChange={(e) => write(e.target.value)}
+          maxLength={60000}
+          spellCheck={!design}
+          className={cn(
+            "block min-h-44 w-full flex-1 resize-none rounded-control border border-hairline-strong bg-base px-3 py-2.5 leading-relaxed text-ink outline-none placeholder:text-ink-3 focus:border-indigo-2",
+            design ? "font-mono text-[12px]" : "text-[13.5px]",
+          )}
         />
-      </Field>
-      <p id="email-message-hint" className="-mt-2 text-[12.5px] text-ink-3">
-        {"{name}"} becomes their first name. Leave an empty line between paragraphs.
-      </p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Button" htmlFor="email-button">
-          <Input id="email-button" value={draft.button} onChange={set("button")} maxLength={40} placeholder="No button" />
-        </Field>
-        <Field label="Button opens" htmlFor="email-link">
-          <Input id="email-link" value={draft.link} onChange={set("link")} maxLength={500} placeholder="/dashboard or https://…" />
-        </Field>
+        <p id="email-message-hint" className="text-[12.5px] text-ink-3">
+          {design
+            ? draft.subject
+              ? "This is a finished design, with its own subject and buttons. Clear it to write plain text."
+              : "Add a first line with the subject: <!-- Subject: your subject -->"
+            : "{name} becomes their first name. Leave an empty line between paragraphs."}
+        </p>
       </div>
-    </div>
-  );
-}
-
-function Preview({
-  draft,
-  person,
-  from,
-  replyTo,
-}: {
-  draft: EmailDraft;
-  person?: EmailPerson;
-  from: string | null;
-  replyTo: string | null;
-}) {
-  // Follow the typing, but not every key.
-  const [settled, setSettled] = useState(draft);
-  useEffect(() => {
-    const t = setTimeout(() => setSettled(draft), 300);
-    return () => clearTimeout(t);
-  }, [draft]);
-  const name = person?.name ?? "";
-  const { data, error } = useQuery({
-    queryKey: ["admin", "email-preview", settled, name],
-    queryFn: () => adminApi.previewEmail(settled, name),
-    placeholderData: (previous) => previous,
-    staleTime: Infinity,
-  });
-  return (
-    <EmailPreview title={person ? `As ${person.name || person.email} will see it` : "As they'll see it"} subject={data?.subject} html={data?.html} error={error}>
-      <dt className="text-ink-3">From</dt>
-      <dd className="break-words text-ink-2">GitPulse {from ? `<${from}>` : "(address not set yet)"}</dd>
-      {replyTo && replyTo !== from && (
-        <>
-          <dt className="text-ink-3">Replies to</dt>
-          <dd className="break-words text-ink-2">{replyTo}</dd>
-        </>
+      {!design && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Button" htmlFor="email-button">
+            <Input id="email-button" value={draft.button} onChange={set("button")} maxLength={40} placeholder="No button" />
+          </Field>
+          <Field label="Button opens" htmlFor="email-link">
+            <Input id="email-link" value={draft.link} onChange={set("link")} maxLength={500} placeholder="/dashboard or https://…" />
+          </Field>
+        </div>
       )}
-    </EmailPreview>
+    </div>
   );
 }
 

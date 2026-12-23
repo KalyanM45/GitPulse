@@ -161,6 +161,7 @@ def ensure_indexes() -> None:
     db["sessions"].create_index([("last_seen_at", -1)])
     db["sessions"].create_index([("signed_in_at", -1)])
     db["sessions"].create_index([("uid", 1), ("device_id", 1)])
+    db["sessions"].create_index("device_id")  # whose browser an error came from
     # ── Time spent, per person per day ──
     db["activity"].create_index([("day", 1)])
     # Shared-page visits (share_sessions.py).

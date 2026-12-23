@@ -307,7 +307,7 @@ def test_text_is_never_html(client):
 
 
 def test_every_email_stays_small(client):
-    for tid in templates.BY_ID:
+    for tid in templates.BY_ID:  # "custom" shows the example from the prompt
         got = client.post("/api/admin/emails/preview", headers=h(ADMIN), json={"name": "Ana", "draft": draft(tid)}).json()["html"]
         assert len(got.encode()) < 30_000 and "<img" not in got  # Gmail cuts emails off at about 102 KB
 
@@ -324,17 +324,68 @@ def test_password_reset_email(client, outbox, monkeypatch):
 
     def link(kind, email, firebase_sends=False):
         calls.append((kind, email, firebase_sends))
-        return None if email.startswith("nobody") else "https://p.firebaseapp.com/__/auth/action?mode=x&oobCode=1"
+        return None if email.startswith("nobody") else "https://p.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=a-b_1&apiKey=k&lang=en"
 
     monkeypatch.setattr(firebase_admin, "available", lambda: True)
     monkeypatch.setattr(firebase_admin, "email_link", link)
     # The same answer with and without an account.
     for e in ("a@example.com", "nobody@example.com"):
         assert client.post("/api/auth/email/reset", json={"email": e}).json() == {"ok": True}
-    assert len(outbox) == 1 and "oobCode=1" in outbox[0][1]["html"] and "Stop these" not in outbox[0][1]["html"]
+    m = outbox[0][1]
+    link = f"{config.APP_URL}/account-link#mode=resetPassword&code=a-b_1"
+    assert link in m["text"] and link.replace("&", "&amp;") in m["html"] and "firebaseapp" not in m["html"] + m["text"]
+    assert len(outbox) == 1 and "Stop these" not in outbox[0][1]["html"]
     # Resend down: Firebase sends its own.
     monkeypatch.setattr(sender, "send", lambda *a: (_ for _ in ()).throw(sender.EmailError(502, "x", "x")))
     assert client.post("/api/auth/email/reset", json={"email": "a@example.com"}).json() == {"ok": True}
     assert calls[-1] == ("PASSWORD_RESET", "a@example.com", True)
     codes = [client.post("/api/auth/email/reset", json={"email": "a@example.com"}).status_code for _ in range(5)]
     assert codes[-1] == 429
+
+
+MINE = """Sure! Here it is:
+```html
+<!-- Subject: Hello {name} &amp; co -->
+<h1 style="color:#18181b" onclick="x()">Hi {name}</h1><script>alert(1)</script><style>p{display:none}</style>
+<img src="https://x.example/a.png"><p style="background:url(https://x.example/t)">Read <a href="javascript:alert(1)">this</a></p>
+<table><tr><td><a href="https://ok.example/x">Go</a></td></tr></div>
+```
+Want changes?"""
+
+
+def test_a_pasted_email_is_cleaned_and_finished(client, outbox):
+    add("a@example.com", name="<b>ana")
+    assert send(client, ["a@example.com"], draft("custom", html=MINE)).json()["sent"] == 1
+    m = outbox[0][1]
+    assert m["subject"] == "Hello <b>ana & co" and "&lt;b&gt;ana" in m["html"]
+    assert "Stop these emails" in m["html"] and "Pulse</span>" in m["html"]
+    for bad in ("script", "alert", "onclick", "<img", "display:none}", "x.example", "Sure!", "Want changes", "```", "Subject:"):
+        assert bad not in m["html"], bad
+    assert 'href="https://ok.example/x"' in m["html"] and "https://ok.example/x" in m["text"]
+    assert m["html"].count("<table") == m["html"].count("</table>")  # what was left open is closed before our footer
+    done = client.get("/api/admin/activity", headers=h(ADMIN)).json()["items"]
+    assert "Hello {name} & co" in [a["detail"] for a in done]
+
+
+@pytest.mark.parametrize("html,code", [("", "no_message"), ("<p>Hi</p>", "no_subject"), ("<!-- Subject: x --><script>a</script>", "no_message")])
+def test_a_pasted_email_that_cannot_go_out(client, outbox, html, code):
+    add("a@example.com")
+    assert send(client, ["a@example.com"], draft("custom", html=html)).json()["detail"]["code"] == code
+    assert database.get_db()["email_log"].count_documents({}) == 0 and outbox == []
+
+
+def test_the_prompt_shows_the_design_we_send(client):
+    from app.emails import custom
+
+    text = client.get("/api/admin/emails/prompt", headers=h(ADMIN)).json()["prompt"]
+    add("a@example.com")
+    assert client.get("/api/admin/emails/prompt", headers=h("a@example.com")).status_code == 403
+    assert "{name}" in text and "{{" not in text and "utm_" not in text
+    # Every colour it names is one we use, and its example survives our own cleaning.
+    invite_html = "".join(invites.render(v["id"], invites._SAM, "", "#")[1] for v in invites.VERSIONS)
+    member_html = templates.render({**draft(), "steps": [("a", "b")]}, "x")[1]
+    import re
+    for colour in set(re.findall(r"#[0-9a-f]{6}", text)):
+        assert colour in invite_html + member_html, colour
+    _, html, _ = custom.parse(custom.example())
+    assert html.count("style=") == custom.example().count("style=")

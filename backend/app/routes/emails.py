@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from .. import access, audit, config
 from ..auth import firebase_admin, sessions
 from ..auth.deps import require_admin, require_session
-from ..emails import account, invites, people, sender, service, templates
+from ..emails import account, custom, invites, people, sender, service, templates
 
 router = APIRouter(tags=["emails"])
 
@@ -26,6 +26,8 @@ class Draft(BaseModel):
     message: str = Field(max_length=5000)
     button: str = Field("", max_length=40)
     link: str = Field("", max_length=500)
+    # For "custom": the whole email as HTML.
+    html: str = Field("", max_length=custom.MAX_LENGTH)
 
 
 class SendBody(BaseModel):
@@ -44,6 +46,12 @@ def emails_page(admin: dict = Depends(require_admin)):
             "templates": [{k: v for k, v in t.items() if k != "steps"} for t in templates.TEMPLATES]}
 
 
+@router.get("/api/admin/emails/prompt")
+def emails_prompt(admin: dict = Depends(require_admin)):
+    """What to give ChatGPT so it writes an email in our design."""
+    return {"prompt": custom.prompt()}
+
+
 @router.get("/api/admin/emails/log")
 def emails_log(page: int = Query(1, ge=1, le=5000), admin: dict = Depends(require_admin)):
     return service.history(page)
@@ -57,8 +65,13 @@ class PreviewBody(BaseModel):
 @router.post("/api/admin/emails/preview")
 def preview(body: PreviewBody, admin: dict = Depends(require_admin)):
     t = templates.BY_ID.get(body.draft.template) or {}
-    subject, html, _ = templates.render({**body.draft.model_dump(), "steps": t.get("steps")}, body.name,
-                                        f"{config.APP_URL}/email-preferences")
+    draft = body.draft.model_dump()
+    if body.draft.template == "custom" and not draft["html"].strip():
+        draft["html"] = custom.example()  # what the design looks like
+    try:
+        subject, html, _ = templates.render({**draft, "steps": t.get("steps")}, body.name, f"{config.APP_URL}/email-preferences")
+    except sender.EmailError as e:
+        _raise(e)
     return {"subject": subject, "html": html}
 
 
@@ -81,7 +94,8 @@ def send(body: SendBody, request: Request, admin: dict = Depends(require_admin))
         _raise(e)
     if result["sent"]:
         one = body.emails[0].strip().lower() if len(body.emails) == 1 else ""
-        audit.record(request, admin, "email_sent", one or f"{result['sent']} members", body.draft.subject.strip())
+        subject = custom.parse(body.draft.html)[0] if body.draft.template == "custom" else body.draft.subject.strip()
+        audit.record(request, admin, "email_sent", one or f"{result['sent']} members", subject)
     return result
 
 

@@ -1,11 +1,13 @@
 """Verification and password reset emails, in GitPulse's design.
 
-Firebase makes the link and still handles the click; only the email is ours. If
+Firebase makes the code. The link opens our own page (/account-link), which hands the
+code back to Firebase: a link to another domain than the sender's looks like spam. If
 Resend can't send one, Firebase is asked to send its own instead.
 """
 
 import logging
 import uuid
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from ..auth import firebase_admin
 from . import sender, templates
@@ -30,13 +32,21 @@ def available() -> bool:
     return sender.available() and firebase_admin.available()
 
 
+def _our_link(firebase_link: str) -> str:
+    q = parse_qs(urlsplit(firebase_link).query)
+    if not q.get("oobCode") or not q.get("mode"):
+        return firebase_link
+    # After the #, so the code never reaches a server log.
+    return "/account-link#" + urlencode({"mode": q["mode"][0], "code": q["oobCode"][0]})
+
+
 def send(kind: str, email: str, name: str = "") -> None:
     """Does nothing when Firebase has no account with this email."""
     link = firebase_admin.email_link(kind, email)
     if link is None:
         return
     m = _MESSAGES[kind]
-    subject, html, text = templates.render({**m, "link": link}, name, reason=m["reason"])
+    subject, html, text = templates.render({**m, "link": _our_link(link)}, name, reason=m["reason"])
     try:
         sender.send([sender.message(email, subject, html, text)], str(uuid.uuid4()))
     except sender.EmailError:

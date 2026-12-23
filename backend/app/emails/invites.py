@@ -179,7 +179,7 @@ def send(email: str, login: str, name: str, version: str, admin: dict) -> dict:
         _contacts().update_one({"_id": row["_id"]}, {"$set": known})
     cid = row["_id"] if row else _contacts().insert_one(known).inserted_id
     token = opt_out_token(cid)
-    subject, html, text = render(version, person or _SAM, name, f"{config.APP_URL}/email-preferences?t={token}")
+    subject, html, text = preview(version, name, person, f"{config.APP_URL}/email-preferences?t={token}")
     # The same email to the same person has the same key, so trying again can't send two.
     key = "invite:" + hashlib.sha256(f"{cid}:{subject}:{html}".encode()).hexdigest()
     try:
@@ -222,10 +222,10 @@ def sent(page: int = 1, limit: int = 10) -> dict:
 
 _FONT = "font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
 _TABLE = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"'
-_INK = 'style="color:#18181b"'
+INK = 'style="color:#18181b"'
 
 
-def _p(html: str) -> str:
+def paragraph(html: str) -> str:
     return f'<p style="{_FONT}margin:0 0 16px;font-size:16px;line-height:25px;color:#3f3f46">{html}</p>'
 
 
@@ -267,7 +267,7 @@ def _reach_chart() -> str:
                   + row("With GitPulse", "every day from when you start", f'<td {_cell(14, "#f76b15")}'))
 
 
-def _goals(year: int) -> str:
+def goals(year: int) -> str:
     cells = "".join(f'<td align="center" valign="top" style="padding:0 4px">{_t(n, 34, "#ff8a3d", 700)}{_t(what, 14, "#d4d4d8")}</td>'
                     for n, what in (("1", "project you care about"), ("52", "weeks, one small commit in each"),
                                     ("365", "days to look back on")))
@@ -275,12 +275,37 @@ def _goals(year: int) -> str:
                   + f'{_TABLE} style="table-layout:fixed"><tr>{cells}</tr></table>')
 
 
-def _button(label: str, path: str, main: bool) -> str:
+def link_button(label: str, url: str, main: bool) -> str:
     bg, fg, line = ("#c2410c", "#ffffff", "#c2410c") if main else ("#ffffff", "#18181b", "#a1a1aa")
-    url = f"{config.APP_URL}{path}?utm_source=invite&amp;utm_medium=email"
     return (f'{_TABLE} style="margin:0 0 10px"><tr><td align="center" bgcolor="{bg}" style="background-color:{bg};'
             f'border:1px solid {line};border-radius:10px;padding:14px 20px"><a href="{url}" target="_blank" style="{_FONT}display:block;'
             f'font-size:16px;line-height:20px;font-weight:600;color:{fg};text-decoration:none"><span style="color:{fg}">{label}</span></a></td></tr></table>')
+
+
+def _button(label: str, path: str, main: bool) -> str:
+    return link_button(label, f"{config.APP_URL}{path}?utm_source=invite&amp;utm_medium=email", main)
+
+
+def heading(html: str) -> str:
+    return f'<h1 style="{_FONT}margin:0 0 18px;font-size:26px;line-height:33px;font-weight:700;color:#18181b">{html}</h1>'
+
+
+def small_print(html: str) -> str:
+    return f'<p style="{_FONT}margin:2px 0 22px;font-size:13px;line-height:20px;color:#6b6b74;text-align:center">{html}</p>'
+
+
+def _page(subject: str, content: str, unsubscribe: str, source: str = "") -> str:
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+        f'<title>{escape(subject)}</title></head><body style="margin:0;padding:16px;background-color:#ffffff">'
+        f'{_TABLE} align="center" style="max-width:560px;margin:0 auto"><tr><td style="padding:8px 4px">{content}'
+        f'<p style="{_FONT}margin:0;font-size:13px;line-height:20px;color:#6b6b74">{source}Don\'t want these emails? '
+        f'<a href="{escape(unsubscribe)}" target="_blank" style="color:#52525b;text-decoration:underline">Unsubscribe</a>, or reply "stop".</p>'
+        "</td></tr></table></body></html>")
+
+
+def _stop_text(unsubscribe: str) -> str:
+    return f'Don\'t want these emails? Unsubscribe: {unsubscribe} or reply "stop".'
 
 
 def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime | None = None) -> tuple[str, str, str]:
@@ -292,14 +317,14 @@ def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime |
     soon = today.month >= 11
     year = today.year + soon
     repo = p["repo"] if p["repo"] and p["repo"]["stars"] >= STARS else None
-    noticed = f'And people noticed: <b {_INK}>{escape(repo["name"])}</b> has {repo["stars"]:,} stars.' if repo else ""
+    noticed = f'And people noticed: <b {INK}>{escape(repo["name"])}</b> has {repo["stars"]:,} stars.' if repo else ""
     forgets = "GitHub shows visits and clones for only the last 14 days. After that they're gone, and you're never told who unfollowed you."
     saves = "GitPulse saves every day: how many people visited, who followed and who left."
     start = (f"Connect before 1 January, and you'll be able to look back on all of your {year}." if soon
              else "Connect today, and every day from now on is yours to look back on.")
 
     # Said to everyone, just before the button.
-    once = (f"<b {_INK}>Connect once, then forget about it.</b> There's nothing to check and nothing to keep up. "
+    once = (f"<b {INK}>Connect once, then forget about it.</b> There's nothing to check and nothing to keep up. "
             "Focus on your work, and let the numbers wait until you want to look back on your year.")
     greeting = (f", and an early Happy New Year {year}!" if (today.month, today.day) >= (12, 15)
                 else f", and Happy New Year {year}!" if today.month == 1 else ",")
@@ -311,7 +336,7 @@ def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime |
         story = [" ".join(x for x in (f"That's {', with '.join(did)}." if did else "", noticed) if x)]
         chart = _year_chart(p["bars"])
         after = ["GitHub remembers the work. It doesn't remember how many people came to see it: visits and clones disappear after "
-                 f"14 days. For <b {_INK}>{p['gone']} of your {p['active']} active days</b>, those numbers are already gone from GitHub.", saves]
+                 f"14 days. For <b {INK}>{p['gone']} of your {p['active']} active days</b>, those numbers are already gone from GitHub.", saves]
     elif version == "contributions":
         subject, head = f"Your {p['total']:,} contributions on GitHub", f"You made {p['total']:,} contributions on GitHub in the last year"
         story, chart, after = [noticed], _year_chart(p["bars"]), [forgets, saves]
@@ -326,7 +351,7 @@ def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime |
                  f"Picture your {year}. {when[0]}, you push one small project. {when[1]}, someone you've never met stars it. {when[2]}, you "
                  "have a year of real work that anyone hiring can open and read.",
                  "If you want to grow in tech, GitHub is one of the best places to do it. People can see what you build, not just read about it."]
-        chart = _goals(year)
+        chart = goals(year)
         after = ["The hard part is staying motivated while the numbers are small, and GitHub shows your visitors for only 14 days. "
                  "GitPulse keeps every one from the day you connect, so you can watch yourself grow."]
         start = "Connect before 1 January, and your story is saved from day one." if soon else "Connect today, and your story is saved from day one."
@@ -336,20 +361,13 @@ def render(version: str, p: dict, name: str, unsubscribe: str, today: datetime |
         chart, after = _reach_chart(), [forgets, saves]
 
     source = f"The numbers are from your public GitHub profile, @{escape(p['login'])}. " if version in ("days", "contributions", "stars") else ""
-    html = (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-        f'<title>{escape(subject)}</title></head><body style="margin:0;padding:16px;background-color:#ffffff">'
-        f'{_TABLE} align="center" style="max-width:560px;margin:0 auto"><tr><td style="padding:8px 4px"><h1 style="{_FONT}margin:0 0 18px;font-size:26px;'
-        f'line-height:33px;font-weight:700;color:#18181b">{head}</h1>'
-        + _p(f"Hi {escape(first_name(name))}{greeting}") + "".join(_p(s) for s in story if s) + chart + "".join(_p(a) for a in [*after, once])
-        + _p(f"<b {_INK}>{start}</b>") + _button(f"Start my {year} record", "/signup", True) + _button("See an example first", "/demo/dashboard", False)
-        + f'<p style="{_FONT}margin:2px 0 22px;font-size:13px;line-height:20px;color:#6b6b74;text-align:center">Free, and it never changes '
-          "anything in your GitHub account.</p>"
-        + f'<p style="{_FONT}margin:0;font-size:13px;line-height:20px;color:#6b6b74">{source}Don\'t want these emails? '
-          f'<a href="{escape(unsubscribe)}" target="_blank" style="color:#52525b;text-decoration:underline">Unsubscribe</a>, or reply "stop".</p>'
-          "</td></tr></table></body></html>")
+    html = _page(subject, (
+        heading(head) + paragraph(f"Hi {escape(first_name(name))}{greeting}") + "".join(paragraph(x) for x in story if x) + chart
+        + "".join(paragraph(a) for a in [*after, once]) + paragraph(f"<b {INK}>{start}</b>")
+        + _button(f"Start my {year} record", "/signup", True) + _button("See an example first", "/demo/dashboard", False)
+        + small_print("Free, and it never changes anything in your GitHub account.")), unsubscribe, source)
     text = "\n\n".join(unescape(re.sub(r"<[^>]+>", "", x)) for x in [
         head, f"Hi {escape(first_name(name))}{greeting}", *(x for x in story if x), *after, once, start,
         f"Start my {year} record: {config.APP_URL}/signup", f"See an example first: {config.APP_URL}/demo/dashboard",
-        f"{source}Don't want these emails? Unsubscribe: {escape(unsubscribe)} or reply \"stop\"."])
+        source + escape(_stop_text(unsubscribe))])
     return subject, html, text

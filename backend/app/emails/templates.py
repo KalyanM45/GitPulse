@@ -73,6 +73,9 @@ TEMPLATES = [
      "about": "The GitPulse design with your own words.",
      "subject": "", "heading": "", "message": "Hi {name},\n\n",
      "steps": [], "button": "", "link": ""},
+    {"id": "custom", "name": "Custom design", "group": "all",
+     "about": "A finished design, pasted into the message.",
+     "subject": "", "heading": "", "message": "", "steps": [], "button": "", "link": ""},
 ]
 BY_ID = {t["id"]: t for t in TEMPLATES}
 
@@ -95,6 +98,13 @@ def render(draft: dict, name: str, unsubscribe: str | None = None, reason: str =
            ) -> tuple[str, str, str]:
     """(subject, html, text) for one person. `draft`: subject, heading, message,
     button, link, and the template's steps."""
+    if draft.get("template") == "custom":
+        from . import custom
+
+        subject, content, text = custom.fill(draft.get("html") or "", name)
+        return subject, _shell(subject, "", content, " ".join(text.split()), unsubscribe, reason), (
+            f"{text}\n\n--\nYou got this because {reason}." + (f"\nStop these emails: {unsubscribe}" if unsubscribe else ""))
+
     def fill(s: str) -> str:
         return (s or "").replace("{name}", first_name(name)).strip()
 
@@ -124,27 +134,36 @@ def _chart() -> str:
     return f'<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>{bars}</tr></table>'
 
 
-def _html(subject, heading, paragraphs, steps, label, url, unsubscribe, reason) -> str:
-    title = (f'<h1 style="margin:28px 0 0;font:600 26px/1.25 {_FONT};letter-spacing:-0.4px;color:#ffffff;">'
-             f"{escape(heading)}</h1>") if heading else ""
-    text = "".join(f'<p style="margin:0 0 16px;font:400 16px/1.6 {_FONT};color:{_BODY};">'
-                   + escape(p).replace("\n", "<br>") + "</p>" for p in paragraphs)
+def steps_table(steps: list[tuple[str, str]]) -> str:
     rows = "".join(
         f'<tr><td width="28" valign="top" style="padding:14px 0 14px 18px;"><div style="width:26px;height:26px;'
         f'border-radius:13px;background-color:#fdeadd;font:600 13px/26px {_FONT};color:#9a3412;text-align:center;">{i}</div></td>'
         f'<td valign="top" style="padding:14px 18px 14px 14px;"><div style="font:600 15px/1.5 {_FONT};color:{_INK};">'
         f'{escape(t)}</div><div style="font:400 14px/1.5 {_FONT};color:{_MUTED};">{escape(d)}</div></td></tr>'
         for i, (t, d) in enumerate(steps, 1))
-    steps_html = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;'
-                  f'background-color:#fafafa;border:1px solid #ececef;border-radius:10px;">{rows}</table>') if rows else ""
+    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;'
+            f'background-color:#fafafa;border:1px solid #ececef;border-radius:10px;">{rows}</table>') if rows else ""
+
+
+def _html(subject, heading, paragraphs, steps, label, url, unsubscribe, reason) -> str:
+    title = (f'<h1 style="margin:28px 0 0;font:600 26px/1.25 {_FONT};letter-spacing:-0.4px;color:#ffffff;">'
+             f"{escape(heading)}</h1>") if heading else ""
+    text = "".join(f'<p style="margin:0 0 16px;font:400 16px/1.6 {_FONT};color:{_BODY};">'
+                   + escape(p).replace("\n", "<br>") + "</p>" for p in paragraphs)
     button = (f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 8px;"><tr>'
               f'<td bgcolor="{_BUTTON}" style="border-radius:8px;mso-padding-alt:13px 24px;"><a href="{escape(url)}" style="display:inline-block;'
               f'padding:13px 24px;font:600 15px/1.2 {_FONT};color:#ffffff;text-decoration:none;border-radius:8px;">'
               f"{escape(label)}</a></td></tr></table>") if url else ""
+    preview = " ".join(p for p in paragraphs if not p.lower().startswith("hi "))
+    return _shell(subject, title, text + steps_table(steps) + button, preview, unsubscribe, reason)
+
+
+def _shell(subject, title, content, preview, unsubscribe, reason) -> str:
+    """The logo, the card and the line about stopping these emails, around `content`."""
     stop = (f' <a href="{escape(unsubscribe)}" style="color:{_MUTED};text-decoration:underline;">Stop these emails</a>.'
             if unsubscribe else "")
     # The inbox preview line; the filler keeps mail apps from adding the text below it.
-    preheader = escape(" ".join(p for p in paragraphs if not p.lower().startswith("hi "))[:110])
+    preheader = escape(preview[:110])
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only">
@@ -159,7 +178,7 @@ def _html(subject, heading, paragraphs, steps, label, url, unsubscribe, reason) 
 <td valign="bottom" style="font:600 18px/1.2 {_FONT};color:#ffffff;">Git<span style="color:#ff8b3e;">Pulse</span></td>
 <td align="right" valign="bottom" width="130">{_chart()}</td></tr></table>
 {title}</td></tr>
-<tr><td bgcolor="#ffffff" style="padding:30px 32px 28px;border-radius:0 0 14px 14px;">{text}{steps_html}{button}</td></tr>
+<tr><td bgcolor="#ffffff" style="padding:30px 32px 28px;border-radius:0 0 14px 14px;">{content}</td></tr>
 <tr><td align="center" style="padding:20px 24px 0;font:400 12.5px/1.6 {_FONT};color:{_MUTED};">
 You got this because {escape(reason)}.{stop}</td></tr>
 </table></td></tr></table></body></html>"""

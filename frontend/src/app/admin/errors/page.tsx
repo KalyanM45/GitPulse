@@ -106,6 +106,13 @@ function Row({ p, onOpen }: { p: Problem; onOpen: () => void }) {
           <p className="mt-0.5 text-[12.5px] break-words text-ink-3">
             {SOURCE_LABEL[p.source]} · {p.where || "unknown place"} · {relativeTime(p.last_at)}
           </p>
+          {p.who && (
+            <p className="mt-0.5 text-[12.5px] break-all text-ink-2">
+              {!p.who.sure && "Probably "}
+              {p.who.email}
+              {p.people > 1 && ` and ${p.people - 1} more`}
+            </p>
+          )}
         </div>
         <div className="tnum shrink-0 text-right text-[12.5px] text-ink-3">
           <div className="text-[13.5px] text-ink">{p.count.toLocaleString("en-US")}×</div>
@@ -168,6 +175,17 @@ function Details({ p }: { p: Problem }) {
                       </Link>
                     ) : e.email ? (
                       <span title="From the browser, before they were signed in">{e.email} (not confirmed)</span>
+                    ) : e.likely_email ? (
+                      <>
+                        Not signed in, probably{" "}
+                        <Link
+                          href={`/admin/members/${encodeURIComponent(e.likely_email)}`}
+                          title="They signed in on this browser"
+                          className="font-medium text-indigo-lift hover:text-white"
+                        >
+                          {e.likely_email}
+                        </Link>
+                      </>
                     ) : (
                       "Not signed in"
                     )}
