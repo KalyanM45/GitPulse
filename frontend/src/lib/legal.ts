@@ -1,7 +1,7 @@
 /** Who runs GitPulse: shown on the contact, privacy and terms pages. */
 export const OPERATOR = {
   name: "Hema Kalyan Murapaka",
-  email: "hemakalyan.dev@gmail.com",
+  email: "gitpulse@hemakalyan.dev",
   place: "Visakhapatnam, Andhra Pradesh, India",
 };
 
