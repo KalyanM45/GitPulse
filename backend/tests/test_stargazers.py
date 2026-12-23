@@ -243,6 +243,8 @@ def test_days_kept_count_from_tracking_then_from_the_last_loss(github):
     sg.sync_stargazers()
     out = sg.get_unstarred()
     assert out["kept_since"] == out["tracked_since"] and out["stars"] == 7
+    # Ten days later, so the two syncs never share a timestamp.
+    tenant.tenant_db()["stargazer_lists"].update_many({}, {"$set": {"tracked_since": datetime.now(timezone.utc) - timedelta(days=10)}})
     github.repo("app", range(2, 6))
     sg.sync_stargazers()
     out = sg.get_unstarred()
