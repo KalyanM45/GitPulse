@@ -3,7 +3,8 @@
 #   push to `main` -> stack gitpulse       (GitHub environment "production")
 # The frontend isn't deployed here: Vercel builds both branches itself.
 #
-# Each GitHub environment holds two secrets (docs/developer/environments.md):
+# Each GitHub environment can set the variables APP_URL and ADMIN_APP_URL (the
+# addresses of the app and the admin console) and holds two secrets (docs/developer/environments.md):
 #   AWS_DEPLOY_ROLE_ARN  the role from infra/github-deploy-role.yaml
 #   SAMCONFIG            a whole samconfig.toml for that environment ([default.*])
 name: Deploy backend
@@ -55,6 +56,23 @@ jobs:
             echo "::error::SAMCONFIG names stack '$stack', but this branch deploys '$EXPECTED_STACK'."
             exit 1
           fi
+
+      - name: Set the site addresses
+        # Optional. Not secrets, so they're variables and SAMCONFIG stays as it is.
+        env:
+          ADMIN_APP_URL: ${{ vars.ADMIN_APP_URL }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          set_param() {
+            if [ -z "$2" ]; then return 0; fi
+            sed -i "/\"$1=/d" samconfig.toml
+            sed -i "s|^\( *\)\"AdminEmails=.*|&\n\1\"$1=$2\",|" samconfig.toml
+            if ! grep -q "\"$1=" samconfig.toml; then
+              echo "::error::Couldn't set $1: SAMCONFIG has no AdminEmails line."; exit 1
+            fi
+          }
+          set_param AdminAppUrl "$ADMIN_APP_URL"
+          set_param AppUrl "$APP_URL"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

@@ -17,10 +17,10 @@ const adminHost = (process.env.ADMIN_HOST ?? "").toLowerCase();
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (adminHost && /^\/(api\/)?admin(\/|$)/.test(pathname)) {
+  if (adminHost && /^\/(gitpulse\/)?(api\/)?admin(\/|$)/.test(pathname)) {
     const host = (request.headers.get("host") ?? "").split(":")[0].toLowerCase();
     if (host !== adminHost) {
-      if (pathname.startsWith("/api/"))
+      if (pathname.includes("/api/"))
         return NextResponse.json({ detail: { code: "not_found", message: "Not found" } }, { status: 404 });
       const url = request.nextUrl.clone();
       url.pathname = "/404"; // no such page: the usual not-found screen
@@ -41,5 +41,5 @@ export function middleware(request: NextRequest) {
 
 // Only the API paths and the console (basePath is added by Next).
 export const config = {
-  matcher: ["/admin/:path*", "/api/:path*", "/demo/api/:path*", "/shared/api/:path*"],
+  matcher: ["/admin/:path*", "/api/:path*", "/demo/api/:path*", "/shared/api/:path*", "/gitpulse/api/:path*"],
 };
