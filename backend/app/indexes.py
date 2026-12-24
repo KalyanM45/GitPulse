@@ -118,6 +118,9 @@ def ensure_indexes() -> None:
     for metric in ("followers", "gained"):
         devs.create_index([(metric, -1)])
         devs.create_index([("cc", 1), (metric, -1)])
+    # Public rank cards (rank_card_service): gone after a day.
+    db["rank_cards"].create_index("expires_at", expireAfterSeconds=0)
+    db["rank_counts"].create_index("expires_at", expireAfterSeconds=0)
     db["profile_views"].create_index([O, ("date", 1)], unique=True)
     db["attention_items"].create_index([O, ("waiting_since", 1)])
 

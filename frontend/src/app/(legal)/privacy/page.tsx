@@ -83,6 +83,10 @@ export default function PrivacyPage() {
                 picture, company, location, contact details you show) and when a follow or star was noticed or removed.
               </p>
               <p>
+                Anyone can type a GitHub username on the rank page. Its card shows public figures only and is deleted after
+                a day.
+              </p>
+              <p>
                 To be removed, write to <Email />.
               </p>
             </div>

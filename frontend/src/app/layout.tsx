@@ -40,7 +40,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "GitPulse — GitHub forgets. GitPulse doesn't.",
     description:
-      "Audience tracking and daily repository traffic recording, with AI repo analysis coming soon. Followers keyed on immutable user ids, so a rename is never counted as a loss.",
+      "Free, open source GitHub analytics. Keeps your repository traffic, followers and stars from the day you connect, and shows who unfollowed.",
     type: "website",
   },
   // Large picture in X/Twitter link previews (the picture is opengraph-image.tsx).

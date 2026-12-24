@@ -7,4 +7,4 @@ export const OPERATOR = {
 
 /** When the terms or privacy policy last changed. Keep TERMS_VERSION in
  * backend/app/auth/users.py on the same date. */
-export const LEGAL_UPDATED = "December 23, 2026";
+export const LEGAL_UPDATED = "December 24, 2026";

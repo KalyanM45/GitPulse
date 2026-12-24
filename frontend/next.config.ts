@@ -42,6 +42,13 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "github.com" },
     ],
   },
+  // Draws the rank card's link preview; has a native part that can't be bundled.
+  serverExternalPackages: ["@napi-rs/canvas"],
+  // The link preview draws with these.
+  outputFileTracingIncludes: { "/rank/*/card": ["./public/rank-art/*.webp"] },
+  async headers() {
+    return [{ source: "/rank-art/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000" }] }];
+  },
   experimental: {
     // Ship only the icons/chart pieces actually imported, not the whole barrel.
     optimizePackageImports: ["lucide-react", "recharts", "framer-motion"],

@@ -27,6 +27,7 @@ from .routes.settings import router as settings_router
 from .routes.contributions import router as contributions_router
 from .routes.insights import router as insights_router
 from .routes.pulse import router as pulse_router
+from .routes.rank_card import router as rank_card_router
 from .routes.ranks import router as ranks_router
 from .routes.followers import router as followers_router
 from .routes.repos import router as repos_router
@@ -132,6 +133,7 @@ app.include_router(errors_router)
 app.include_router(emails_router)
 app.include_router(billing_router)
 app.include_router(settings_router)
+app.include_router(rank_card_router)  # public: /rank
 _protected = [Depends(require_tenant)]
 app.include_router(followers_router, dependencies=_protected)
 app.include_router(repos_router, dependencies=_protected)
